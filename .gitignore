@@ -17,6 +17,8 @@ venv/
 build/
 dist/
 data/
+# internal/webfs embeds this placeholder so a checkout without a frontend build still compiles.
+!internal/webfs/dist/
 docs/
 wheels/
 
