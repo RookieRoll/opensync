@@ -21,6 +21,7 @@ import (
 	"taosync/internal/config"
 	"taosync/internal/httpapi"
 	"taosync/internal/repository"
+	"taosync/internal/scheduler"
 	"taosync/internal/settings"
 	"taosync/internal/webfs"
 )
@@ -93,6 +94,19 @@ func run(dataDir string) error {
 	httpsListener := httpapi.NewHTTPSListener(filepath.Join(dataDir, "https.pem"), httpPort,
 		config.DefaultHTTPSPort, newTLSListener(logger))
 	httpapi.SetBuildVersion(Version)
+	settings.SetDefaultCatalogue(catalogue)
+
+	// The scheduler owns job timing and run admission. Timeouts come from the frozen
+	// "timeout" setting, expressed in hours; zero means no limit.
+	registry := scheduler.New(scheduler.Options{
+		Store:       store,
+		Clock:       scheduler.RealClock{},
+		Logger:      logger,
+		TaskTimeout: time.Duration(cfg.Int("timeout")) * time.Hour,
+	})
+	if err := registry.LoadRestore(); err != nil {
+		return fmt.Errorf("restore schedule: %w", err)
+	}
 
 	server := httpapi.New(httpapi.Deps{
 		Config:    cfg,
@@ -101,6 +115,7 @@ func run(dataDir string) error {
 		Logger:    logger,
 		HTTPS:     httpsListener,
 		Static:    webfs.Handler(),
+		Scheduler: registry,
 	})
 
 	httpServer := &http.Server{

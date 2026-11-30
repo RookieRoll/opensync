@@ -6,6 +6,7 @@ import (
 
 	"taosync/internal/auth"
 	"taosync/internal/config"
+	"taosync/internal/jobs"
 	"taosync/internal/repository"
 	"taosync/internal/settings"
 )
@@ -22,6 +23,11 @@ type Server struct {
 	https     HTTPSController
 	static    http.Handler
 	mux       *http.ServeMux
+	// job domain (internal/jobs) use cases
+	jobs   *jobs.Service
+	groups *jobs.Groups
+	links  *jobs.Links
+	tasks  *jobs.Tasks
 }
 
 // Deps are the collaborators the HTTP layer needs.
@@ -34,6 +40,8 @@ type Deps struct {
 	HTTPS HTTPSController
 	// Static serves the embedded SPA.
 	Static http.Handler
+	// Scheduler drives job timing and run admission (internal/scheduler).
+	Scheduler jobs.Scheduler
 }
 
 // New builds the server. Routes are registered on a Go 1.22 pattern mux, which
@@ -56,6 +64,11 @@ func New(deps Deps) *Server {
 		},
 		mux: http.NewServeMux(),
 	}
+	service := jobs.New(deps.Store, deps.Scheduler)
+	s.jobs = service
+	s.groups = jobs.NewGroups(deps.Store, deps.Scheduler)
+	s.links = jobs.NewLinks(deps.Store)
+	s.tasks = jobs.NewTasks(deps.Store, deps.Scheduler)
 	s.routes()
 	return s
 }
