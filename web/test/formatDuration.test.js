@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { test } from "vitest";
 import { formatDuration } from '../src/utils/utils.js';
 
 test('task durations carry seconds into minutes, hours and whole days', () => {
