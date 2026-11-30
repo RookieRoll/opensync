@@ -56,7 +56,8 @@
   用 `apiServer/trust.py` 的建表/插入语句建库；沙箱没有 tornado，故未 import `trust.py` 本身，脚本头有说明）：
   `testdata/apiserver/legacy-trust.db`（无 `published_at` 列的旧库 + 自定义下载源 + 版本源）与
   `testdata/apiserver/legacy-sync-stats.db`（`files=123456789012345678901234567890`、`bytes=98765432109876543210987654321098765`）。
-  测试会复制到临时目录再读写，不改动受控样本。
+  测试会复制到临时目录再读写，不改动受控样本；生成脚本、表结构与字段、有意设置的边界值、重生成命令与两次生成的 sha256
+  见 `testdata/apiserver/README.md`。
 
 ## 4. 授权会话
 
@@ -153,7 +154,7 @@ GET  /auth.json                        -> 4 个 entry（3 stable 旧 + 1 新）
 
 ```
 module taosync
-go 1.26.0
+go 1.27.0
 require github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e   // QR data URL
 require gopkg.in/yaml.v3 v3.0.1                                          // 读取 data/config.yaml
 require modernc.org/sqlite v1.53.0                                      // 纯 Go SQLite（旧库兼容，无 cgo）
@@ -161,21 +162,33 @@ require modernc.org/sqlite v1.53.0                                      // 纯 G
 //       golang.org/x/sys v0.49.0、github.com/google/uuid v1.6.0 等（见 go.sum）
 ```
 
+`go 1.27.0` 与本机工具链一致（`go version` = go1.27.4），依赖版本全部钉死、不做浮动；
+`go mod edit -go=1.27.0` 之后 `go.sum` 字节不变，`-mod=readonly` 的 build / vet 通过。
+
 ## 7. 未完成 / 偏离（均为有意保留，状态码与主流程一致）
 
 1. **没有未实现的端点**：上表 15 条路由模式（含 `GET/POST /v1/stats`）全部实现，不存在静默返回 200 假数据的占位。
-2. 非授权类端点（`/v1/trust/manifest`、`/v1/stats`）的错误体是纯文本，Tornado 默认是 HTML 错误页；状态码一致，
-   客户端与测试都不解析错误体。授权类端点保留 `{"code":..,"message":..}` JSON。
+2. 非授权类端点（`/v1/trust/manifest`、`/v1/stats`）的错误体是纯文本，冻结实现返回的是 Tornado 默认 HTML 错误页
+   （`Content-Type: text/html; charset=UTF-8`，正文形如 `<html><title>400: Bad Request</title><body>400: Bad Request</body></html>`；
+   注意 `app.py` 里的 `BaseHandler.write_error` 只覆盖授权类 handler，trust/stats 走的是 Tornado 默认实现）。
+   状态码、`Cache-Control`、`Access-Control-Allow-Origin` 等头部与冻结一致，冻结的两个测试文件也只断言状态码；
+   选纯文本是为了不复制一份会与上游漂移的 HTML 模板，且没有任何客户端解析该正文。授权类端点仍返回 `{"code":..,"message":..}` JSON。
 3. 授权类端点的异常路径（例如建会话时 QR 渲染失败）返回 JSON 500，Tornado 返回 HTML 500 + traceback；状态码一致。
 4. 建会话时的上游 QR 请求在请求 goroutine 内同步完成（Tornado 用 `run_in_executor` 线程池）；Go 每个请求自带 goroutine，
    “慢上游不阻塞其他请求”的语义不变，但没有显式线程池上限。
 5. `refresh_token` 的 8192 上限按字节计（Python 按字符计）；仅影响 8192 字节附近的多字节 token。
 6. `/logo.ico` 固定 `image/x-icon`；Tornado 按扩展名猜测（部分平台会给 `image/vnd.microsoft.icon`）。
-7. QR 图用 `skip2/go-qrcode`（480px PNG data URL）替代 `qrcode` + Pillow：数据 URL 契约一致，像素尺寸与码版本不同。
+7. QR 图用 `skip2/go-qrcode` 替代 `qrcode` + Pillow。对比结论（实测，授权 URL
+   `https://www.aliyundrive.com/o/oauth/authorize?sid=sid-value`）：冻结实现 `qrcode.make()` 输出 410×410 的 1-bit PNG
+   （33 模块 × box_size 10 + border 4×2，837 B，纠错级 `ERROR_CORRECT_M`）；Go 端 `qrcode.Encode(url, qrcode.Medium, 480)`
+   输出 480×480 PNG（763 B，纠错级同样为 M）。同一个 zxing-cpp 解码器把两张图都还原成完全相同的授权 URL，
+   即码制、纠错级、载荷一致，仅像素尺寸/模块缩放不同（客户端按自适应尺寸渲染）。
+   `internal/apisrv/qrcode_test.go` 断言 data URL 前缀、PNG 可解码且为 480×480。
 8. `-race` 未能在本机执行：需要 cgo 与 gcc，本机没有 C 工具链。产品本身 `CGO_ENABLED=0` 可编译（含 linux/armv7，已实测）；
    并发断言用 `TestConcurrentClaimsYieldExactlyOneToken` 与 `-count=1` 常规运行保证，CI 有 gcc 时请补跑 `-race`。
-9. `go.mod` 的 `go 1.26.0` 由 `modernc.org/sqlite` 的依赖链决定（`libc v1.80.1` 要求 go ≥ 1.26）；
-   若 CI 工具链更旧，集成阶段需要把这些依赖降到与工具链匹配的版本。
+9. `go.mod` 的 go directive 已对齐本机工具链（`go 1.27.0`）；依赖本身的下限仍是 1.26
+   （`modernc.org/libc v1.80.1` 要求 go ≥ 1.26），版本一律不浮动。若发布/CI 工具链低于 1.26，
+   集成阶段需要把 `modernc.org/sqlite` 及其 libc 降到匹配版本。
 10. 本次未改 `Dockerfile` / `dockerfiles/**` / `.github/**`（不在本切片范围）：容器改成运行 `cmd/taosync-api`、
     暴露 `8030`、数据目录 `/app/data` 由发布切片处理。
 
