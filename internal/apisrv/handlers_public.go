@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 //go:embed static/index.html
@@ -59,11 +59,11 @@ func (s *Server) trustPush(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusUnsupportedMediaType), http.StatusUnsupportedMediaType)
 		return
 	}
-	if status, failed := checkDeclaredLength(r, trustmanifest.MaxManifestBytes); failed {
+	if status, failed := checkDeclaredLength(r, releasemeta.MaxManifestBytes); failed {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
-	body, truncated, err := readLimitedBody(r, trustmanifest.MaxManifestBytes)
+	body, truncated, err := readLimitedBody(r, releasemeta.MaxManifestBytes)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return

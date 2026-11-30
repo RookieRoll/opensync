@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"taosync/internal/statscounter"
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 const (
@@ -164,4 +164,4 @@ func copyFixture(t *testing.T, name string) string {
 	return target
 }
 
-var _ = trustmanifest.MaxManifestBytes
+var _ = releasemeta.MaxManifestBytes

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 
 	_ "modernc.org/sqlite"
 )
@@ -15,7 +15,7 @@ import (
 // Snapshot renders one manifest channel from the trust registry, optionally applying a
 // push atomically first. The registry is the legacy trust.db schema, so an existing
 // Python database keeps working without migration. kind is "stable", "dev" or "latest".
-func Snapshot(database string, incoming []byte, kind string, defaultSources *trustmanifest.DownloadSources) ([]byte, error) {
+func Snapshot(database string, incoming []byte, kind string, defaultSources *releasemeta.DownloadSources) ([]byte, error) {
 	if kind != "stable" && kind != "dev" && kind != "latest" {
 		return nil, fmt.Errorf("invalid manifest kind")
 	}
@@ -49,17 +49,17 @@ func Snapshot(database string, incoming []byte, kind string, defaultSources *tru
 	if err != nil {
 		return nil, err
 	}
-	stable, dev, latestVersion, latest := trustmanifest.SplitBuilds(builds)
-	downloads := trustmanifest.BuildDownloadsCatalog(stable, dev, &sources, versionSources)
+	stable, dev, latestVersion, latest := releasemeta.SplitBuilds(builds)
+	downloads := releasemeta.BuildDownloadsCatalog(stable, dev, &sources, versionSources)
 	encode := func(channel string) ([]byte, error) {
 		switch channel {
 		case "stable":
-			return trustmanifest.EncodeManifest(stable, trustmanifest.EncodeOptions{
+			return releasemeta.EncodeManifest(stable, releasemeta.EncodeOptions{
 				DownloadSources: &sources,
 				VersionSources:  versionSources,
 			})
 		case "dev":
-			return trustmanifest.EncodeManifest(dev, trustmanifest.EncodeOptions{
+			return releasemeta.EncodeManifest(dev, releasemeta.EncodeOptions{
 				DownloadSources: &sources,
 				VersionSources:  versionSources,
 			})
@@ -68,7 +68,7 @@ func Snapshot(database string, incoming []byte, kind string, defaultSources *tru
 		if latestVersion != "" {
 			version = &latestVersion
 		}
-		return trustmanifest.EncodeManifest(latest, trustmanifest.EncodeOptions{
+		return releasemeta.EncodeManifest(latest, releasemeta.EncodeOptions{
 			Version:   version,
 			Downloads: &downloads,
 		})
@@ -145,15 +145,15 @@ func ensureTrustSchema(transaction *sql.Tx) error {
 }
 
 func applyPush(transaction *sql.Tx, incoming []byte) error {
-	builds, err := trustmanifest.ParseBuilds(incoming)
+	builds, err := releasemeta.ParseBuilds(incoming)
 	if err != nil {
 		return err
 	}
-	sources, err := trustmanifest.ParseDownloadSources(incoming)
+	sources, err := releasemeta.ParseDownloadSources(incoming)
 	if err != nil {
 		return err
 	}
-	versionSources, err := trustmanifest.ParseVersionSources(incoming)
+	versionSources, err := releasemeta.ParseVersionSources(incoming)
 	if err != nil {
 		return err
 	}
@@ -192,23 +192,23 @@ func applyPush(transaction *sql.Tx, incoming []byte) error {
 	return nil
 }
 
-func loadDownloadSources(transaction *sql.Tx, defaultSources *trustmanifest.DownloadSources) (trustmanifest.DownloadSources, error) {
+func loadDownloadSources(transaction *sql.Tx, defaultSources *releasemeta.DownloadSources) (releasemeta.DownloadSources, error) {
 	var value string
 	err := transaction.QueryRow("SELECT value FROM metadata WHERE key = ?", "download_sources").Scan(&value)
 	switch {
 	case err == nil:
 		var decoded any
 		if err := json.Unmarshal([]byte(value), &decoded); err != nil {
-			return trustmanifest.DownloadSources{}, fmt.Errorf("invalid download sources")
+			return releasemeta.DownloadSources{}, fmt.Errorf("invalid download sources")
 		}
-		return trustmanifest.NormalizeDownloadSources(decoded)
+		return releasemeta.NormalizeDownloadSources(decoded)
 	case errors.Is(err, sql.ErrNoRows):
 		if defaultSources != nil {
 			return *defaultSources, nil
 		}
-		return trustmanifest.LoadDownloadSources("")
+		return releasemeta.LoadDownloadSources("")
 	}
-	return trustmanifest.DownloadSources{}, err
+	return releasemeta.DownloadSources{}, err
 }
 
 func loadVersionSources(transaction *sql.Tx) (map[string][]string, error) {
@@ -220,20 +220,20 @@ func loadVersionSources(transaction *sql.Tx) (map[string][]string, error) {
 		if err := json.Unmarshal([]byte(value), &decoded); err != nil {
 			return nil, fmt.Errorf("invalid version sources")
 		}
-		return trustmanifest.NormalizeVersionSources(decoded)
+		return releasemeta.NormalizeVersionSources(decoded)
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil
 	}
 	return nil, err
 }
 
-func loadBuilds(transaction *sql.Tx) ([]trustmanifest.Build, error) {
+func loadBuilds(transaction *sql.Tx) ([]releasemeta.Build, error) {
 	rows, err := transaction.Query("SELECT version, arch, sha256, published_at FROM builds ORDER BY rowid")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	builds := []trustmanifest.Build{}
+	builds := []releasemeta.Build{}
 	for rows.Next() {
 		var (
 			version   string
@@ -244,7 +244,7 @@ func loadBuilds(transaction *sql.Tx) ([]trustmanifest.Build, error) {
 		if err := rows.Scan(&version, &arch, &sha256, &published); err != nil {
 			return nil, err
 		}
-		builds = append(builds, trustmanifest.Build{
+		builds = append(builds, releasemeta.Build{
 			Version:     version,
 			Arch:        arch,
 			SHA256:      sha256,

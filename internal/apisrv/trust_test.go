@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 func pushManifest(t *testing.T, client *http.Client, target, key, contentType string, payload []byte) *http.Response {
@@ -30,16 +30,16 @@ func pushManifest(t *testing.T, client *http.Client, target, key, contentType st
 	return response
 }
 
-func manifestRows(t *testing.T, body string) []trustmanifest.Build {
+func manifestRows(t *testing.T, body string) []releasemeta.Build {
 	t.Helper()
-	rows, err := trustmanifest.ParseBuilds([]byte(body))
+	rows, err := releasemeta.ParseBuilds([]byte(body))
 	if err != nil {
 		t.Fatalf("manifest did not parse: %v", err)
 	}
 	return rows
 }
 
-func catalogSummary(catalog *trustmanifest.DownloadsCatalog) string {
+func catalogSummary(catalog *releasemeta.DownloadsCatalog) string {
 	items := make([]string, 0, len(catalog.Versions))
 	for _, version := range catalog.Versions {
 		ids := make([]string, 0, len(version.Sources))
@@ -58,17 +58,17 @@ func TestTrustPushAuthorisationAndManifests(t *testing.T) {
 	client := httpServer.Client()
 	target := httpServer.URL + "/v1/trust/manifest"
 
-	sources, err := trustmanifest.DefaultDownloadSources()
+	sources, err := releasemeta.DefaultDownloadSources()
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := []trustmanifest.Build{
+	rows := []releasemeta.Build{
 		{Version: "v0.5.10", Arch: "linux-amd64", SHA256: strings.Repeat("e", 64), PublishedAt: "2026-11-20T09:54:33Z"},
 		{Version: "v0.5.10", Arch: "windows-amd64", SHA256: strings.Repeat("f", 64)},
 		{Version: "v0.5.9", Arch: "linux-amd64", SHA256: strings.Repeat("d", 64)},
 		{Version: "v0.5.11-dev-build2", Arch: "linux-amd64", SHA256: strings.Repeat("7", 64)},
 	}
-	payload, err := trustmanifest.EncodeManifest(rows, trustmanifest.EncodeOptions{
+	payload, err := releasemeta.EncodeManifest(rows, releasemeta.EncodeOptions{
 		DownloadSources: &sources,
 		VersionSources:  map[string][]string{"v0.5.9": {"github", "r2"}},
 	})
@@ -112,7 +112,7 @@ func TestTrustPushAuthorisationAndManifests(t *testing.T) {
 	if len(dev) != 1 || dev[0].Version != "v0.5.11-dev-build2" {
 		t.Fatalf("dev manifest = %+v", dev)
 	}
-	version, latestRows, downloads, err := trustmanifest.ParseLatestDetails(
+	version, latestRows, downloads, err := releasemeta.ParseLatestDetails(
 		[]byte(readBody(t, do(t, client, http.MethodGet, httpServer.URL+"/latest.json", "", nil))))
 	if err != nil {
 		t.Fatal(err)
@@ -129,9 +129,9 @@ func TestTrustPushAuthorisationAndManifests(t *testing.T) {
 	if replayed := pushManifest(t, client, target, testPushKey, "application/json", payload); replayed.StatusCode != http.StatusNoContent {
 		t.Fatalf("replayed push = %d", replayed.StatusCode)
 	}
-	restamped, err := trustmanifest.EncodeManifest([]trustmanifest.Build{
+	restamped, err := releasemeta.EncodeManifest([]releasemeta.Build{
 		{Version: "v0.5.10", Arch: "linux-amd64", SHA256: strings.Repeat("e", 64), PublishedAt: "2027-01-01T00:00:00Z"},
-	}, trustmanifest.EncodeOptions{})
+	}, releasemeta.EncodeOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestLegacyRegistryAndStatisticsFixtures(t *testing.T) {
 	if len(stable) != 3 {
 		t.Fatalf("legacy stable manifest = %+v", stable)
 	}
-	version, latestRows, downloads, err := trustmanifest.ParseLatestDetails(
+	version, latestRows, downloads, err := releasemeta.ParseLatestDetails(
 		[]byte(readBody(t, do(t, client, http.MethodGet, httpServer.URL+"/latest.json", "", nil))))
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestLegacyRegistryAndStatisticsFixtures(t *testing.T) {
 	}
 
 	// The legacy registry has no published_at column; a push upgrades it in place.
-	upgrade, err := trustmanifest.EncodeManifest(nil, trustmanifest.EncodeOptions{
+	upgrade, err := releasemeta.EncodeManifest(nil, releasemeta.EncodeOptions{
 		VersionSources: map[string][]string{"v0.5.2": {"github"}},
 	})
 	if err != nil {
@@ -223,7 +223,7 @@ func TestLegacyRegistryAndStatisticsFixtures(t *testing.T) {
 	if pushed := pushManifest(t, client, httpServer.URL+"/v1/trust/manifest", testPushKey, "application/json", upgrade); pushed.StatusCode != http.StatusNoContent {
 		t.Fatalf("push into the legacy registry = %d", pushed.StatusCode)
 	}
-	_, _, upgraded, err := trustmanifest.ParseLatestDetails(
+	_, _, upgraded, err := releasemeta.ParseLatestDetails(
 		[]byte(readBody(t, do(t, client, http.MethodGet, httpServer.URL+"/latest.json", "", nil))))
 	if err != nil {
 		t.Fatal(err)
