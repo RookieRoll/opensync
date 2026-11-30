@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -299,8 +300,104 @@ func TestAliyunMoveAndRenameRequestShapes(t *testing.T) {
 	if moved["drive_id"] != "d1" || moved["file_id"] != "f1" || moved["to_parent_file_id"] != "fdocs" {
 		t.Fatalf("move body = %v", moved)
 	}
-	if _, present := moved["new_name"]; present {
-		t.Errorf("a same-name move must not send new_name: %v", moved)
+	// Frozen sends the target name in the same request and refuses a collision.
+	if moved["new_name"] != "a.txt" {
+		t.Errorf("move new_name = %v, want a.txt", moved["new_name"])
+	}
+	if moved["check_name_mode"] != "refuse" {
+		t.Errorf("move check_name_mode = %v, want refuse", moved["check_name_mode"])
+	}
+	if updates := peer.callsTo("/adrive/v1.0/openFile/update"); len(updates) != 1 {
+		t.Errorf("move must not follow up with an update; update calls = %d", len(updates))
+	}
+}
+
+// TestAliyunMoveSendsOneRequest covers the three shapes a cloud move can take.
+func TestAliyunMoveSendsOneRequest(t *testing.T) {
+	t.Run("cross directory rename is one move with new_name", func(t *testing.T) {
+		peer := &opsPeer{list: tinyTree()}
+		driver := opsDriver(t, peer)
+		if err := driver.Move(context.Background(), "/a.txt", "/docs/b.txt", nil, nil); err != nil {
+			t.Fatalf("move: %v", err)
+		}
+		if updates := peer.callsTo("/adrive/v1.0/openFile/update"); len(updates) != 0 {
+			t.Fatalf("a cross-directory move must not send update: %+v", updates)
+		}
+		moves := peer.callsTo("/adrive/v1.0/openFile/move")
+		if len(moves) != 1 {
+			t.Fatalf("move calls = %d, want 1", len(moves))
+		}
+		if moves[0].Body["new_name"] != "b.txt" || moves[0].Body["check_name_mode"] != "refuse" {
+			t.Fatalf("move body = %v", moves[0].Body)
+		}
+	})
+
+	t.Run("same directory rename is one update", func(t *testing.T) {
+		peer := &opsPeer{list: tinyTree()}
+		driver := opsDriver(t, peer)
+		if err := driver.Move(context.Background(), "/a.txt", "/b.txt", nil, nil); err != nil {
+			t.Fatalf("move: %v", err)
+		}
+		if moves := peer.callsTo("/adrive/v1.0/openFile/move"); len(moves) != 0 {
+			t.Fatalf("an in-place rename must not move: %+v", moves)
+		}
+		updates := peer.callsTo("/adrive/v1.0/openFile/update")
+		if len(updates) != 1 {
+			t.Fatalf("update calls = %d, want 1", len(updates))
+		}
+		if updates[0].Body["name"] != "b.txt" || updates[0].Body["check_name_mode"] != "refuse" {
+			t.Fatalf("update body = %v", updates[0].Body)
+		}
+		if _, present := updates[0].Body["new_name"]; present {
+			t.Fatalf("an in-place rename must not send new_name: %v", updates[0].Body)
+		}
+	})
+
+	t.Run("moving onto itself writes nothing", func(t *testing.T) {
+		peer := &opsPeer{list: tinyTree()}
+		driver := opsDriver(t, peer)
+		if err := driver.Move(context.Background(), "/a.txt", "/a.txt", nil, nil); err != nil {
+			t.Fatalf("move: %v", err)
+		}
+		if moves := peer.callsTo("/adrive/v1.0/openFile/move"); len(moves) != 0 {
+			t.Fatalf("move calls = %d, want 0", len(moves))
+		}
+		if updates := peer.callsTo("/adrive/v1.0/openFile/update"); len(updates) != 0 {
+			t.Fatalf("update calls = %d, want 0", len(updates))
+		}
+	})
+}
+
+// TestAliyunMoveRefusesAnExistingTarget proves a collision is reported, never
+// silently overwritten: the caller keeps the status and the cloud error code.
+func TestAliyunMoveRefusesAnExistingTarget(t *testing.T) {
+	peer := &opsPeer{
+		list: tinyTree(),
+		respond: func(endpoint string) (int, string) {
+			if endpoint == "/adrive/v1.0/openFile/move" {
+				return http.StatusConflict, "{\"code\":\"Conflict\",\"message\":\"name exists\"}"
+			}
+			return 0, ""
+		},
+	}
+	driver := opsDriver(t, peer)
+	err := driver.Move(context.Background(), "/a.txt", "/docs/a.txt", nil, nil)
+	var apiError *AliyunAPIError
+	if !errors.As(err, &apiError) {
+		t.Fatalf("error = %v, want AliyunAPIError", err)
+	}
+	if apiError.Status != http.StatusConflict || apiError.Code != "Conflict" {
+		t.Fatalf("error = %+v, want 409/Conflict", apiError)
+	}
+	if !strings.Contains(apiError.Error(), "name exists") {
+		t.Fatalf("error message = %q", apiError.Error())
+	}
+	// Nothing is retried behind the caller's back: one move, no update fallback.
+	if moves := peer.callsTo("/adrive/v1.0/openFile/move"); len(moves) != 1 {
+		t.Fatalf("move calls = %d, want 1", len(moves))
+	}
+	if updates := peer.callsTo("/adrive/v1.0/openFile/update"); len(updates) != 0 {
+		t.Fatalf("update calls = %d, want 0", len(updates))
 	}
 }
 

@@ -179,9 +179,15 @@ Lark 卡片、模板化自定义请求（$title/$content 与 url/header/body 插
     fileList 会把两页都读完（root + 两页共 3 次 list 调用，4 个条目齐全）；TestCloudFileRenameAndTaskShape
     断言 fileRename 落到 openFile/update 并返回 rename:<path>，以及 fileTask 对阿里云盘**一次都不会打到
     云端**——阿里云盘没有异步任务端点，这两个动作走的是引擎任务 API。
-  - **仍存在的偏离（未改，需 sync 归属方拍板）**：Move 目前用 check_name_mode="overwrite"，且用
-    move + 后续 update 两步改名；冻结是单次 move 带 new_name、check_name_mode="refuse"。改成 refuse 会
-    改变移动模式遇到同名目标时的行为（冻结在那里报 FileExistsError），属于跨切片语义，不在本轮范围。
+  - **Move 已按冻结对齐**（此前是偏离）：修前用 check_name_mode="overwrite" 且 move 之后再发一次
+    openFile/update 改名，等于目标端已有同名文件时被静默覆盖。修后与冻结一致：
+    同目录改名 -> 单次 openFile/update（drive_id/file_id/name/check_name_mode="refuse"）；
+    跨目录 -> 单次 openFile/move（drive_id/file_id/to_parent_file_id/new_name/check_name_mode="refuse"）；
+    源与目标完全相同时不发任何写请求。**行为差异点：同名目标修前静默覆盖、修后返回 409/Conflict
+    的错误交给调用方**（同步层已被告知：收到即记为失败项、源保留）。
+  - 守护：TestAliyunMoveSendsOneRequest（跨目录改名只发一次 move 且带 new_name/refuse、不发 update；
+    同目录改名只发一次 update 且不带 new_name；移动到自己不发写请求）、
+    TestAliyunMoveRefusesAnExistingTarget（409/Conflict 原样传播、不重试、不回退成 update）。
 - smbShares、aliyunBrowse/aliyunMkdir 仍没有自动化用例（smbShares 是驱动能力缺失，见上）。
 - /svr/job 仍是 not-implemented（属另一切片）。
 

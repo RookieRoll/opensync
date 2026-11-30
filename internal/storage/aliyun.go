@@ -809,7 +809,15 @@ func (d *AliyunDriver) Move(ctx context.Context, sourcePath, destinationPath str
 	if err != nil {
 		return err
 	}
+	sourceParent, sourceName := SplitPath(sourcePath)
 	parent, name := SplitPath(destinationPath)
+	if sourceParent == parent && sourceName == name {
+		// Already there: the frozen driver returns the entry without writing.
+		if progress != nil {
+			progress(1)
+		}
+		return nil
+	}
 	if err := d.Mkdir(ctx, parent); err != nil {
 		return err
 	}
@@ -821,20 +829,29 @@ func (d *AliyunDriver) Move(ctx context.Context, sourcePath, destinationPath str
 	if err != nil {
 		return err
 	}
-	if err := d.request(ctx, "/adrive/v1.0/openFile/move", map[string]any{
+	if sourceParent == parent {
+		// A rename inside one directory is openFile/update, exactly as frozen does.
+		if err := d.request(ctx, "/adrive/v1.0/openFile/update", map[string]any{
+			"drive_id":        driveID,
+			"file_id":         source.FileID,
+			"name":            name,
+			"check_name_mode": "refuse",
+		}, nil); err != nil {
+			return err
+		}
+	} else if err := d.request(ctx, "/adrive/v1.0/openFile/move", map[string]any{
+		// One request carries the new name: a cloud move must never silently
+		// replace an existing target, so the name check is part of the same call.
 		"drive_id":          driveID,
 		"file_id":           source.FileID,
 		"to_parent_file_id": parentID,
-		"check_name_mode":   "overwrite",
+		"new_name":          name,
+		"check_name_mode":   "refuse",
 	}, nil); err != nil {
 		return err
 	}
-	if source.Name != name {
-		return d.request(ctx, "/adrive/v1.0/openFile/update", map[string]any{
-			"drive_id": driveID,
-			"file_id":  source.FileID,
-			"name":     name,
-		}, nil)
+	if progress != nil {
+		progress(1)
 	}
 	return nil
 }
