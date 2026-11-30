@@ -46,6 +46,37 @@ type Catalogue struct {
 	dir string
 }
 
+// defaultCatalogue is the process-wide catalogue used where no request language
+// exists (start-up logs and stored-reason rendering).
+var (
+	defaultCatalogue   *Catalogue
+	defaultCatalogueMu sync.Mutex
+)
+
+// DefaultCatalogue returns the catalogue loaded from ./locales, loading it once.
+// It exists so a stored retry reason can be translated outside a request; the
+// fallback keeps a missing directory from panicking at render time.
+func DefaultCatalogue() *Catalogue {
+	defaultCatalogueMu.Lock()
+	defer defaultCatalogueMu.Unlock()
+	if defaultCatalogue == nil {
+		catalogue, err := LoadCatalogue("")
+		if err != nil {
+			catalogue = &Catalogue{byLang: map[string]map[string]any{DefaultLang: map[string]any{}}}
+		}
+		defaultCatalogue = catalogue
+	}
+	return defaultCatalogue
+}
+
+// SetDefaultCatalogue overrides the process-wide catalogue (start-up wiring and
+// tests that use a fixtures directory).
+func SetDefaultCatalogue(catalogue *Catalogue) {
+	defaultCatalogueMu.Lock()
+	defer defaultCatalogueMu.Unlock()
+	defaultCatalogue = catalogue
+}
+
 // LoadCatalogue reads every *.yaml in dir; dir defaults to ./locales.
 func LoadCatalogue(dir string) (*Catalogue, error) {
 	if dir == "" {
