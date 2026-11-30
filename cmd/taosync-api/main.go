@@ -44,6 +44,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	for _, missing := range metadata.Warnings() {
+		logger.Warn("Release metadata not published yet; serving an empty manifest",
+			"file", missing, "directory", config.ReleaseMetadataPath)
+	}
 	server := apisrv.New(config, totals, metadata, logger)
 	address := net.JoinHostPort(config.Server.Host, strconv.Itoa(config.Server.Port))
 	listener, err := net.Listen("tcp", address)
