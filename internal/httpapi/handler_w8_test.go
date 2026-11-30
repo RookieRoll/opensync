@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -15,6 +16,15 @@ import (
 // probe and one directory level.
 func openListDouble(t *testing.T) *httptest.Server {
 	t.Helper()
+	peer, _ := openListDoubleCalls(t)
+	return peer
+}
+
+// openListDoubleCalls also returns a pointer to the last /api/fs/mkdir body, so a
+// test can prove what the engine actually asked the peer to create.
+func openListDoubleCalls(t *testing.T) (*httptest.Server, *string) {
+	t.Helper()
+	mkdirBody := ""
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -22,12 +32,16 @@ func openListDouble(t *testing.T) *httptest.Server {
 			_, _ = w.Write([]byte("{\"code\":200,\"data\":{\"username\":\"tester\"}}"))
 		case "/api/fs/list":
 			_, _ = w.Write([]byte("{\"code\":200,\"data\":{\"content\":[{\"name\":\"photos\",\"is_dir\":true}]}}"))
+		case "/api/fs/mkdir":
+			raw, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
+			mkdirBody = string(raw)
+			_, _ = w.Write([]byte("{\"code\":200,\"data\":{}}"))
 		default:
 			_, _ = w.Write([]byte("{\"code\":200,\"data\":{}}"))
 		}
 	}))
 	t.Cleanup(peer.Close)
-	return peer
+	return peer, &mkdirBody
 }
 
 // TestAlistCRUD covers /svr/alist: list, add (which proves the token through

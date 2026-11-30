@@ -31,6 +31,16 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{\"code\":200,\"data\":{\"content\":[{\"name\":\"photos\",\"is_dir\":true}]}}"))
 	})
+	openList.HandleFunc("/api/fs/mkdir", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = w.Write([]byte("{\"code\":405}"))
+			return
+		}
+		fmt.Printf("openlist peer: mkdir body=%s\n", readBody(r))
+		_, _ = w.Write([]byte("{\"code\":200,\"data\":{}}"))
+	})
 	openList.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{\"code\":200,\"data\":{}}"))
