@@ -24,6 +24,10 @@ type Outcome struct {
 	Aborted bool
 	// TimedOut reports whether the run stopped because of the task timeout.
 	TimedOut bool
+	// CommitErr is set when the terminal state could not be persisted. The run is then
+	// reported as failed even if the sync body itself succeeded, because nothing about
+	// it reached the database.
+	CommitErr error
 }
 
 // Scheduler is everything the job use cases need from the scheduler: keeping the

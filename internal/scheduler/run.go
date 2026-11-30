@@ -50,11 +50,14 @@ func (r *Registry) StartRun(ctx context.Context, jobID int64, job repository.Job
 
 // execute performs one run and commits its terminal transition.
 func (r *Registry) execute(parent context.Context, job repository.Job, taskID int64) RunOutcome {
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
+	// A cancel *cause* is kept so the terminal status can distinguish an operator
+	// abort (status 7) from a process shutdown (status 4).
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
 	if r.timeout > 0 {
-		ctx, cancel = context.WithTimeout(parent, r.timeout)
-		defer cancel()
+		var cancelTimeout context.CancelFunc
+		ctx, cancelTimeout = context.WithTimeoutCause(ctx, r.timeout, context.DeadlineExceeded)
+		defer cancelTimeout()
 	}
 	r.TrackRun(job.ID, taskID, cancel)
 	defer r.FinishRun(job.ID)
@@ -73,25 +76,33 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 		},
 		Report: func(item jobs.Item) error {
 			// One delivered file is committed on its own, so a crash never loses more
-			// than the file in flight. No transaction spans the transfer itself.
-			return r.store.InsertTaskItems([]map[string]any{itemRow(item, taskID)})
+			// than the file in flight. No transaction spans the transfer itself. The
+			// write is an upsert, so the final commit below can safely re-send the same
+			// items without duplicating rows.
+			return r.store.UpsertTaskItems([]map[string]any{itemRow(item, taskID)})
 		},
 	}
 
 	result, runErr := r.runner.Run(ctx, ticket)
 
 	outcome := RunOutcome{TaskID: taskID, Items: result.Items}
-	cancelled := errors.Is(ctx.Err(), context.Canceled)
-	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	// The cause tells the three cancellation shapes apart: a process shutdown is the
+	// frozen "aborted due to a restart" (4, repaired by the next start), an operator
+	// abort is "aborted by hand" (7), and the task timeout is 5.
+	cause := context.Cause(ctx)
 	switch {
-	case timedOut:
-		outcome.Status = repository.TaskStatusTimeout
-		outcome.TimedOut = true
-		outcome.ErrMsg = stringPtr("task_timeout")
-	case cancelled:
+	case errors.Is(cause, ErrShuttingDown):
+		outcome.Status = repository.TaskStatusAborted
+		outcome.Aborted = true
+		outcome.ErrMsg = stringPtr("scheduler_shutting_down")
+	case errors.Is(cause, ErrAbortedByOperator), errors.Is(runErr, ErrAbortedByOperator):
 		outcome.Status = repository.TaskStatusManual
 		outcome.Aborted = true
 		outcome.ErrMsg = stringPtr("copy_interrupted")
+	case errors.Is(cause, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
+		outcome.Status = repository.TaskStatusTimeout
+		outcome.TimedOut = true
+		outcome.ErrMsg = stringPtr("task_timeout")
 	case runErr != nil:
 		outcome.Status = repository.TaskStatusFailed
 		outcome.ErrMsg = stringPtr(runErr.Error())
@@ -108,17 +119,27 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 	}
 
 	if err := r.commitOutcome(taskID, result, outcome); err != nil {
+		// A task whose terminal state could not be persisted must never be reported as
+		// a success: the run is surfaced as a failure with the persistence error, and the
+		// stored row stays "running" so the next start repairs it (status 4).
 		r.logger.Printf("job %d task %d could not be committed: %v", job.ID, taskID, err)
-		if outcome.ErrMsg == nil {
-			outcome.ErrMsg = stringPtr(err.Error())
-		}
+		outcome.Status = repository.TaskStatusFailed
+		outcome.ErrMsg = stringPtr(fmt.Sprintf("commit_failed: %v", err))
+		outcome.CommitErr = err
+		return outcome
 	}
 	return outcome
 }
 
 // commitOutcome records the items, the terminal status and the counters.
 func (r *Registry) commitOutcome(taskID int64, result jobs.Result, outcome RunOutcome) error {
-	if err := r.store.InsertTaskItems(taskItemRows(taskID, result.Items)); err != nil {
+	// Items first, then the terminal status: if the item write fails, the task must
+	// still be "running" so the next start repairs it. Writing the status first would
+	// leave a task that claims success with no items behind it.
+	//
+	// Upsert, not insert: the runner already reported (and therefore persisted) every
+	// item it delivered through Ticket.Report. Re-inserting would duplicate each row.
+	if err := r.store.UpsertTaskItems(taskItemRows(taskID, result.Items)); err != nil {
 		return err
 	}
 	if err := r.store.SetTaskStatus(taskID, outcome.Status, outcome.ErrMsg, nil); err != nil {

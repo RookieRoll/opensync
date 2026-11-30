@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"flag"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -108,6 +110,36 @@ func run(dataDir string) error {
 		return fmt.Errorf("restore schedule: %w", err)
 	}
 
+	// The periodic scheduling loop: one tick per second, so an interval job fires
+	// within a second of its due time. It shares the registry with the HTTP layer.
+	loop := scheduler.NewLoop(scheduler.LoopOptions{
+		Registry: registry,
+		Interval: scheduler.DefaultTickInterval,
+		Logger:   logger,
+	})
+	loopCtx, stopLoop := context.WithCancel(context.Background())
+	loopDone := make(chan struct{})
+	go func() {
+		defer close(loopDone)
+		if runErr := loop.Run(loopCtx); runErr != nil {
+			logger.Printf("scheduler loop ended: %v", runErr)
+		}
+	}()
+	// The loop must be stopped on every exit path, including the one where the HTTP
+	// server fails before a signal arrives.
+	var stopOnce sync.Once
+	stopScheduler := func() {
+		stopOnce.Do(func() {
+			stopLoop()
+			select {
+			case <-loopDone:
+			case <-time.After(loopShutdownGrace):
+				logger.Print("scheduler loop did not stop in time")
+			}
+		})
+	}
+	defer stopScheduler()
+
 	server := httpapi.New(httpapi.Deps{
 		Config:    cfg,
 		Store:     store,
@@ -147,14 +179,25 @@ func run(dataDir string) error {
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	select {
 	case serveErr := <-errCh:
+		// Stop the scheduler before returning so its runs record a terminal state.
+		stopScheduler()
 		return serveErr
 	case <-signals:
 	}
+
+	// Graceful stop, in this order: stop accepting triggers, wait for the runs in
+	// flight to record their terminal state, then stop the HTTP server. Only after
+	// that is the database closed (by the deferred store.Close()).
+	stopScheduler()
 	shutdownCtx, cancel := httpapi.ShutdownContext(5 * time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(shutdownCtx)
 	return nil
 }
+
+// loopShutdownGrace bounds how long the process waits for the scheduler loop to
+// finish cancelling and recording its in-flight runs.
+const loopShutdownGrace = 15 * time.Second
 
 // newTLSListener starts a TLS server on the given port and returns its handle.
 func newTLSListener(logger *log.Logger) func(tls.Certificate, int) (httpapi.Closer, error) {

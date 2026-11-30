@@ -311,6 +311,78 @@ type Result struct {
 只能经 `Report`；引擎传输并发由运行体自行限流，作业级配额由本包负责。
 缺省实现 `UnimplementedRunner` 返回 `ErrSyncNotImplemented`，任务落 `6` 并在 `errMsg` 写明。
 
+**接入点**：`internal/jobs/runner_adapter.go` 是唯一的装配位置，目前是纯注释（不 import 尚不存在的包）。
+W9 落地后在该文件里提供生产 `SyncRunner`，并在 `cmd/taosync` 的 `scheduler.Options{Runner: ...}` 传入即可，
+作业域其余代码无需改动。
+
+### 7.9 周期性调度循环
+
+`scheduler.Loop` 每秒 tick 一次（`DefaultTickInterval`），由 `cmd/taosync` 在 `LoadRestore()` 之后启动：
+
+```go
+registry := scheduler.New(...)
+registry.LoadRestore()                       // 重启恢复
+loop := scheduler.NewLoop(scheduler.LoopOptions{Registry: registry, Interval: time.Second})
+go loop.Run(loopCtx)                         // 定时触发 + 链接投递
+```
+
+**一轮 tick 做什么**（`Registry.Tick`）：取 `DueJobs`（按 job id 升序）→ 对每个到期作业**先推进触发器再尝试接纳**
+→ 被接纳的作业在独立 goroutine 上跑 `StartRun`（受每作业单跑 + 全局配额约束）→ 最后 `DispatchDue` 处理链接投递。
+tick 自身**从不等待**运行体，慢传输不会拖住下一次定时检查。
+
+**同刻到期 + 配额语义（此处选定的语义）**：
+
+1. 到期作业按 **job id 升序**处理，所以两个作业同一时刻到期时决策恒定可复现；
+2. 每个到期作业的触发器**每次到期只推进一次**，无论是否被接纳——被配额拒绝或上一轮仍在跑的作业是
+   **错过这次**，不是排队堆积（与「不重复建、不丢」一致）；
+3. 配额内的作业**并发**执行（各自 goroutine），不是串行排队，因此不会互相拖慢。
+
+**停机顺序**（`Loop.shutdown`）：停 ticker（不再接纳新触发）→ 以 `ErrShuttingDown` 取消运行上下文
+并直接取消所有在途 run → 在 `ShutdownTimeout`（缺省 10s）内等待 `ActiveRuns` 归零。
+`cmd/taosync` 在收到信号时先停调度器再停 HTTP，最后才关闭数据库；HTTP 启动失败的分支也走同一条停止路径
+（`sync.Once` 保护，`go vet` 的 context 泄漏检查通过）。
+
+**取消原因区分终态**（`context.Cause`）：
+
+| 取消原因 | 终态 | errMsg |
+|---|---|---|
+| `ErrShuttingDown`（进程退出） | **4** 因重启而中止 | `scheduler_shutting_down` |
+| `ErrAbortedByOperator`（界面中止） | **7** 手动中止 | `copy_interrupted` |
+| 任务超时 | **5** | `task_timeout` |
+| 运行体返回错误 | **6** | 错误文本 |
+
+进程退出落 4 而不是 7，是因为这正是冻结版本崩溃/重启后 `initJob` 会修复的状态；下一次启动的
+`LoadRestore` 依然会把它保持为 4 并清理无主行，**不会重放**已中止的任务。
+
+### 7.10 试审三处静态缺陷的修复
+
+外部试审在 `c7a8923e` 报的三条静态缺陷全部**成立**，已按最小修复处理，各配一条定向回归。
+
+| # | 缺陷 | 根因 | 修法 | 用例 |
+|---|---|---|---|---|
+| 1 | 改了源路径也可能不重扫 | `sameValue` 用 `asInt(a)==asInt(b) \|\| text(a)==text(b)`，`asInt` 遇到非数字字符串返回 0，于是 `"/a"` 与 `"/b"` 都变 0 判等 | 仅当**两侧都是数字**时才整数比较，否则退回文本比较；文本渲染对数字统一成十进制形式 | `TestSourceSnapshotInvalidatedOnPathChange`、`TestSameValueRules` |
+| 2 | 终态持久化失败仍报成功 | `commitOutcome` 的错误只写日志，调用方拿到 success | 把错误变成失败结果（`status=6`、`errMsg=commit_failed: ...`、`CommitErr` 非空）；同时**先写 items 再写终态**，写失败时任务保持 running，下次启动按 4 修复 | `TestCommitFailureIsNotReportedAsSuccess` |
+| 3 | 同一 item 被写两遍 | `Report` 逐文件 insert，`commitOutcome` 又把 `Result.Items` 全量 insert 一遍 | 新增 `UpsertTaskItems`（按 `(taskId, srcPath, dstPath, fileName, type)` 先删后插，单事务），两条路径都改用它；保留「逐文件提交、崩溃最多丢一个文件」语义 | `TestReportedItemsAreNotDuplicated` |
+
+修复前失败 / 修复后通过（同一批用例，仅回退三处缺陷逻辑）：
+
+```
+缺陷 1  before: --- FAIL: TestSourceSnapshotInvalidatedOnPathChange
+                 regression_test.go:189: snapshot rows after a source change = 1, want 0
+         before: --- FAIL: TestSameValueRules
+                 samevalue_test.go:14: two different paths compared equal
+缺陷 2  before: --- FAIL: TestCommitFailureIsNotReportedAsSuccess
+                 regression_test.go:124: a run whose commit failed was reported as success
+缺陷 3  before: --- FAIL: TestReportedItemsAreNotDuplicated
+                 regression_test.go:50: job_task_item rows = 6, want 3
+全部    after:  ok taosync/internal/scheduler   2.1s（4 个用例全过）
+```
+
+缺陷 2 的时序是修 3 时才暴露的：原先**先写终态再写 items**，所以在 items 写失败时数据库里已经是一条
+`status=2` 的成功任务。顺序改成 items→终态后，「持久化失败」才不会留下一条骗人的成功记录。
+
+回归范围：`go test ./internal/jobs/... ./internal/scheduler/... ./internal/repository/...`
+
 ### 7.8 本切片实跑证据
 
 ```
@@ -343,15 +415,18 @@ go test ./internal/... -count=1
 所有未实现路径都返回 `code=500` + 明确原因，绝不返回成功。
 
 1. **`jobClient` 同步执行体**：目录扫描、指纹比对、过滤器、空源保护、移动模式复核。
-   接口已冻结（7.7），缺省实现明确报错；因此手动执行会落一条 `status=6` 的任务并带上原因。
+   接口已冻结（7.7），缺省实现明确报错；因此**定时与手动执行**都会落一条 `status=6` 的任务并带上原因
+   （调度循环本身工作正常，缺的是被调用的同步体）。
 2. **文件级重试的运行体**：claim 与终态已实现，实际重跑要等执行体。
 3. `/svr/alist`、`/svr/storage`：引擎与存储挂载管理、目录浏览、云盘操作（W3）。
 4. `/svr/notify` 新增/编辑/测试发送（W4）；`/svr/settings/update/*` 除 info 外全部动作。
 5. `POST /svr/settings/update/online/install`：Android 专用，按 v0.2 退役。
 6. 日志文件（`data/log/sys_*.log`）、日志保留清理、匿名统计上报、桌面壳页面。
-7. `GET /svr/job?id=&current=` 的实时视图：只报 `taskId` 与已落库 items，运行体实现后才能给出
-   冻结那样的按状态分组进度（`scanFinish`、`fileRetry` 语义已留位）。
-8. 周期性调度循环尚未接到 `cmd/taosync` 主循环；当前只有手动触发与链接触发。
+7. `GET /svr/job?id=&current=` 的实时视图只报 `taskId` 与**已落库**的 items。**这是接口能力，不是实现取巧**：
+   实时进度必须由 sync 层在传输过程中回调（每文件 `Ticket.Report` 落库后才会出现），
+   接口与 `Ticket.Report` 已按此留好；本构建**不**轮询数据库假装实时，也不会把
+   "当前没有已落库条目" 伪装成 0% 进度。sync 层实现后此接口无需改动即可给出真实进度。
+8. ~~周期性调度循环尚未接到主循环~~ —— 已实现（见 7.9）。
 
 ---
 
