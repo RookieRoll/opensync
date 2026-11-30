@@ -137,6 +137,30 @@ Lark 卡片、模板化自定义请求（$title/$content 与 url/header/body 插
 - aliyunAuthStart / aliyunAuthPoll 已补 6 个用例（pending->authorized、error 传播并丢弃会话、
   未知状态、授权服务 4xx/5xx 传播、HTTPS/未配置校验、过期清理与跨引擎句柄），实现与断言一致，
   无偏离。
+- **分页：发现 -> 修复 -> 用例守护（已闭环）**
+  - 发现：internal/openlist/pagination_test.go 的“服务端不报 total”用例暴露
+    directoryEntries 在 total 缺失时直接短路返回（if total == nil || ...），只拿到第一页。
+    冻结实现是 if received == total or not entries: break，Python 里 received == None 为假，
+    所以没有 total 时会一直翻到空页。Go 版把“没有 total”当成了“已到末尾”。
+  - 影响：服务端不返回 total（或被中间层裁掉）时，目录只读第一页；全同步会据此认为
+    其余文件已被删除，从而删目标端文件——正是该函数注释里警告的后果。
+  - 修复：退出条件改成 len(entries) == 0 || (total != nil && received == *total)，
+    其余守卫（total 一致性、received > total、重复名、空页判定）未动。
+  - 修前：450 条、无 total -> 1 次请求、只拿到 200 条。修后：4 次请求、450 条齐全。
+  - 守护：TestDirectoryEntriesTakesEveryPageNotFullLastPage（450/3 页、最后一页不满）、
+    TestDirectoryEntriesStopsWhenExactlyDivisible（400 恰好整除，不得多发空页探测）、
+    TestDirectoryEntriesWithoutTotalPollsUntilEmptyPage（无 total，翻到空页为止）、
+    TestDirectoryEntriesRejectsAPartialListing（中途 total 变小 -> 拒绝，绝不给短清单）。
+    四条都断言 page 从 1 递增、per_page=200、path 恒定、只有第 1 页可能带 refresh。
+  - 顺带修了两个替身：internal/openlist/client_test.go 的 TestSpecFilteringAndFileDetail 与
+    internal/httpapi/handler_w8_test.go 的 openListDouble 原先不返回 total，正好踩在旧的
+    短路行为上；真实 AList 一定回 total，所以给替身补上 total，而不是回到旧行为。
+  - 目录发现：TestDirectoryDiscoveryWalksNestedDirectories 走 / -> /photos -> /photos/2024，
+    断言拼装后的路径原样到达引擎、尾斜杠被规范化、含空格与中文的名字不被百分号编码、
+    ".." 被拒；同时确认 FilePathList 只返回目录（picker 语义），文件名不出现在结果里。
+- **peers 替身**：internal/httpapi/testdata/peers/main.go 的 /api/fs/list 现在按
+  page/per_page 分页并回 total，根目录 450 条（200/200/50 三页），并带
+  /photos -> /photos/2024 的嵌套树与含空格/中文的文件名，供手工 curl 走查分页。
 - smbShares、aliyunBrowse/aliyunMkdir、fileList/fileMove/fileRename/
   fileTask/fileCancel 仍没有自动化用例（需要云盘替身）。
 - /svr/job 仍是 not-implemented（属另一切片）。

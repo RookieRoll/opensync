@@ -222,10 +222,12 @@ func TestSpecFilteringAndFileDetail(t *testing.T) {
 		case "/api/admin/storage/list":
 			return ok(map[string]any{"content": []map[string]any{}})
 		case "/api/fs/list":
+			// A real AList reports a total; without one the client must keep
+			// paging until an empty page, so the double has to be honest.
 			return ok(map[string]any{"content": []map[string]any{
 				{"name": "a.txt", "is_dir": false, "size": 1},
 				{"name": "b.txt", "is_dir": false, "size": 2},
-			}})
+			}, "total": 2})
 		case "/api/fs/get":
 			return ok(map[string]any{"name": "a.txt", "is_dir": false, "size": 1})
 		}

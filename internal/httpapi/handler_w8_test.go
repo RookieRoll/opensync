@@ -31,7 +31,7 @@ func openListDoubleCalls(t *testing.T) (*httptest.Server, *string) {
 		case "/api/me":
 			_, _ = w.Write([]byte("{\"code\":200,\"data\":{\"username\":\"tester\"}}"))
 		case "/api/fs/list":
-			_, _ = w.Write([]byte("{\"code\":200,\"data\":{\"content\":[{\"name\":\"photos\",\"is_dir\":true}]}}"))
+			_, _ = w.Write([]byte("{\"code\":200,\"data\":{\"content\":[{\"name\":\"photos\",\"is_dir\":true}],\"total\":1}}"))
 		case "/api/fs/mkdir":
 			raw, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 			mkdirBody = string(raw)
