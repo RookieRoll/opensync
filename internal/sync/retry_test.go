@@ -15,16 +15,16 @@ func TestPartialFailureRecordsAndRetries(t *testing.T) {
 	writeFile(t, filepath.Join(source, "b.txt"), "bb")
 	built := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", target))
 	flaky := &spy{Client: built, failNames: map[string]int{"b.txt": 1}}
-	runner, store := testRunner(t, flaky, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
-	result, err := runner.Run(context.Background(), 9)
+	runner, rec := testRunner(t, flaky, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
+	result, err := rec.run(context.Background(), runner, 9)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	if result.Status != TaskPartial {
 		t.Fatalf("status = %d, want partial: %v", result.Status, describe(result.Items))
 	}
-	if store.TaskStatus(9) != TaskPartial {
-		t.Fatalf("stored status = %d", store.TaskStatus(9))
+	if rec.statusOf(9) != TaskPartial {
+		t.Fatalf("stored status = %d", rec.statusOf(9))
 	}
 	if !exists(filepath.Join(target, "a.txt")) {
 		t.Fatal("the healthy file must be delivered")
@@ -37,8 +37,8 @@ func TestPartialFailureRecordsAndRetries(t *testing.T) {
 		t.Fatalf("failed items = %v", describe(failed))
 	}
 	failed[0].ID = 42
-	retryRunner, _ := testRunner(t, built, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
-	retryResult, err := retryRunner.Retry(context.Background(), 9, failed)
+	retryRunner, retryRec := testRunner(t, built, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
+	retryResult, err := retryRec.retry(context.Background(), retryRunner, 9, failed)
 	if err != nil {
 		t.Fatalf("retry: %v", err)
 	}
@@ -76,19 +76,82 @@ func TestRetryRejections(t *testing.T) {
 		{"missing source", Item{ID: 7, SrcPath: text("/src/"), DstPath: text("/dst/"), FileName: text("vanished.txt"), Type: TypeCopy}, CodeFileRetrySourceMissing},
 	}
 	for _, testCase := range cases {
-		runner, store := testRunner(t, client, job)
+		runner, rec := testRunner(t, client, job)
 		if testCase.name == "delete not allowed" {
 			runner.Job.Method = MethodAddOnly
 		}
-		if _, err := runner.Retry(context.Background(), 73, []Item{testCase.item}); err != nil {
+		if _, err := rec.retry(context.Background(), runner, 73, []Item{testCase.item}); err != nil {
 			t.Fatalf("%s: retry: %v", testCase.name, err)
 		}
-		if store.RetryStatus(testCase.item.ID) != StatusFailed {
-			t.Fatalf("%s: retry status = %d", testCase.name, store.RetryStatus(testCase.item.ID))
+		if rec.retryStatus(testCase.item.ID) != StatusFailed {
+			t.Fatalf("%s: retry status = %d", testCase.name, rec.retryStatus(testCase.item.ID))
 		}
-		reason := store.RetryReason(testCase.item.ID)
+		reason := rec.retryReason(testCase.item.ID)
 		if reason == nil || reason.Code != testCase.want {
 			t.Fatalf("%s: reason = %v, want %s", testCase.name, reason, testCase.want)
 		}
+	}
+}
+
+// retry executes one retry run and records the outcome per retried row id.
+func (r *recorder) retry(ctx context.Context, runner *Runner, taskID int64, items []Item) (Result, error) {
+	if r.retries == nil {
+		r.retries = map[int64]retryOutcome{}
+	}
+	result, err := runner.Retry(ctx, r.task(taskID), items)
+	if err != nil {
+		return result, err
+	}
+	r.mutex.Lock()
+	r.status = result.Status
+	if r.statusByID == nil {
+		r.statusByID = map[int64]int{}
+	}
+	r.statusByID[taskID] = result.Status
+	r.items = append([]Item(nil), result.Items...)
+	for _, item := range result.Items {
+		if item.ID == 0 {
+			continue
+		}
+		outcome := r.retries[item.ID]
+		outcome.Status = item.Status
+		outcome.Reason = item.Reason
+		r.retries[item.ID] = outcome
+	}
+	r.mutex.Unlock()
+	return result, nil
+}
+
+// TestMoveRetryStillRefusesExistingTarget keeps the refused move a failure: the
+// retry runs the same guard and reports the source untouched.
+func TestMoveRetryStillRefusesExistingTarget(t *testing.T) {
+	source := t.TempDir()
+	target := t.TempDir()
+	writeFile(t, filepath.Join(source, "same.txt"), "same")
+	writeFile(t, filepath.Join(target, "same.txt"), "same")
+	client := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", target))
+	runner, rec := testRunner(t, client, Job{ID: 3, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodMove})
+	result, err := rec.run(context.Background(), runner, 23)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	failed := failedItems(result.Items)
+	if len(failed) != 1 {
+		t.Fatalf("failed items = %v", describe(failed))
+	}
+	failed[0].ID = 77
+	retryRunner, retryRec := testRunner(t, client, Job{ID: 3, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodMove})
+	if _, err := retryRec.retry(context.Background(), retryRunner, 23, failed); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if status := retryRec.retryStatus(77); status != StatusFailed {
+		t.Fatalf("retry status = %d, want failed", status)
+	}
+	reason := retryRec.retryReason(77)
+	if reason == nil || reason.Code != CodeMoveTargetExists {
+		t.Fatalf("retry reason = %v", reason)
+	}
+	if !exists(filepath.Join(source, "same.txt")) {
+		t.Fatal("a refused retry must keep the source file")
 	}
 }

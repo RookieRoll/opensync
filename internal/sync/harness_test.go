@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	gosync "sync"
@@ -36,11 +37,10 @@ func localMount(t *testing.T, id int64, name, root string) engine.Mount {
 		Config: storage.Config{"root_path": root}}
 }
 
-// cryptMount returns a plaintext view of a subtree of a local mount.
+// cryptMount returns a plaintext view of a subtree of a local mount. The engine
+// builds the driver itself from the backing mount and the recovered key.
 func cryptMount(t *testing.T, id int64, name string, target engine.Mount, passphrase string) engine.Mount {
 	t.Helper()
-	// The engine builds a crypt view itself from the backing driver and the
-	// recovered key, exactly as it does for a persisted mount row.
 	return engine.Mount{ID: id, Name: name, DriverType: "crypt", Config: storage.Config{"target_path": "/"},
 		TargetMountID: target.ID, TargetPath: "/", Passphrase: passphrase}
 }
@@ -87,15 +87,118 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// testRunner wires a runner over the real built-in engine and a memory store.
-func testRunner(t *testing.T, client engine.Client, job Job) (*Runner, *MemoryStore) {
+// recorder is the caller side of a run: it holds the reported items and the source
+// view a successful run commits, the way the job layer does. It is the only writer
+// a run has.
+type recorder struct {
+	mutex       gosync.Mutex
+	items       []Item
+	status      int
+	statusByID  map[int64]int
+	snapshot    Snapshot
+	retries     map[int64]retryOutcome
+	now         func() time.Time
+	concurrency int
+	timeout     time.Duration
+	// watch and violations turn on the "no write while a transfer is in flight" check.
+	watch      *spy
+	violations *int32
+}
+
+type retryOutcome struct {
+	Status int
+	Reason *Error
+}
+
+func (r *recorder) task(taskID int64) Task {
+	if r.now == nil {
+		r.now = time.Now
+	}
+	quota, limit := r.concurrency, r.timeout
+	if quota <= 0 {
+		quota = 2
+	}
+	if limit <= 0 {
+		limit = 10 * time.Second
+	}
+	return Task{TaskID: taskID, Concurrency: quota, PollInterval: 2 * time.Millisecond, Timeout: limit,
+		Now: r.now, Report: r.report, Snapshot: func() (Snapshot, error) { return r.snapshotValue(), nil }}
+}
+
+func (r *recorder) report(item Item) error {
+	if r.watch != nil && item.Status == StatusSuccess && !item.IsPath &&
+		(item.Type == TypeCopy || item.Type == TypeMove) && !r.watch.transferFinished(path.Base(item.Name())) {
+		*r.violations = *r.violations + 1
+	}
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	r.items = append(r.items, item)
+	return nil
+}
+
+func (r *recorder) snapshotValue() Snapshot {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.snapshot
+}
+
+// run executes one run and applies what the job layer would: the task status and the
+// committed source view.
+func (r *recorder) run(ctx context.Context, runner *Runner, taskID int64) (Result, error) {
+	result, err := runner.Run(ctx, r.task(taskID))
+	if err != nil {
+		return result, err
+	}
+	r.mutex.Lock()
+	r.status = result.Status
+	if r.statusByID == nil {
+		r.statusByID = map[int64]int{}
+	}
+	r.statusByID[taskID] = result.Status
+	r.items = append([]Item(nil), result.Items...)
+	if result.Status == TaskSuccess && result.SourceScanComplete {
+		r.snapshot = Snapshot{Entries: result.SourceEntries, Initialized: true,
+			FullScanTime: r.snapshot.FullScanTime}
+		if result.FullScan {
+			r.snapshot.FullScanTime = r.now().Unix()
+		}
+	}
+	r.mutex.Unlock()
+	return result, nil
+}
+
+// statusOf reports the status the caller stored for one task.
+func (r *recorder) statusOf(taskID int64) int {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.statusByID[taskID]
+}
+
+func (r *recorder) recorded() []Item {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return append([]Item(nil), r.items...)
+}
+
+func (r *recorder) retryStatus(id int64) int {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.retries[id].Status
+}
+
+func (r *recorder) retryReason(id int64) *Error {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return r.retries[id].Reason
+}
+
+// testRunner wires a runner over the real built-in engine and a recording caller.
+func testRunner(t *testing.T, client engine.Client, job Job) (*Runner, *recorder) {
 	t.Helper()
-	store := NewMemoryStore()
 	if job.Exclude == nil {
 		job.Exclude = &Exclude{}
 	}
-	return &Runner{Job: job, Client: client, Store: store, Cache: NewDirectoryCache(nil),
-		Concurrency: 2, PollInterval: 2 * time.Millisecond, Timeout: 10 * time.Second}, store
+	return &Runner{Job: job, Client: client, Cache: NewDirectoryCache(nil)}, &recorder{}
 }
 
 // spy wraps a client and records listing count, copy parallelism and injected
@@ -121,7 +224,7 @@ func (s *spy) Resolve(value string) (engine.Mount, string, error) {
 	if resolver, ok := s.Client.(mountResolver); ok {
 		return resolver.Resolve(value)
 	}
-	return engine.Mount{}, "", errNotFound
+	return engine.Mount{}, "", Errorf(CodeScanError, "no resolver")
 }
 
 func (s *spy) FileListDetail(ctx context.Context, value string, useCache int, scanInterval time.Duration,
@@ -132,14 +235,23 @@ func (s *spy) FileListDetail(ctx context.Context, value string, useCache int, sc
 	return s.Client.FileListDetail(ctx, value, useCache, scanInterval, spec, rootPath)
 }
 
+func (s *spy) FileDetail(ctx context.Context, directory, name string) (*openlist.Detail, error) {
+	if s.onDetail != nil {
+		if detail, err := s.onDetail(directory, name); detail != nil || err != nil {
+			return detail, err
+		}
+	}
+	return s.Client.FileDetail(ctx, directory, name)
+}
+
 func (s *spy) CopyFile(ctx context.Context, sourceDir, destinationDir, name string) (string, error) {
 	s.mutex.Lock()
 	s.copyCalls++
 	s.inFlight++
-	s.active++
 	if s.inFlight > s.maxInFlight {
 		s.maxInFlight = s.inFlight
 	}
+	s.active++
 	fail := 0
 	if s.failNames != nil {
 		fail = s.failNames[name]
@@ -172,17 +284,7 @@ func (s *spy) CopyFile(ctx context.Context, sourceDir, destinationDir, name stri
 	return id, err
 }
 
-func (s *spy) FileDetail(ctx context.Context, directory, name string) (*openlist.Detail, error) {
-	if s.onDetail != nil {
-		if detail, err := s.onDetail(directory, name); detail != nil || err != nil {
-			return detail, err
-		}
-	}
-	return s.Client.FileDetail(ctx, directory, name)
-}
-
-// TaskInfo and the task cleanup calls retire one in-flight transfer once the
-// engine reports a terminal state.
+// retire ends one in-flight transfer once the engine reports a terminal state.
 func (s *spy) retire(taskID string) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()

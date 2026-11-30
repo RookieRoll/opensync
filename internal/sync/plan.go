@@ -22,11 +22,13 @@ func (r *run) plan(ctx context.Context) error {
 	for index, destination := range job.DstPaths {
 		rootOf[index] = NormalizeRoot(destination)
 	}
-	snapshot, err := r.runner.Store.SourceSnapshot(ctx, job.ID)
+	if r.task.Snapshot == nil {
+		return Errorf(CodeScanError, "snapshot")
+	}
+	snapshot, err := r.task.Snapshot()
 	if err != nil {
 		return err
 	}
-	r.snapshotIdentity = snapshot.Identity
 	if snapshot.Initialized || len(snapshot.Entries) > 0 {
 		r.previous = indexEntries(snapshot.Entries)
 	}
@@ -49,6 +51,60 @@ func (r *run) plan(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// incompleteSource refuses to plan deletions from a source listing that is
+// obviously shorter than the committed view recorded for that directory.
+//
+// A remote listing may be truncated (a page of an unknown total, a backend that
+// silently drops entries). The frozen full sync would treat every missing entry as
+// a deletion and clear the target; this guard treats such a listing as a failed
+// scan instead, exactly like the empty-source protection. Legitimate large
+// deletions therefore surface as a failed run until the source view is refreshed.
+func (r *run) incompleteSource(srcDir, base string, listed int) bool {
+	if r.runner.Job.Method != MethodFullSync {
+		return false
+	}
+	expected, known := r.expectedChildren(base)
+	if !known || !shortListing(listed, expected) {
+		return false
+	}
+	typed := &Error{Code: CodeSourceListingIncomplete,
+		Params: []string{NormalizeRoot(srcDir), itoa(int64(listed)), itoa(int64(expected))}}
+	r.sourceFailed = true
+	r.recordRootFailure(typed, true)
+	r.record(Item{SrcPath: text(NormalizeRoot(srcDir)), IsPath: true, Type: TypeCopy,
+		Status: StatusFailed, Reason: typed, ErrMsg: text(message(typed))})
+	return true
+}
+
+// shortListing reports a listing that cannot be a complete directory view: it is
+// empty while entries were recorded, or it holds less than half of them.
+func shortListing(listed, expected int) bool {
+	return expected > 0 && (listed == 0 || listed*2 < expected)
+}
+
+// expectedChildren counts the entries the committed view recorded directly under
+// base ("" for the root, "sub/" for a subdirectory).
+func (r *run) expectedChildren(base string) (int, bool) {
+	if r.previous == nil {
+		return 0, false
+	}
+	trimmed := strings.TrimSuffix(base, "/")
+	count := 0
+	for path := range r.previous {
+		if trimmed == "" {
+			if !strings.Contains(path, "/") {
+				count++
+			}
+			continue
+		}
+		if !strings.HasPrefix(path, trimmed+"/") || strings.Contains(strings.TrimPrefix(path, trimmed+"/"), "/") {
+			continue
+		}
+		count++
+	}
+	return count, true
 }
 
 // fullScanDue reports whether the committed view is old enough to force a
@@ -139,6 +195,9 @@ func (r *run) compare(ctx context.Context, srcDir, dstDir, dstRoot, base string,
 	if firstTarget {
 		r.recordSourceEntries(srcFiles)
 	}
+	if r.incompleteSource(srcDir, base, len(srcFiles)) {
+		return nil
+	}
 	isTargetRoot := NormalizeRoot(dstDir) == NormalizeRoot(dstRoot)
 	dstFiles, err := r.listDir(ctx, listOptions{Path: dstDir, Root: dstRoot, Base: base, Strict: false})
 	if err != nil {
@@ -195,17 +254,23 @@ func (r *run) compare(ctx context.Context, srcDir, dstDir, dstRoot, base string,
 		if movePending {
 			if r.verifyTargetCopies(ctx, []string{dstDir}, entry.Name(), entry) == nil {
 				r.record(r.item(srcDir, dstDir, entry.Name(), entry, TypeMove))
-				r.markDelivered(entry.Path, dstDir)
 				continue
 			}
 		}
 		targetEntry, exists := target[entry.Path]
+		if r.runner.Job.Method == MethodMove && exists {
+			// A move never overwrites: the frozen path refuses an existing target
+			// name even when the content matches, so the source stays put.
+			typed := &Error{Code: CodeMoveTargetExists, Params: []string{dstDir + entry.Name()}}
+			r.record(Item{SrcPath: text(NormalizeRoot(srcDir)), DstPath: text(NormalizeRoot(dstDir)),
+				FileName: text(entry.Name()), FileSize: number(entry.SizeOrZero()), Type: TypeMove,
+				Status: StatusFailed, Reason: typed, ErrMsg: text(message(typed))})
+			continue
+		}
 		if !r.needCopy(entry, targetEntry, exists, movePending) {
 			if r.runner.Job.Method == MethodMove {
 				r.record(r.item(srcDir, dstDir, entry.Name(), entry, TypeMove))
-				continue
 			}
-			r.checkpoint(ctx, entry, dstDir)
 			continue
 		}
 		r.queue(entry, srcDir, dstDir, entry.Name())
@@ -439,6 +504,17 @@ func (r *run) planFromSnapshot(ctx context.Context, stored []Entry, dstRoots []s
 		r.protectEmptySource(job.SrcPath, strings.Join(dstRoots, ":"))
 		return nil
 	}
+	if job.Method == MethodFullSync && shortListing(len(current), len(r.previous)) {
+		// The scan saw far fewer entries than the committed view: an incomplete
+		// listing must not be read as mass deletion at the source.
+		typed := &Error{Code: CodeSourceListingIncomplete,
+			Params: []string{NormalizeRoot(job.SrcPath), itoa(int64(len(current))), itoa(int64(len(r.previous)))}}
+		r.sourceFailed = true
+		r.recordRootFailure(typed, true)
+		r.record(Item{SrcPath: text(NormalizeRoot(job.SrcPath)), IsPath: true, Type: TypeCopy,
+			Status: StatusFailed, Reason: typed, ErrMsg: text(message(typed))})
+		return nil
+	}
 	sort.Slice(changed, func(i, j int) bool { return changed[i].Path < changed[j].Path })
 	sort.Slice(newDirectories, func(i, j int) bool {
 		if strings.Count(newDirectories[i].Path, "/") != strings.Count(newDirectories[j].Path, "/") {
@@ -461,7 +537,6 @@ func (r *run) planFromSnapshot(ctx context.Context, stored []Entry, dstRoots []s
 				dst, _ := EntryLocation(dstRoot, entry.Path)
 				if err := r.verifyTargetCopies(ctx, []string{dst}, name, entry); err == nil {
 					r.record(r.item(src, dst, name, entry, TypeMove))
-					r.markDelivered(entry.Path, dst)
 				} else {
 					r.queue(entry, src, dst, name)
 				}

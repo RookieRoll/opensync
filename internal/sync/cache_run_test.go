@@ -14,16 +14,16 @@ func TestSourceCacheHitOnSecondRun(t *testing.T) {
 	writeFile(t, filepath.Join(source, "a.txt"), "a")
 	built := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", target))
 	watcher := &spy{Client: built}
-	runner, _ := testRunner(t, watcher, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"},
+	runner, rec := testRunner(t, watcher, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"},
 		Method: MethodAddOnly, UseCacheS: true, UseCacheT: true})
-	if _, err := runner.Run(context.Background(), 30); err != nil {
+	if _, err := rec.run(context.Background(), runner, 30); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
 	firstLists := watcher.listCalls
 	if firstLists == 0 {
 		t.Fatal("the first run must list the source")
 	}
-	if _, err := runner.Run(context.Background(), 31); err != nil {
+	if _, err := rec.run(context.Background(), runner, 31); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
 	if watcher.listCalls != firstLists {
@@ -32,13 +32,13 @@ func TestSourceCacheHitOnSecondRun(t *testing.T) {
 	fullTarget := t.TempDir()
 	fullClient := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", fullTarget))
 	fullSpy := &spy{Client: fullClient}
-	fullRunner, _ := testRunner(t, fullSpy, Job{ID: 2, SrcPath: "/src", DstPaths: []string{"/dst"},
+	fullRunner, fullRec := testRunner(t, fullSpy, Job{ID: 2, SrcPath: "/src", DstPaths: []string{"/dst"},
 		Method: MethodFullSync, UseCacheS: true})
-	if _, err := fullRunner.Run(context.Background(), 32); err != nil {
+	if _, err := fullRec.run(context.Background(), fullRunner, 32); err != nil {
 		t.Fatalf("full run: %v", err)
 	}
 	before := fullSpy.listCalls
-	if _, err := fullRunner.Run(context.Background(), 33); err != nil {
+	if _, err := fullRec.run(context.Background(), fullRunner, 33); err != nil {
 		t.Fatalf("second full run: %v", err)
 	}
 	if fullSpy.listCalls == before {

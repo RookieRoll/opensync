@@ -11,31 +11,51 @@ import (
 	"taosync/internal/engine"
 )
 
-// Runner executes one job with the caller's quota and cancellation context.
+// Runner is the synchronization body of one job. It scans, plans and transfers;
+// it never writes a task row. The job layer owns the run: it passes the quota,
+// the cancel context, the report callback and the snapshot reader through Task,
+// and persists what the run reports and returns.
 //
-// The job layer owns the concurrency quota and the cancel context (the
-// architecture table puts both there), so this type never creates goroutine
-// pools of its own beyond the queue it is given.
+// The type is directly usable behind the job layer SyncRunner seam: its adapter
+// maps that ticket onto Task and the Item/Result values back.
 type Runner struct {
-	Job         Job
-	Client      engine.Client
-	Store       Store
-	Cache       *DirectoryCache
-	Concurrency int
-	// Timeout aborts a run that exceeds the configured task timeout; 0 disables it.
-	Timeout time.Duration
-	// PollInterval is the wait between two engine task queries.
+	Job    Job
+	Client engine.Client
+	Cache  *DirectoryCache
+}
+
+// Task is the caller-owned context of one run, the fields the job layer ticket
+// carries.
+//
+// Report persists one finished item and is the only write a run performs; it must
+// be one short transaction, because a run never holds a database write. Snapshot
+// returns the committed source view the incremental plan diffs against.
+// Concurrency is the transfer quota the caller grants, Timeout the frozen
+// server.timeout (0 disables it), Now and Logf exist so a test can drive the clock
+// and the log.
+type Task struct {
+	TaskID       int64
+	Concurrency  int
+	Timeout      time.Duration
 	PollInterval time.Duration
 	Now          func() time.Time
 	Logf         func(format string, args ...any)
+	Report       func(Item) error
+	Snapshot     func() (Snapshot, error)
 }
 
-// Result summarises one run.
+// Result is what one run produced. The job layer derives the task status from
+// Status, records Items, and commits SourceEntries as the new source view when
+// SourceScanComplete is true.
 type Result struct {
-	TaskID int64
-	Status int
-	Counts Counts
-	Items  []Item
+	TaskID             int64
+	Status             int
+	Counts             Counts
+	Items              []Item
+	SourceScanComplete bool
+	SourceEntries      []Entry
+	FullScan           bool
+	Moved              bool
 }
 
 // queued is one file waiting for a transfer slot.
@@ -53,78 +73,70 @@ type run struct {
 	taskID int64
 	start  time.Time
 
-	mutex     gosync.Mutex
-	items     []*Item
-	pending   []queued
-	firstSync *time.Time
-	scanDone  bool
-	breakNow  bool
-	retrying  bool
-	timedOut  bool
+	mutex    gosync.Mutex
+	items    []*Item
+	pending  []queued
+	scanDone bool
+	task     Task
+	breakNow bool
+	retrying bool
+	timedOut bool
 
 	fatal              *Error
 	targetRootFailures int
 	targetRootError    *Error
 
-	sourceAttempted  bool
-	sourceFailed     bool
-	sourceSnapshot   map[string]Entry
-	previous         map[string]Entry
-	snapshotIdentity string
-	incremental      bool
-	fullCompare      bool
-	delivered        map[string]map[string]struct{}
+	sourceAttempted bool
+	sourceFailed    bool
+	sourceSnapshot  map[string]Entry
+	previous        map[string]Entry
+	incremental     bool
+	fullCompare     bool
 }
 
-func (r *Runner) newRun(taskID int64) *run {
-	if r.Now == nil {
-		r.Now = time.Now
+func (r *Runner) newRun(task Task) *run {
+	if task.Now == nil {
+		task.Now = time.Now
 	}
-	if r.PollInterval <= 0 {
-		r.PollInterval = 50 * time.Millisecond
+	if task.PollInterval <= 0 {
+		task.PollInterval = 50 * time.Millisecond
 	}
-	if r.Concurrency <= 0 {
-		r.Concurrency = 1
+	if task.Concurrency <= 0 {
+		task.Concurrency = 1
 	}
 	return &run{
 		runner:         r,
-		taskID:         taskID,
-		start:          r.nowValue(),
+		task:           task,
+		taskID:         task.TaskID,
+		start:          task.Now(),
 		sourceSnapshot: map[string]Entry{},
-		delivered:      map[string]map[string]struct{}{},
 	}
 }
 
-func (r *Runner) nowValue() time.Time {
-	if r.Now != nil {
-		return r.Now()
-	}
-	return time.Now()
-}
-
-// Run scans, plans, transfers and records one task. It returns the recorded
-// items and the final task status. A cancelled context ends the run with the
-// partial records already written, never with a half-applied snapshot.
-func (r *Runner) Run(ctx context.Context, taskID int64) (Result, error) {
+// Run scans, plans and transfers one task. It returns the recorded items and the
+// final task status. A cancelled context ends the run with the partial records
+// already reported, never with a half-applied source view.
+func (r *Runner) Run(ctx context.Context, task Task) (Result, error) {
 	job, err := r.Job.validate()
 	if err != nil {
-		return Result{TaskID: taskID, Status: TaskFailed}, err
+		return Result{TaskID: task.TaskID, Status: TaskFailed}, err
 	}
 	r.Job = job
-	state := r.newRun(taskID)
+	state := r.newRun(task)
 	if err := state.plan(ctx); err != nil {
 		state.recordRootFailure(errorFor(CodeScanError, "src", err.Error()), true)
 	}
 	state.execute(ctx)
 	state.finalizeMove(ctx)
-	return state.finish(ctx), nil
+	state.finish()
+	return state.result(), nil
 }
 
-func (r *run) now() time.Time { return r.runner.nowValue() }
+func (r *run) now() time.Time { return r.task.Now() }
 
 func (r *run) logf(format string, args ...any) {
-	if r.runner.Logf != nil {
-		r.runner.Logf(format, args...)
+	if r.task.Logf != nil {
+		r.task.Logf(format, args...)
 	}
 }
 
@@ -139,7 +151,7 @@ func (r *run) stoppedLocked() bool {
 	if r.breakNow {
 		return true
 	}
-	if timeout := r.runner.Timeout; timeout > 0 && r.now().Sub(r.start) >= timeout {
+	if timeout := r.task.Timeout; timeout > 0 && r.now().Sub(r.start) >= timeout {
 		r.timedOut = true
 		r.breakNow = true
 		return true
@@ -154,7 +166,8 @@ func (r *run) cancel() {
 	r.mutex.Unlock()
 }
 
-// record appends one item record.
+// record appends one finished item and hands it to the caller. This is the only
+// write a run performs, and it happens after the operation it describes ended.
 func (r *run) record(item Item) {
 	item.TaskID = r.taskID
 	if item.CreateTime == 0 {
@@ -163,6 +176,17 @@ func (r *run) record(item Item) {
 	r.mutex.Lock()
 	r.items = append(r.items, &item)
 	r.mutex.Unlock()
+	r.report(item)
+}
+
+// report passes one finished record to the caller callback.
+func (r *run) report(item Item) {
+	if r.task.Report == nil {
+		return
+	}
+	if err := r.task.Report(item); err != nil {
+		r.logf("sync: reporting %s failed: %v", item.Name(), err)
+	}
 }
 
 // item builds a copy or move record for one file.
@@ -205,56 +229,6 @@ func (r *run) recordRootFailure(typed *Error, source bool) {
 	}
 }
 
-// markDelivered remembers that one target holds the current source version.
-func (r *run) markDelivered(relative, dstDir string) {
-	if r.runner.Job.SourceMode != 1 {
-		return
-	}
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-	targets := r.delivered[relative]
-	if targets == nil {
-		targets = map[string]struct{}{}
-		r.delivered[relative] = targets
-	}
-	targets[NormalizeRoot(dstDir)] = struct{}{}
-}
-
-// checkpoint advances one source file once every configured target holds it.
-// It is one short write; no transfer is in flight while it runs.
-func (r *run) checkpoint(ctx context.Context, entry Entry, dstDir string) {
-	if r.runner.Job.SourceMode != 1 {
-		return
-	}
-	r.markDelivered(entry.Path, dstDir)
-	r.mutex.Lock()
-	targets := len(r.delivered[entry.Path])
-	if r.firstSync == nil {
-		value := r.now()
-		r.firstSync = &value
-	}
-	r.mutex.Unlock()
-	if targets < len(r.runner.Job.DstPaths) {
-		return
-	}
-	directories := make([]Entry, 0, 4)
-	for parent := entry.Path; ; {
-		cut := strings.LastIndex(parent, "/")
-		if cut < 0 {
-			break
-		}
-		parent = parent[:cut]
-		if dir, ok := r.sourceSnapshot[parent]; ok && dir.IsDir {
-			directories = append(directories, dir)
-		}
-	}
-	if err := r.runner.Store.CheckpointSourceFile(ctx, r.runner.Job.ID, entry, r.snapshotIdentity, directories); err != nil {
-		typed := errorFor(CodeScanError, "snapshot", err.Error())
-		r.record(Item{SrcPath: text(NormalizeRoot(dstDir)), IsPath: true, Type: TypeCopy, Status: StatusFailed,
-			Reason: typed, ErrMsg: text(message(typed))})
-	}
-}
-
 // execute runs the queued transfers with the caller's quota.
 func (r *run) execute(ctx context.Context) {
 	r.mutex.Lock()
@@ -268,7 +242,7 @@ func (r *run) execute(ctx context.Context) {
 		r.mutex.Unlock()
 		return
 	}
-	quota := make(chan struct{}, r.runner.Concurrency)
+	quota := make(chan struct{}, r.task.Concurrency)
 	var group gosync.WaitGroup
 	for _, job := range queue {
 		if ctx.Err() != nil || r.stopped() {
@@ -293,19 +267,12 @@ func (r *run) cancelled(job queued) {
 	job.item.Progress = 0
 	job.item.Reason = errorFor(CodeCopyInterrupted)
 	job.item.ErrMsg = text(message(job.item.Reason))
+	r.report(*job.item)
 }
 
 // transfer submits one copy and follows the engine task to its end.
 func (r *run) transfer(ctx context.Context, job queued) {
 	job.item.Status = StatusRunning
-	if first := r.firstSyncLocked(); first == nil {
-		now := r.now()
-		r.mutex.Lock()
-		if r.firstSync == nil {
-			r.firstSync = &now
-		}
-		r.mutex.Unlock()
-	}
 	alistID, err := r.runner.Client.CopyFile(ctx, job.src, job.dst, job.name)
 	if err != nil {
 		r.fail(job.item, err)
@@ -322,12 +289,6 @@ func (r *run) transfer(ctx context.Context, job queued) {
 		return
 	}
 	r.follow(ctx, job, alistID)
-}
-
-func (r *run) firstSyncLocked() *time.Time {
-	r.mutex.Lock()
-	defer r.mutex.Unlock()
-	return r.firstSync
 }
 
 // follow polls the engine task. Cancelling the run cancels the task and waits for
@@ -386,14 +347,14 @@ func (r *run) abandon(ctx context.Context, job queued, alistID string) {
 		if err != nil || info.State == engine.TaskSucceeded || info.State == engine.TaskCancelled || info.State == engine.TaskFailed {
 			break
 		}
-		time.Sleep(r.runner.PollInterval)
+		time.Sleep(r.task.PollInterval)
 	}
 	_ = r.runner.Client.CopyTaskDelete(live, alistID)
 	r.cancelled(job)
 }
 
 func (r *run) sleep(ctx context.Context) {
-	timer := time.NewTimer(r.runner.PollInterval)
+	timer := time.NewTimer(r.task.PollInterval)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -410,45 +371,29 @@ func (r *run) fail(item *Item, err error) {
 		item.Reason = &Error{Code: CodeScanError, Params: []string{msg}}
 	}
 	item.ErrMsg = text(msg)
+	r.report(*item)
 }
 
-// afterCopy records a delivered file and advances the snapshot when every
-// target already holds it.
+// afterCopy tells the cache the target gained a file.
 func (r *run) afterCopy(ctx context.Context, job queued) {
 	r.invalidate(ctx, job.dst+job.name, "file", job.entry.Size)
-	r.markDelivered(job.entry.Path, job.dst)
-	r.checkpoint(ctx, job.entry, job.dst)
+	r.report(*job.item)
 }
 
 // finish persists the records and the final status.
-func (r *run) finish(ctx context.Context) Result {
+// finish settles the run: an item still queued when the run stopped becomes a
+// cancelled record, so the caller sees every file the run knew about.
+func (r *run) finish() {
 	r.mutex.Lock()
+	defer r.mutex.Unlock()
 	r.scanDone = true
-	items := make([]Item, 0, len(r.items))
 	for _, item := range r.items {
 		if item.Status == StatusRunning || item.Status == StatusWaiting {
 			item.Status = StatusCancelled
+			item.Reason = errorFor(CodeCopyInterrupted)
+			item.ErrMsg = text(message(item.Reason))
 		}
-		items = append(items, *item)
 	}
-	status := r.statusLocked(items)
-	fatal := r.fatal
-	r.mutex.Unlock()
-	counts := Count(items)
-	if len(items) > 0 {
-		_ = r.runner.Store.AddTaskItems(ctx, items)
-	}
-	if status == TaskSuccess && r.sourceAttempted && !r.sourceFailed {
-		r.commitSnapshot(ctx)
-	}
-	var errMsg *string
-	if fatal != nil {
-		errMsg = text(message(fatal))
-	} else if r.timedOut {
-		errMsg = text(message(errorFor(CodeTaskTimeoutAbort)))
-	}
-	_ = r.runner.Store.UpdateTaskStatus(ctx, r.taskID, status, errMsg, counts)
-	return Result{TaskID: r.taskID, Status: status, Counts: counts, Items: items}
 }
 
 // statusLocked applies the frozen status ladder.
@@ -474,28 +419,37 @@ func (r *run) statusLocked(items []Item) int {
 	return TaskSuccess
 }
 
-// commitSnapshot replaces the committed source view after a fully successful
-// run. A move keeps the directories and the size-filtered files.
-func (r *run) commitSnapshot(ctx context.Context) {
+// result assembles what the caller persists: the records, the final status, and
+// the source view it may commit. A move keeps only the directories and the
+// size-filtered files, because the delivered files left the source.
+func (r *run) result() Result {
+	r.mutex.Lock()
+	items := make([]Item, 0, len(r.items))
+	for _, item := range r.items {
+		items = append(items, *item)
+	}
+	status := r.statusLocked(items)
+	r.mutex.Unlock()
+	entries := make([]Entry, 0, len(r.sourceSnapshot))
+	if status == TaskSuccess && r.sourceAttempted && !r.sourceFailed {
+		entries = r.sourceEntries()
+	}
+	return Result{TaskID: r.taskID, Status: status, Counts: Count(items), Items: items,
+		SourceScanComplete: r.sourceAttempted && !r.sourceFailed, SourceEntries: entries,
+		FullScan: r.fullCompare, Moved: r.runner.Job.Method == MethodMove}
+}
+
+// sourceEntries is the committed view after a fully successful run.
+func (r *run) sourceEntries() []Entry {
 	entries := make([]Entry, 0, len(r.sourceSnapshot))
 	for _, entry := range r.sourceSnapshot {
+		if r.runner.Job.Method == MethodMove && !entry.IsDir && r.runner.Job.FileSizeAllowed(entry.SizeOrZero()) {
+			continue
+		}
 		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	if r.runner.Job.Method == MethodMove {
-		kept := entries[:0]
-		for _, entry := range entries {
-			if entry.IsDir || !r.runner.Job.FileSizeAllowed(entry.SizeOrZero()) {
-				kept = append(kept, entry)
-			}
-		}
-		entries = kept
-	}
-	if err := r.runner.Store.ReplaceSourceSnapshot(ctx, r.runner.Job.ID, entries, r.snapshotIdentity, r.fullCompare); err != nil {
-		r.record(Item{SrcPath: text(NormalizeRoot(r.runner.Job.SrcPath)), IsPath: true, Type: TypeCopy,
-			Status: StatusFailed, Reason: errorFor(CodeScanError, "snapshot", err.Error()),
-			ErrMsg: text(message(errorFor(CodeScanError, "snapshot", err.Error())))})
-	}
+	return entries
 }
 
 // Progress is the counters view the task API reports.

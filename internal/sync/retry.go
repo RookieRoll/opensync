@@ -10,13 +10,13 @@ import (
 // touched: the job is re-validated for each one, the source is re-read, and a
 // successful retry clears the failure. A retry never scans a whole tree and
 // never removes the directory a moved file left behind.
-func (r *Runner) Retry(ctx context.Context, taskID int64, items []Item) (Result, error) {
+func (r *Runner) Retry(ctx context.Context, task Task, items []Item) (Result, error) {
 	job, err := r.Job.validate()
 	if err != nil {
-		return Result{TaskID: taskID, Status: TaskFailed}, err
+		return Result{TaskID: task.TaskID, Status: TaskFailed}, err
 	}
 	r.Job = job
-	state := r.newRun(taskID)
+	state := r.newRun(task)
 	state.retrying = true
 	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 	for _, item := range items {
@@ -25,28 +25,41 @@ func (r *Runner) Retry(ctx context.Context, taskID int64, items []Item) (Result,
 		}
 		state.retryItem(ctx, item)
 	}
-	return state.finish(ctx), nil
+	state.finish()
+	return state.result(), nil
 }
 
-// retryItem validates and re-executes one failed record.
+// retryItem validates and re-executes one failed record. Its outcome is the
+// record it reports, tagged with the id of the row that was retried, so the
+// caller can close that row.
 func (r *run) retryItem(ctx context.Context, item Item) {
 	start := r.mark()
-	err := r.retryFile(ctx, item, start)
-	status := StatusSuccess
-	if err != nil {
-		status = StatusFailed
-		if r.stopped() {
-			status = StatusCancelled
-		}
+	if err := r.retryFile(ctx, item, start); err != nil {
+		// A rejected retry still records one failed item.
+		typed := storeReasonOf(err)
+		r.record(Item{SrcPath: item.SrcPath, DstPath: item.DstPath, FileName: item.FileName,
+			FileSize: item.FileSize, Type: item.Type, Status: StatusFailed,
+			Reason: typed, ErrMsg: text(message(err))})
 	}
-	var reason *Error
-	if err != nil {
-		_, reason = reasonOf(err)
-	}
-	_ = r.runner.Store.SaveRetryResult(ctx, r.taskID, item.ID, status, reason)
+	r.tagRecords(start, item.ID)
 }
 
-func reasonOf(err error) (string, *Error) { return reason(err) }
+// storeReasonOf keeps a typed failure, or wraps a plain error in one.
+func storeReasonOf(err error) *Error {
+	if _, typed := reason(err); typed != nil {
+		return typed
+	}
+	return &Error{Code: CodeScanError, Params: []string{err.Error()}}
+}
+
+// tagRecords attaches the retried row id to the records one retry produced.
+func (r *run) tagRecords(mark int, id int64) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	for index := mark; index < len(r.items); index++ {
+		r.items[index].ID = id
+	}
+}
 
 // retryFile mirrors the frozen FileRetryTask.retryFile guards: the record must
 // still describe a file of this job, still be allowed by its filters, and still
@@ -132,6 +145,17 @@ func (r *run) retryFile(ctx context.Context, item Item, start int) error {
 	targets := destinations
 	if operation != TypeMove {
 		targets = []string{NormalizeRoot(item.TargetDir())}
+	} else {
+		// A move refuses an existing destination name, so the retry does too.
+		for _, directory := range targets {
+			existing, err := r.freshFileDetail(ctx, NormalizeRoot(directory), name)
+			if err != nil {
+				return err
+			}
+			if existing != nil {
+				return Errorf(CodeMoveTargetExists, NormalizeRoot(directory)+name)
+			}
+		}
 	}
 	for _, directory := range targets {
 		r.queue(*entry, NormalizeRoot(src), NormalizeRoot(directory), name)

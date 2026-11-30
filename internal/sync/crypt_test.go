@@ -31,8 +31,8 @@ func TestCryptTargetRoundTrip(t *testing.T) {
 	backing := localMount(t, 2, "vault-disk", cipherRoot)
 	vault := cryptMount(t, 3, "vault", backing, "correct horse battery staple")
 	client := newEngine(t, sourceMount, backing, vault)
-	runner, _ := testRunner(t, client, Job{ID: 9, SrcPath: "/src", DstPaths: []string{"/vault"}, Method: MethodFullSync})
-	result, err := runner.Run(context.Background(), 60)
+	runner, rec := testRunner(t, client, Job{ID: 9, SrcPath: "/src", DstPaths: []string{"/vault"}, Method: MethodFullSync})
+	result, err := rec.run(context.Background(), runner, 60)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

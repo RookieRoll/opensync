@@ -18,6 +18,7 @@ func TestExcludeMatchesGit(t *testing.T) {
 	matchers := map[string]*Exclude{}
 	checked := 0
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		line = strings.TrimRight(line, "\r")
 		fields := strings.Split(line, "\t")
 		if len(fields) != 3 {
 			t.Fatalf("bad golden line %q", line)

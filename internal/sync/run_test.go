@@ -20,8 +20,8 @@ func TestFullSyncCopiesNewAndChanged(t *testing.T) {
 	writeFile(t, filepath.Join(target, "b.txt"), "B")
 	writeFile(t, filepath.Join(target, "old.txt"), "old")
 	client := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", target))
-	runner, _ := testRunner(t, client, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
-	result, err := runner.Run(context.Background(), 7)
+	runner, rec := testRunner(t, client, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
+	result, err := rec.run(context.Background(), runner, 7)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -53,8 +53,8 @@ func TestEmptySourceKeepsTarget(t *testing.T) {
 	writeFile(t, filepath.Join(target, "keep.txt"), "keep me")
 	writeFile(t, filepath.Join(target, "sub", "deep.txt"), "deep")
 	client := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", target))
-	runner, _ := testRunner(t, client, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
-	result, err := runner.Run(context.Background(), 8)
+	runner, rec := testRunner(t, client, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
+	result, err := rec.run(context.Background(), runner, 8)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -84,9 +84,9 @@ func TestCancelStopsTransfers(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	flaky := &spy{Client: built, onCopy: func(name string) { cancel() }}
-	runner, _ := testRunner(t, flaky, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
-	runner.Concurrency = 1
-	result, err := runner.Run(ctx, 10)
+	runner, rec := testRunner(t, flaky, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
+	rec.concurrency = 1
+	result, err := rec.run(ctx, runner, 10)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -120,9 +120,9 @@ func TestConcurrencyQuota(t *testing.T) {
 	}
 	built := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", target))
 	watcher := &spy{Client: built}
-	runner, _ := testRunner(t, watcher, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
-	runner.Concurrency = 3
-	if _, err := runner.Run(context.Background(), 11); err != nil {
+	runner, rec := testRunner(t, watcher, Job{ID: 1, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
+	rec.concurrency = 3
+	if _, err := rec.run(context.Background(), runner, 11); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	_, copies, peak := watcher.counts()
