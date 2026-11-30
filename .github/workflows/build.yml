@@ -10,8 +10,6 @@ env:
   APP_NAME: taoSync
   DOCKER_USER: dr34m
   DOCKER_NAME: tao-sync
-  WHEEL_CACHE_BRANCH: wheels
-  STATICX_WHEEL_CACHE_KEY: py311-glibc2.31
 
 jobs:
   get-version:
@@ -21,7 +19,8 @@ jobs:
       TAG_LIST: ${{ steps.getVersion.outputs.TAG_LIST }}
       VERSION: ${{ steps.getVersion.outputs.VERSION }}
       DOCKER_PLATFORMS: ${{ steps.getVersion.outputs.DOCKER_PLATFORMS }}
-      STATICX_TARGETS: ${{ steps.getVersion.outputs.STATICX_TARGETS }}
+      LINUX_TARGETS: ${{ steps.getVersion.outputs.LINUX_TARGETS }}
+      DESKTOP_TARGETS: ${{ steps.getVersion.outputs.DESKTOP_TARGETS }}
 
     steps:
       - name: 检出仓库代码
@@ -40,12 +39,9 @@ jobs:
             dockerPlatforms='["linux/amd64","linux/arm64","linux/arm/v7","linux/386","linux/arm/v6","linux/s390x","linux/ppc64le"]'
           fi
           echo "DOCKER_PLATFORMS=$dockerPlatforms" >> "$GITHUB_OUTPUT"
-          staticxTargets=$(jq -cn --argjson platforms "$dockerPlatforms" '[
-            {platform:"amd64", target_arch:"amd64",  cache_platform:"linux-amd64",  lib_path:"/usr/lib/x86_64-linux-gnu"},
-            {platform:"arm64", target_arch:"arm64",  cache_platform:"linux-arm64",  lib_path:"/usr/lib/aarch64-linux-gnu"},
-            {platform:"arm32", target_arch:"arm/v7", cache_platform:"linux-arm-v7", lib_path:"/usr/lib/arm-linux-gnueabihf"}
-          ] | map(select(("linux/" + .target_arch) as $target | $platforms | index($target)))')
-          echo "STATICX_TARGETS=$staticxTargets" >> "$GITHUB_OUTPUT"
+          # Linux 制品与镜像架构取自同一来源；桌面制品只在正式版本构建
+          echo "LINUX_TARGETS=$dockerPlatforms" >> "$GITHUB_OUTPUT"
+          echo 'DESKTOP_TARGETS=["windows/amd64","windows/arm64","darwin/amd64","darwin/arm64"]' >> "$GITHUB_OUTPUT"
           for version in "${versionList[@]}"; do
             tagList+="-t $DOCKER_USER/$DOCKER_NAME:$version "
           done
@@ -85,10 +81,117 @@ jobs:
           path: web/dist
           retention-days: 1
 
-  build-docker:
-    name: 构建Docker与linux
+  build-linux:
+    name: 构建Linux制品
     runs-on: ubuntu-latest
     needs: [ get-version, build-frontend ]
+    env:
+      VERSION: ${{ needs.get-version.outputs.VERSION }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.get-version.outputs.LINUX_TARGETS) }}
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 设置Go环境
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 解析构建目标
+        run: |
+          target='${{ matrix.target }}'
+          echo "GO_TARGET=$target" >> "$GITHUB_ENV"
+          echo "TARGET_PAIR=${target//\//-}" >> "$GITHUB_ENV"
+
+      - name: 下载前端
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: 交叉编译并打包
+        run: |
+          set -euo pipefail
+          scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
+            --version "$VERSION" --web-dist web/dist
+          test -f "build/$TARGET_PAIR/taosync"
+          tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" taosync
+
+      - name: 上传artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ env.TARGET_PAIR }}
+          path: ${{ env.APP_NAME }}-${{ env.VERSION }}-${{ env.TARGET_PAIR }}.tar.gz
+          retention-days: 1
+
+  build-desktop:
+    name: 构建桌面制品
+    runs-on: ubuntu-latest
+    needs: [ get-version, build-frontend ]
+    if: ${{ !contains(needs.get-version.outputs.VERSION, 'dev') }}
+    env:
+      VERSION: ${{ needs.get-version.outputs.VERSION }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.get-version.outputs.DESKTOP_TARGETS) }}
+
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@v4
+
+      - name: 设置Go环境
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 解析构建目标
+        run: |
+          target='${{ matrix.target }}'
+          echo "GO_TARGET=$target" >> "$GITHUB_ENV"
+          echo "TARGET_PAIR=${target//\//-}" >> "$GITHUB_ENV"
+          echo "GOOS=${target%%/*}" >> "$GITHUB_ENV"
+
+      - name: 下载前端
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: 交叉编译并打包
+        run: |
+          set -euo pipefail
+          scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
+            --version "$VERSION" --web-dist web/dist
+          if [ "$GOOS" = "windows" ]; then
+            test -f "build/$TARGET_PAIR/taosync.exe"
+            (cd "build/$TARGET_PAIR" && zip -q "$RUNNER_TEMP/pkg.zip" taosync.exe)
+            mv "$RUNNER_TEMP/pkg.zip" "$APP_NAME-$VERSION-$TARGET_PAIR.zip"
+          else
+            test -f "build/$TARGET_PAIR/taosync"
+            tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" taosync
+          fi
+
+      - name: 上传artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ env.TARGET_PAIR }}
+          path: |
+            ${{ env.APP_NAME }}-${{ env.VERSION }}-${{ env.TARGET_PAIR }}.zip
+            ${{ env.APP_NAME }}-${{ env.VERSION }}-${{ env.TARGET_PAIR }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  build-docker:
+    name: 构建Docker镜像
+    runs-on: ubuntu-latest
+    needs: [ get-version ]
     env:
       VERSION: ${{ needs.get-version.outputs.VERSION }}
     strategy:
@@ -116,12 +219,6 @@ jobs:
       - name: 检出仓库代码
         uses: actions/checkout@v4
 
-      - name: 下载前端
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
       - id: build-image
         name: 构建docker镜像
         uses: docker/build-push-action@v6
@@ -129,7 +226,6 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           outputs: |
-            type=docker,name=taosync-extract:${{ env.PLATFORM_PAIR }}
             type=image,name=${{ env.DOCKER_USER }}/${{ env.DOCKER_NAME }},push-by-digest=true,name-canonical=true,push=true
 
       - name: 导出digest
@@ -145,27 +241,10 @@ jobs:
           path: /tmp/digests/*
           retention-days: 1
 
-      - name: 从镜像中提取可执行文件
-        run: |
-          set -euo pipefail
-          container="extract-${PLATFORM_PAIR}"
-          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-          docker create --name "$container" --platform "${{ matrix.platform }}" \
-            "taosync-extract:${PLATFORM_PAIR}" /bin/true
-          docker cp "$container:/app/$APP_NAME" "$APP_NAME"
-          tar czf "$APP_NAME-$VERSION-$PLATFORM_PAIR.tar.gz" "$APP_NAME"
-
-      - name: 上传可执行文件到artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ env.PLATFORM_PAIR }}
-          path: ${{ env.APP_NAME }}-${{ env.VERSION }}-${{ env.PLATFORM_PAIR }}.tar.gz
-          retention-days: 1
-
   merge-docker:
     name: 合并Docker镜像
     runs-on: ubuntu-latest
-    needs: [get-version, build-docker]
+    needs: [ get-version, build-docker ]
     env:
       TAG_LIST: ${{ needs.get-version.outputs.TAG_LIST }}
     steps:
@@ -190,577 +269,22 @@ jobs:
         run: |
           docker buildx imagetools create ${{ env.TAG_LIST }}$(printf '${{ env.DOCKER_USER }}/${{ env.DOCKER_NAME }}@sha256:%s ' *)
 
-  build-windows:
-    name: 构建windows
-    strategy:
-      matrix:
-        os:
-          - windows-latest
-          - windows-11-arm
-    runs-on: ${{ matrix.os }}
-    needs: [get-version, build-frontend]
-    env:
-      VERSION: ${{needs.get-version.outputs.VERSION}}
-    if: ${{ !contains(needs.get-version.outputs.VERSION, 'dev') }}
-
-    steps:
-      - name: 判断平台
-        run: |
-          $os = "${{ matrix.os }}"
-          if ($os -eq "windows-latest") {
-            $PLATFORM = "amd64"
-          } else {
-            $PLATFORM = "arm64"
-          }
-          "PLATFORM=$PLATFORM" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 下载前端
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: 设置python环境
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: 安装依赖并构建打包
-        run: |
-          python -m pip install 'pyinstaller>=6,<7'
-          python -m pip install -r requirements.txt
-          python -m PyInstaller ${{ env.APP_NAME }}.spec
-          cd dist && 7z a ${{ env.APP_NAME }}-${{ env.VERSION }}-windows-${{ env.PLATFORM }}.zip *
-
-      - name: 上传artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-windows-${{ env.PLATFORM }}
-          path: dist/*.zip
-
-  build-darwin:
-    name: 构建darwin
-    strategy:
-      matrix:
-        os:
-          - macos-15-intel
-          - macos-15
-    runs-on: ${{ matrix.os }}
-    needs: [get-version, build-frontend]
-    env:
-      VERSION: ${{needs.get-version.outputs.VERSION}}
-    if: ${{ !contains(needs.get-version.outputs.VERSION, 'dev') }}
-
-    steps:
-      - name: 判断平台
-        run: |
-          os=${{ matrix.os }}
-          if [ "$os" = "macos-15-intel" ]; then
-            PLATFORM="amd64"
-          else
-            PLATFORM="arm64"
-          fi
-          echo "PLATFORM=$PLATFORM" >> $GITHUB_ENV
-
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 下载前端
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: 设置python环境
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: 安装依赖并构建打包
-        run: |
-          python -m pip install 'pyinstaller>=6,<7'
-          python -m pip install -r requirements.txt
-          python -m PyInstaller "$APP_NAME.spec"
-          cd dist
-          tar czf "$APP_NAME-$VERSION-darwin-$PLATFORM.tar.gz" .
-
-      - name: 上传artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-darwin-${{ env.PLATFORM }}
-          path: dist/*.tar.gz
-          retention-days: 1
-
-  build-staticx:
-    name: 构建Linux StaticX
-    runs-on: ubuntu-latest
-    needs: [get-version, build-frontend]
-    env:
-      VERSION: ${{ needs.get-version.outputs.VERSION }}
-      T_ARCH: ${{ matrix.target_arch }}
-      CACHE_PLATFORM: ${{ matrix.cache_platform }}
-      LIB_PATH: ${{ matrix.lib_path }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.get-version.outputs.STATICX_TARGETS) }}
-
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - id: wheel-cache-branch
-        name: 检查wheel缓存分支
-        run: |
-          set -euo pipefail
-          set +e
-          git ls-remote --exit-code --heads origin \
-            "refs/heads/${WHEEL_CACHE_BRANCH}" >/dev/null 2>&1
-          branch_status=$?
-          set -e
-
-          case "$branch_status" in
-            0) echo "exists=true" >> "$GITHUB_OUTPUT" ;;
-            2) echo "exists=false" >> "$GITHUB_OUTPUT" ;;
-            *)
-              echo "Unable to query wheel cache branch." >&2
-              exit "$branch_status"
-              ;;
-          esac
-
-      - name: 检出当前平台glibc wheel缓存
-        if: steps.wheel-cache-branch.outputs.exists == 'true'
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ env.WHEEL_CACHE_BRANCH }}
-          path: wheel-cache
-          fetch-depth: 1
-          sparse-checkout: |
-            ${{ env.STATICX_WHEEL_CACHE_KEY }}/${{ matrix.cache_platform }}
-
-      - name: 准备当前平台glibc wheel缓存
-        run: |
-          cache_source="wheel-cache/${STATICX_WHEEL_CACHE_KEY}/${CACHE_PLATFORM}"
-          cache_target="${RUNNER_TEMP}/staticx-wheel-cache"
-          wheel_output="${RUNNER_TEMP}/staticx-wheel-output"
-          mkdir -p "$cache_target" "$wheel_output"
-          if [ -d "$cache_source" ]; then
-            cp -a "$cache_source/." "$cache_target/"
-          fi
-
-      - name: 下载前端
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: 设置QEMU
-        uses: docker/setup-qemu-action@v3
-        with:
-          platforms: all
-
-      - name: 在Docker中进行静态打包
-        run: |
-          set -euo pipefail
-
-          IMG="python:3.11-slim-bullseye"
-          for attempt in 1 2 3 4 5; do
-            if docker pull --platform "linux/${T_ARCH}" "$IMG"; then
-              break
-            fi
-            if [ "$attempt" -eq 5 ]; then
-              echo "Failed to pull $IMG for linux/${T_ARCH} after 5 attempts." >&2
-              exit 1
-            fi
-            delay=$((attempt * 15))
-            echo "Image pull attempt $attempt failed; retrying in ${delay}s..." >&2
-            sleep "$delay"
-          done
-
-          docker run --rm --pull=never \
-            --platform "linux/${T_ARCH}" \
-            -v "$(pwd):/app" \
-            -v "${RUNNER_TEMP}/staticx-wheel-cache:/wheels-cache:ro" \
-            -v "${RUNNER_TEMP}/staticx-wheel-output:/wheels" \
-            -w /app \
-            -e APP_NAME="${APP_NAME}" \
-            -e LIB_PATH="${LIB_PATH}" \
-            -e SODIUM_INSTALL=system \
-            "${IMG}" \
-            sh -c '
-              set -e
-              # Bullseye packages have moved off the live mirrors. Keep the
-              # glibc 2.31 baseline and use the signed Debian archives.
-              sed -i \
-                -e "s|http://deb.debian.org/debian-security|https://archive.debian.org/debian-security|g" \
-                -e "s|http://deb.debian.org/debian|https://archive.debian.org/debian|g" \
-                /etc/apt/sources.list
-              rm -rf /var/lib/apt/lists/*
-              apt-get -o Acquire::Retries=3 \
-                -o Acquire::Check-Valid-Until=false \
-                -o APT::Update::Error-Mode=any update
-              apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
-                build-essential \
-                zlib1g-dev \
-                libffi-dev \
-                libsodium-dev \
-                pkg-config \
-                patchelf \
-                binutils \
-                zip
-              rm -rf /var/lib/apt/lists/*
-
-              python -m pip install --upgrade pip
-              python -m pip wheel \
-                --no-cache-dir \
-                --prefer-binary \
-                --find-links /wheels-cache \
-                --wheel-dir /wheels \
-                -r requirements.in \
-                -c requirements.txt
-              python -m pip install \
-                --no-cache-dir \
-                --ignore-installed \
-                --no-deps \
-                --no-index \
-                --find-links /wheels \
-                -r requirements.txt
-              python -m pip check
-
-              # ARM source wheels from StaticX use an upstream manylinux1 tag
-              # that pip check rejects. Validate runtime dependencies first.
-              python -m pip install setuptools wheel scons hatchling
-              python -m pip install --no-build-isolation \
-                "pyinstaller>=6,<7" \
-                "tzdata==2026.3" \
-                "staticx==0.14.2"
-
-              export LD_LIBRARY_PATH="/usr/local/lib:${LIB_PATH}"
-              echo "linux-StaticX-${{ matrix.platform }}" > build-target.txt
-              python -m PyInstaller "${APP_NAME}.spec" \
-                --distpath "/app/dist/${{ matrix.platform }}" \
-                --workpath "/app/build/${{ matrix.platform }}" \
-                --noconfirm
-
-              staticx "/app/dist/${{ matrix.platform }}/${APP_NAME}" "/app/dist/${{ matrix.platform }}/${APP_NAME}_StaticX"
-              mv -f "/app/dist/${{ matrix.platform }}/${APP_NAME}_StaticX" "/app/dist/${{ matrix.platform }}/${APP_NAME}"
-              chmod 755 "/app/dist/${{ matrix.platform }}/${APP_NAME}"
-            '
-
-      - name: 压缩StaticX产物
-        run: |
-          cd "dist/${{ matrix.platform }}"
-          zip -r "../../${APP_NAME}-${VERSION}-linux-StaticX-${{ matrix.platform }}.zip" .
-
-      - name: 上传artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-linux-staticx-${{ matrix.platform }}
-          path: ${{ env.APP_NAME }}-${{ env.VERSION }}-linux-StaticX-${{ matrix.platform }}.zip
-          retention-days: 1
-
-      - name: 上传glibc wheel缓存
-        uses: actions/upload-artifact@v4
-        with:
-          name: staticx-wheels-${{ matrix.cache_platform }}
-          path: ${{ runner.temp }}/staticx-wheel-output/*
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-
-  commit-staticx-wheels:
-    name: 回写StaticX wheel缓存
-    runs-on: ubuntu-latest
-    needs: [ build-staticx ]
-    if: ${{ always() && !cancelled() }}
-    concurrency:
-      group: wheel-cache-writer
-      cancel-in-progress: false
-    permissions:
-      contents: write
-
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: wheel-cache-repo
-          fetch-depth: 1
-
-      - name: 下载全部StaticX wheel缓存
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          pattern: staticx-wheels-*
-          path: ${{ runner.temp }}/staticx-wheels-downloads
-
-      - id: update-staticx-wheel-cache
-        name: 更新StaticX wheel缓存分支
-        working-directory: wheel-cache-repo
-        run: |
-          set -euo pipefail
-
-          set +e
-          git ls-remote --exit-code --heads origin \
-            "refs/heads/${WHEEL_CACHE_BRANCH}" >/dev/null 2>&1
-          branch_status=$?
-          set -e
-
-          case "$branch_status" in
-            0)
-              git fetch --depth=1 origin \
-                "refs/heads/${WHEEL_CACHE_BRANCH}:refs/remotes/origin/${WHEEL_CACHE_BRANCH}"
-              git checkout -B "$WHEEL_CACHE_BRANCH" \
-                "refs/remotes/origin/${WHEEL_CACHE_BRANCH}"
-              ;;
-            2)
-              git checkout --orphan "$WHEEL_CACHE_BRANCH"
-              git rm -r -f -q .
-              ;;
-            *)
-              echo "Unable to query wheel cache branch." >&2
-              exit "$branch_status"
-              ;;
-          esac
-
-          updated=false
-          artifact_root="${RUNNER_TEMP}/staticx-wheels-downloads"
-          if [ -d "$artifact_root" ]; then
-            while IFS= read -r -d '' source_dir; do
-              platform_pair="${source_dir##*/staticx-wheels-}"
-              case "$platform_pair" in
-                linux-amd64|linux-arm64|linux-arm-v7) ;;
-                *)
-                  echo "Unexpected StaticX wheel artifact: $source_dir" >&2
-                  exit 1
-                  ;;
-              esac
-
-              target_dir="${STATICX_WHEEL_CACHE_KEY}/${platform_pair}"
-              rm -rf "$target_dir"
-              mkdir -p "$target_dir"
-              cp -a "$source_dir/." "$target_dir/"
-              updated=true
-            done < <(
-              find "$artifact_root" -mindepth 1 -maxdepth 1 \
-                -type d -name 'staticx-wheels-*' -print0
-            )
-          fi
-
-          echo "updated=$updated" >> "$GITHUB_OUTPUT"
-          if [ "$updated" = false ]; then
-            echo "No successful StaticX wheel artifacts were produced."
-          fi
-
-      - name: 提交并推送StaticX wheel缓存
-        if: steps.update-staticx-wheel-cache.outputs.updated == 'true'
-        working-directory: wheel-cache-repo
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$STATICX_WHEEL_CACHE_KEY"
-          if git diff --cached --quiet; then
-            echo "StaticX wheel cache is already up to date."
-            exit 0
-          fi
-          git commit -m "chore(wheels): update StaticX wheel cache [skip ci]"
-          git push origin "HEAD:refs/heads/${WHEEL_CACHE_BRANCH}"
-
-  build-android:
-    name: 构建Android
-    runs-on: ubuntu-latest
-    needs: [get-version, build-frontend]
-    env:
-      VERSION: ${{ needs.get-version.outputs.VERSION }}
-      BUILDOZER_SPEC: buildozer.spec
-      P4A_VERSION: 2024.01.21
-      CACHE_VERSION: v6
-
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 下载前端
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: 准备Android前端资源
-        run: |
-          rm -rf front
-          cp -r web/dist front
-          test -f front/index.html
-          test -f locales/zh_CN.yaml
-
-      - name: 设置python环境
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: 安装系统依赖
-        run: |
-          sudo apt-get update -y
-          sudo apt-get install -y --no-install-recommends \
-            autoconf automake libtool pkg-config \
-            zlib1g-dev libncurses5-dev libncursesw5-dev \
-            libffi-dev libssl-dev libsqlite3-dev libbz2-dev libreadline-dev \
-            libportaudio2 libportaudiocpp0 \
-            libltdl-dev libtool-bin \
-            ccache git wget unzip zip \
-            openjdk-17-jdk build-essential
-          sudo ln -sf "$(which python3)" /usr/bin/python
-          echo "ACLOCAL_PATH=/usr/share/aclocal" >> "$GITHUB_ENV"
-
-      - name: 配置Java环境变量
-        run: |
-          echo "JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64" >> "$GITHUB_ENV"
-          echo "/usr/lib/jvm/java-17-openjdk-amd64/bin" >> "$GITHUB_PATH"
-
-      - name: 安装Buildozer与python-for-android
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install "buildozer==1.5.0" "python-for-android==${P4A_VERSION}" "Cython==0.29.34" virtualenv
-          python -c "import pythonforandroid; print('p4a version:', pythonforandroid.__version__)"
-
-      - name: 缓存Buildozer目录
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.buildozer
-            ~/.gradle
-          key: buildozer-${{ runner.os }}-${{ env.CACHE_VERSION }}-p4a${{ env.P4A_VERSION }}-py311-${{ hashFiles('buildozer.spec', 'requirements.txt') }}
-          restore-keys: |
-            buildozer-${{ runner.os }}-${{ env.CACHE_VERSION }}-p4a${{ env.P4A_VERSION }}-py311-
-
-      - name: 缓存p4a原生构建目录
-        uses: actions/cache@v4
-        with:
-          path: .buildozer/android/platform/build-arm64-v8a_armeabi-v7a
-          key: p4a-native-${{ runner.os }}-${{ env.CACHE_VERSION }}-p4a${{ env.P4A_VERSION }}-py311-${{ hashFiles('buildozer.spec', 'requirements.txt') }}
-          restore-keys: |
-            p4a-native-${{ runner.os }}-${{ env.CACHE_VERSION }}-p4a${{ env.P4A_VERSION }}-py311-
-
-      - name: 清理旧打包产物
-        run: |
-          rm -rf bin .python-for-android
-
-      - name: 切换Android入口
-        run: |
-          test -f "$BUILDOZER_SPEC"
-          test -f main_android.py
-          cp main_android.py main.py
-
-      - name: 注入Android版本号
-        run: |
-          ver_num="${VERSION#v}"
-          sed -i "s/^version = .*/version = $ver_num/" "$BUILDOZER_SPEC"
-          IFS='.' read -r major minor patch <<< "$ver_num"
-          major="${major%%[!0-9]*}"; major="${major:-0}"
-          minor="${minor%%[!0-9]*}"; minor="${minor:-0}"
-          patch="${patch%%[!0-9]*}"; patch="${patch:-0}"
-          numeric_version=$(( major*10000 + minor*100 + patch ))
-          # android.numeric_version 必须位于 [app] 段，buildozer 才会传 --numeric-version 给 p4a；
-          # 否则 p4a 会按 --version 拆分计算 versionCode，遇到 pre-release 后缀(如 3-pre-build0)
-          # 触发 int() 失败。先删除任意位置的旧行，再紧随 [app] 段的 version 行之后插入。
-          sed -i "/^android.numeric_version[[:space:]]*=/d" "$BUILDOZER_SPEC"
-          sed -i "/^version[[:space:]]*=/a android.numeric_version = $numeric_version" "$BUILDOZER_SPEC"
-          grep -E "^(version|android.numeric_version)" "$BUILDOZER_SPEC"
-
-      - name: 准备Android签名密钥
-        env:
-          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
-        run: |
-          set -euo pipefail
-          # ubuntu-24.04 Runner 默认设置了 XDG_CONFIG_HOME=$HOME/.config；
-          # AGP 8.1.1 在未设置 ANDROID_USER_HOME 时会优先使用 $XDG_CONFIG_HOME/.android/debug.keystore，
-          # 从而忽略 $HOME/.android/debug.keystore 并重新生成临时随机密钥。
-          # 显式导出 ANDROID_USER_HOME 强制 AGP 读取固定 keystore。
-          android_user_home="$HOME/.android"
-          mkdir -p "$android_user_home"
-          echo "ANDROID_USER_HOME=$android_user_home" >> "$GITHUB_ENV"
-          keystore_path="$android_user_home/debug.keystore"
-          if [ -n "${ANDROID_DEBUG_KEYSTORE_BASE64:-}" ]; then
-            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$keystore_path"
-            chmod 600 "$keystore_path"
-            LC_ALL=C keytool -certreq -keystore "$keystore_path" -alias androiddebugkey -storepass android -keypass android >/dev/null
-            expected_sha256=$(LC_ALL=C keytool -list -v -keystore "$keystore_path" -alias androiddebugkey -storepass android \
-              | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1)
-            if [ -z "$expected_sha256" ]; then
-              echo "::error::无法从 ANDROID_DEBUG_KEYSTORE_BASE64 读取 androiddebugkey 证书指纹"
-              exit 1
-            fi
-            echo "EXPECTED_APK_CERT_SHA256=$expected_sha256" >> "$GITHUB_ENV"
-            echo "已载入固定 Android Debug 签名密钥: $keystore_path (SHA256: $expected_sha256)"
-          elif [[ "$VERSION" != *dev* ]]; then
-            echo "::error::缺少 ANDROID_DEBUG_KEYSTORE_BASE64 Secret，正式/预发布版本禁止使用临时随机密钥签名"
-            exit 1
-          else
-            echo "::warning::未配置 ANDROID_DEBUG_KEYSTORE_BASE64，dev 构建将使用临时随机 debug.keystore，无法覆盖升级已安装版本"
-          fi
-
-      - name: 编译Android Debug APK
-        run: PYTHONWARNINGS="ignore:Unable to find acceptable character detection:UserWarning" buildozer -v android debug
-
-      - name: 整理Android产物
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          apk_path=$(find bin -maxdepth 1 -name '*.apk' -print -quit)
-          if [ -z "$apk_path" ]; then
-            echo "::error::未找到编译产物 APK"
-            exit 1
-          fi
-          python - "$apk_path" <<'PY'
-          import sys, zipfile
-          with zipfile.ZipFile(sys.argv[1]) as zf:
-              found = any(
-                  b'Lcom/github/taosync/ApkInstaller;' in zf.read(name)
-                  for name in zf.namelist()
-                  if name.startswith('classes') and name.endswith('.dex')
-              )
-          if not found:
-              sys.exit('ApkInstaller class missing from APK DEX')
-          PY
-          actual_sha256=$(LC_ALL=C keytool -printcert -jarfile "$apk_path" \
-            | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | head -n 1)
-          echo "APK 签名证书 SHA256: ${actual_sha256:-unknown}"
-          if [ -n "${EXPECTED_APK_CERT_SHA256:-}" ]; then
-            if [ -z "$actual_sha256" ] || [ "$actual_sha256" != "$EXPECTED_APK_CERT_SHA256" ]; then
-              echo "ANDROID_USER_HOME=${ANDROID_USER_HOME:-} XDG_CONFIG_HOME=${XDG_CONFIG_HOME:-}"
-              find "$HOME" -maxdepth 3 -name 'debug.keystore' 2>/dev/null || true
-              echo "::error::APK 签名证书指纹 (${actual_sha256:-empty}) 与固定密钥 ($EXPECTED_APK_CERT_SHA256) 不一致"
-              exit 1
-            fi
-          fi
-          cp "$apk_path" "dist/${APP_NAME}-${VERSION}-android-debug.apk"
-
-      - name: 清理Android签名密钥
-        if: always()
-        run: rm -f "$HOME/.android/debug.keystore" "${XDG_CONFIG_HOME:-$HOME/.config}/.android/debug.keystore"
-
-      - name: 上传artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-android
-          path: dist/*.apk
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-
   create-release:
     name: 发布release
     runs-on: ubuntu-latest
-    needs: [get-version, build-windows, build-darwin, build-docker, build-staticx, build-android]
+    needs: [ get-version, build-desktop, build-linux, build-docker ]
     env:
-      VERSION: ${{needs.get-version.outputs.VERSION}}
+      VERSION: ${{ needs.get-version.outputs.VERSION }}
     if: ${{ !contains(needs.get-version.outputs.VERSION, 'dev') }}
     steps:
       - name: 检出仓库代码
         uses: actions/checkout@v4
+
+      - name: 设置Go环境
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
 
       - name: 下载全部平台构建结果
         uses: actions/download-artifact@v4
@@ -768,15 +292,6 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
-
-      - name: 检查Android发布产物
-        run: |
-          apk_path=$(find dist -maxdepth 1 -type f -name "${APP_NAME}-${VERSION}-android-*.apk" -print -quit)
-          if [ -z "$apk_path" ]; then
-            echo "::error::Release 中缺少 Android APK"
-            exit 1
-          fi
-          echo "Android APK: $apk_path"
 
       - name: 没有版本日志文件自动创建
         run: |
@@ -789,7 +304,7 @@ jobs:
           echo "LOG_FILE=$LOG_FILE" >> "$GITHUB_ENV"
 
       - name: 生成各平台可执行文件更新校验清单
-        run: python3 scripts/release-checksums.py dist "$VERSION" > dist/taoSync-checksums.txt
+        run: go run ./cmd/taosync-release dist "$VERSION" > dist/taoSync-checksums.txt
 
       - name: 创建release
         uses: softprops/action-gh-release@v2
@@ -801,7 +316,7 @@ jobs:
 
       - name: 生成 GitHub Release 上传回执
         run: |
-          python3 -c 'import json, os, pathlib; pathlib.Path(os.environ["RUNNER_TEMP"], "receipt-github.json").write_text(json.dumps({"source": "github", "version": os.environ["VERSION"]}, ensure_ascii=False) + "\n", encoding="utf-8")'
+          printf '{"source": "github", "version": "%s"}\n' "$VERSION" > "$RUNNER_TEMP/receipt-github.json"
 
       - name: 上传 GitHub Release 回执
         uses: actions/upload-artifact@v4
@@ -814,15 +329,13 @@ jobs:
   publish-r2:
     name: 推送构建产物到 R2
     runs-on: ubuntu-latest
-    needs: [get-version, build-windows, build-darwin, build-docker, build-staticx, build-android]
+    needs: [ get-version, build-desktop, build-linux, build-docker ]
     if: >-
       always() && !cancelled() &&
       needs.get-version.result == 'success' &&
       needs.build-docker.result == 'success' &&
-      needs.build-staticx.result == 'success' &&
-      needs.build-android.result == 'success' &&
-      (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') &&
-      (needs.build-darwin.result == 'success' || needs.build-darwin.result == 'skipped')
+      needs.build-linux.result == 'success' &&
+      (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped')
     concurrency:
       group: r2-release-publish
       cancel-in-progress: false
@@ -832,10 +345,11 @@ jobs:
       - name: 检出仓库代码
         uses: actions/checkout@v4
 
-      - name: 设置python环境
-        uses: actions/setup-python@v5
+      - name: 设置Go环境
+        uses: actions/setup-go@v5
         with:
-          python-version: '3.11'
+          go-version-file: go.mod
+          cache: true
 
       - name: 下载全部平台构建结果
         uses: actions/download-artifact@v4
@@ -850,7 +364,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python3 scripts/publish-r2.py dist "$VERSION" --receipt "$RUNNER_TEMP/receipt-r2.json"
+        run: go run ./cmd/taosync-release r2 dist "$VERSION" --receipt "$RUNNER_TEMP/receipt-r2.json"
 
       - name: 上传 R2 发布回执
         uses: actions/upload-artifact@v4

@@ -39,9 +39,10 @@ jobs:
           sparse-checkout: version.txt
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: '3.11'
+          go-version-file: go.mod
+          cache: true
       - if: github.event_name == 'workflow_run'
         uses: actions/download-artifact@v4
         with:
@@ -63,7 +64,7 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
             VERSION=$(head -n 1 build-metadata/version.txt | cut -d, -f1 | tr -d '\r')
-            python3 scripts/release-checksums.py collect dist "$VERSION" "$RUNNER_TEMP/delta.json"
+            go run ./cmd/taosync-release collect dist "$VERSION" "$RUNNER_TEMP/delta.json"
             if [[ -f "$RUNNER_TEMP/delta.json" ]]; then
               bash scripts/publish-trust.sh "$RUNNER_TEMP/delta.json" "$RUNNER_TEMP/receipts"
             fi
