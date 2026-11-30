@@ -1,0 +1,26 @@
+{
+  "secret": "frozen-secret-key-for-cross-version-tests",
+  "staticSecret": "static-secret",
+  "timestamp": 1700000000,
+  "cookies": {
+    "http": {
+      "name": "tao_sync",
+      "value": "2|1:0|10:1700000000|8:tao_sync|96:eyJpZCI6IDEsICJ1c2VyTmFtZSI6ICJhZG1pbiIsICJzdiI6ICIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9|d5f5e52b1beb4b80baebc83eafdf0d181fc66f561383f0e14966b3e8049b35f3",
+      "payload": {
+        "id": 1,
+        "userName": "admin",
+        "sv": "0123456789abcdef0123456789abcdef"
+      }
+    },
+    "https": {
+      "name": "__Host-tao_sync",
+      "value": "2|1:0|10:1700000000|15:__Host-tao_sync|96:eyJpZCI6IDEsICJ1c2VyTmFtZSI6ICJhZG1pbiIsICJzdiI6ICIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9|c66604df1c9cded2a012af69dfa2aef60a81a0b79c49facc7671a400e35dae22",
+      "payload": {
+        "id": 1,
+        "userName": "admin",
+        "sv": "0123456789abcdef0123456789abcdef"
+      }
+    }
+  },
+  "wrongSecretCookie": "2|1:0|10:1700000000|8:tao_sync|96:eyJpZCI6IDEsICJ1c2VyTmFtZSI6ICJhZG1pbiIsICJzdiI6ICIwMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiJ9|4deaca6da6cc3648dec5cbc862d2db576f79b67b990a3e55f85bc1232753e064"
+}
