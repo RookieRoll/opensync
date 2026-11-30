@@ -145,33 +145,46 @@ all sources unreachable                    -> update_trust_unavailable
 
 ## 9. 复现命令
 
+都可以从已入库的内容重跑；第 2、3 步需要一个放好三份元数据的服务实例。
+
 ```sh
-# 1. 库与端点
+# 1. 库与端点（已入库的用例即覆盖 404、元数据原样返回、旧库不被打开）
 go build ./... && go vet ./...
 go test ./internal/releasemeta ./internal/apisrv
+bash scripts/run-backend-tests.sh          # 全量 17 个包，CI 同一入口
 
-# 2. 端点 404 与其余能力（需要 .w10-tmp/run/config.yaml 与本轮生成的 release-metadata/）
-go build -o .w10-tmp/taosync-api.exe ./cmd/taosync-api
+# 2. 起一个本地实例：把 auth 分支的三份文件放进 data/release-metadata/ 再启动
+go build -o /tmp/taosync-api ./cmd/taosync-api
+/tmp/taosync-api -config data/config.yaml
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
-  --data '{"entries":[]}' http://127.0.0.1:8099/v1/trust/manifest   # 404
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8099/v1/trust/manifest  # 404
-curl -s http://127.0.0.1:8099/v1/stats                              # 旧 sync-stats.db 的累计值
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8099/latest.json
+  --data '{"entries":[]}' http://127.0.0.1:8030/v1/trust/manifest   # 404
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8030/v1/trust/manifest  # 404
+curl -s http://127.0.0.1:8030/v1/stats                              # 旧 sync-stats.db 的累计值
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8030/latest.json
 
-# 3. 客户端判定顺序（冻结 programUpdate.verify_digest）
-python .w10-tmp/verify-order.py http://127.0.0.1:8095 http://127.0.0.1:8099
-python .w10-tmp/verify-dev.py http://127.0.0.1:8095
+# 3. 客户端判定顺序（冻结 service/system/programUpdate.py，需把 origin 指向上面的实例）
+python - <<'PY'
+import asyncio, sys
+sys.path.insert(0, '.')
+from service.system import programUpdate as update
+update.TRUST_ORIGINS = ('http://127.0.0.1:8030',)
+update.platform_target = lambda: 'linux-amd64'
+try:
+    asyncio.run(update.verify_digest('<served sha256>'))
+    print('accept')
+except Exception as exc:
+    print(type(exc).__name__, exc)
+PY
 
-# 4. 发布链
+# 4. 发布链（静态）
 bash -n scripts/publish-release-meta.sh
-python -c "import yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in ['publish-auth.yml','auth-pages.yml']]"
-bash .w10-tmp/rehearse.sh      # 临时裸仓库：快进 / 幂等 / 并发冲突重试
-
-# 5. 全量后端
-bash scripts/run-backend-tests.sh
+python -c "import yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in ['.github/workflows/publish-auth.yml','.github/workflows/auth-pages.yml']]"
+git grep -n 'v1/trust/manifest\|TRUST_API_KEY\|publish-trust' -- .github scripts   # 空
 ```
 
-`.w10-tmp/` 是本轮验证用的临时工作目录（合成资产、生成器、假上游、临时仓库），**不入库**。
+发布链的临时裸仓库演练（合成资产 → 生成三份文件 → 首跑/复跑/并发冲突后推送）用一次性脚本完成，
+未入库；其结论就是第 7 节列出的三件事，脚本逻辑与 `scripts/publish-release-meta.sh` 本身无关
+（演练里只把它当被测对象，用 stub 顶替 `cmd/taosync-release split`）。
 
 ## 10. 未完成 / 转交
 
