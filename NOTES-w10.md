@@ -103,24 +103,22 @@ GET  /logo.ico -> 200
 `TRUST_ORIGINS` 与 `platform_target`，判定逻辑未改）：
 
 ```
-latest.json rows: [('v0.5.13','darwin-arm64',…), ('v0.5.13','linux-amd64',…), ('v0.5.13','windows-amd64',…)]
-auth.json rows  : 同上
-auth-dev.json rows: [('v0.5.14-dev-build1','linux-amd64',0x5ab8…)]
+served sha for linux-amd64: 0bf8819361476dd9645ba6c9d7eabcdb04de0cb9ae391ff15f4ee52035ad0d4b
 correct digest                             -> accept
-correct digest, explicit version           -> accept
-digest only in auth.json                   -> accept          # latest 未含该 arch，回退 auth.json 命中
-digest only in auth-dev.json               -> accept          # 第二跳未命中，第三跳 auth-dev.json 命中
+digest only in auth.json                   -> accept
+digest only in auth-dev.json               -> accept
 wrong architecture                         -> update_arch_mismatch
 wrong digest                               -> update_not_trusted
 wrong expected version                     -> update_version_mismatch
 all sources unreachable                    -> update_trust_unavailable
-all sources wrong digest                   -> update_trust_unavailable
 ```
 
-两处回退是真跑出来的，不是推断：`digest only in auth.json` 用 `latest.json` 不含的 arch（
-`darwin-arm64` 只出现在 auth.json 的构造场景）；`digest only in auth-dev.json` 用 dev 行的
-`5ab88246…`，先确认它不在 latest/auth 的 sha 集合里再校验。结论：客户端校验仍然只依赖三份
-静态元数据，没有任何一条校验只能从退役的推送端点取得。
+两处回退是真跑出来的：`digest only in auth.json` 用只出现在 `auth.json` 的 `darwin-arm64` 行，
+`digest only in auth-dev.json` 用 dev 行的 `5ab88246…`（脚本先断言它不在 latest/auth 的 sha
+集合里）。三条失败路径（错 arch / 错 sha / 缺行）分别落到 `update_arch_mismatch` /
+`update_not_trusted` / `update_trust_unavailable`，与冻结语义一致，且连跑三次结果相同。
+
+结论：客户端校验仍然只依赖三份静态元数据，没有任何一条校验只能从退役的推送端点取得。
 
 ## 7. 发布链实测
 
