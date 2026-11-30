@@ -1,0 +1,110 @@
+{
+ "cryptography": "50.0.0",
+ "files": [
+  {
+   "cipher_size": 53,
+   "path": "files/0.tsbk",
+   "plain_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "size": 0
+  },
+  {
+   "cipher_size": 54,
+   "path": "files/1.tsbk",
+   "plain_sha": "4d7b3ef7300acf70c892d8327db8272f54434adbc61a4e130a563cb59a0d0f47",
+   "size": 1
+  },
+  {
+   "cipher_size": 68,
+   "path": "files/15.tsbk",
+   "plain_sha": "840b3b3b388bc48ceb428b5df6d52834c9e92c6620f1a302dc8fa8688d9ea4d5",
+   "size": 15
+  },
+  {
+   "cipher_size": 4148,
+   "path": "files/4095.tsbk",
+   "plain_sha": "e964224efad7eb0b4f2177e4f8b686a9c587cfa77d227325529cb717e4ca9dc9",
+   "size": 4095
+  },
+  {
+   "cipher_size": 65588,
+   "path": "files/65535.tsbk",
+   "plain_sha": "d9d233ba5c4a5e7fce5d09515e569b44652d1b08f8ce4999fad287ad28c568a4",
+   "size": 65535
+  },
+  {
+   "cipher_size": 65589,
+   "path": "files/65536.tsbk",
+   "plain_sha": "79a2269fe191aa5a9a7056f20fc22c07be3399df16e413599f60b08bb21befb6",
+   "size": 65536
+  },
+  {
+   "cipher_size": 65606,
+   "path": "files/65537.tsbk",
+   "plain_sha": "11a2eac261753b352ca108eda664e23f0a230ee838be8014d9a40745081c8aa7",
+   "size": 65537
+  },
+  {
+   "cipher_size": 131141,
+   "path": "files/131072.tsbk",
+   "plain_sha": "05a0534398350b0c2d4f777cce37a61bcfed261b9b9b2db71fa94e407b85c71d",
+   "size": 131072
+  },
+  {
+   "cipher_size": 131158,
+   "path": "files/131073.tsbk",
+   "plain_sha": "3db2a069d66fe1feb6c7bff7d35881dbee1a4cf0e57905ab371d995a3401f10b",
+   "size": 131073
+  },
+  {
+   "cipher_size": 200101,
+   "path": "files/200000.tsbk",
+   "plain_sha": "d1bbb405a523b28785ec9f5e847e47fa0948be3893675d744b3ed10b791ac0a2",
+   "size": 200000
+  }
+ ],
+ "names": [
+  {
+   "bytes": 5,
+   "physical": "tsb-1-3gs5yiyi5pmsaizkpzad7xnsr4vle2j32y",
+   "plain": "a.txt",
+   "record": null
+  },
+  {
+   "bytes": 5,
+   "physical": "tsb-1-belbyhfeanum2qbgtkturnx6frnk554ngy",
+   "plain": "short",
+   "record": null
+  },
+  {
+   "bytes": 18,
+   "physical": "tsb-1-ag5rhhlwy5mt25h6grwkoc2tl4f7w3sjxgt2k5ygmvdvm4syk2uj7yy",
+   "plain": "ümlaut-文件.txt",
+   "record": null
+  },
+  {
+   "bytes": 139,
+   "physical": "tsb-1-gaaxsecb3uwqvsu6wri7we7bwywssjojlgzrxthj7mvgynu5bck2wtyrksigd627znyrnhudiejel4oqivtyoxxotcpz7tbwr7lg6yg5vb254gkayzgkrsdwiyuq2lnimxcjgxowmfcc3q54tdejfwxizg4gup35budt6ca33g5oazl2zd5taeulzzpapcuwhadzqc2mrkn2gus66pfyvad3sop7xi4ofyxizpphtg7ngxlfwsmkzedh",
+   "plain": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "record": null
+  },
+  {
+   "bytes": 140,
+   "physical": "tsb-2-32697f6814c80b8c49269c86eee3ac899d356a0cca2b42d3a5a7fadae8f16b5e",
+   "plain": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+   "record": "ugzLTpFYvi1BSeMhQu61PL2zPF9h25vt9RSBTyU5T7e8PzjJwYGrztb7TGe5jaKN6QSMolybXoVho3+SYNOrIGcfp0gasIsVktNDezJV5lMuMZzyJ8DJRq7SqgYPWBHXLeyS5IZgR2UP1ZkXnAj2Dv7OLPmAwcKPtxuYxNHOt7StQ+g6XWwl+5SSFWbxKS4OODcthKgixA8zrM1s"
+  },
+  {
+   "bytes": 300,
+   "physical": "tsb-2-9680257e46cd880f843e84d3d0979f4e844bea5e4d853cfa03793b376a2465b7",
+   "plain": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+   "record": "14SxNwZTi8EkMVZ3VYTOEDOyellJm0YlK8gXC8O7pOS75r+V9xm32uWke/fPXtr7nOta975ObEm0OAdetP4pk0YLCZfbiZK7CiMexPgw73fg8goj5w9q8OwePAXbUMk88/Yj1DCsHf4wwuo3AgEExg8Nmum7FYbmuuY+pJX2P15J+pOgr/4YLkS00JHCzmIMclYOVNnKBmPTy74jHsOKUjX/U1SsuZZzBS4IRvYAkozRnLIkSLtjfaHoCIWS6ZICU6KKl/6iUoxfrqHSb9jRCrYB7Y4u/j2AMC2YHP69Bq0M4JtDeYOvCfeaHmOU3q37BZa1NxJqqyNosqlKsuJl9O23J+eNY6ySWMtLj1swvpf6smmQfhT8kQhw1buTE25YdIpir+7i/aIXuoyPLltj+QnOAQjXveTDC6GJ4w=="
+  },
+  {
+   "bytes": 420,
+   "physical": "tsb-2-697484738a9b79f7fba15fc0513755b91a018186a81cff215653555c4d8a2a29",
+   "plain": "名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字名字",
+   "record": "rW2MkteqEjm26KlxPV5QC96cafdkF4jjGJzMHnAiTcRai4Qr3zuuBUIJNyjhNohd7E7LdYWMkyolpeKmV8AB3R8Z8+Vrg+oWoYRXa4GO5cE9Yt2d9M9TcX9WK0+omTXqnWgkjKN8AxoWGeP+G+vtt8k4UqCrcNyrwdrZcT7F3XuTgw4ITNiwu3XUCXFQ3Vz61ry5Eg853mkuyJp+36VEyac1nixmhuiEuk8pxrXiqJStLzS1SqDCLbkgP5P3IXhak7DEebB7inxkWy3Q/YqJpiLE4S3Scifcjfj9tp0qzpHj8avZXE1v8u9ftmYOfaT4TVyDU2oV9UwMNfDS8t/cD+a2gD2CZnatpuei4C8ksMZseStNdSOj4XMGEH8o6D79sf3dOX7MoD8e/DJwL6nqjPc8gKsj+fVV4qdHzfk0Qq4sKqhMhQMt0bfikFTL5GVOTbWPWuKkH58W4YIiiCzmN7kph2XhN0QnG1srqn+lyHHKdkQ6bRzhJYAqWJnxHruP6iZvau5qvnWzt+CK6XDYRGCbTL3E2sybg8Hr42zUoZ2PbV/T84epAXYj7twpUZkh/oxdsA=="
+  }
+ ],
+ "passphrase": "correct horse battery staple 测试 🔒"
+}
