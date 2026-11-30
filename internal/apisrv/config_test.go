@@ -27,9 +27,6 @@ server:
   max_sessions_per_ip: 10
   trust_proxy_headers: true
 
-trust:
-  api_key: trust-push-key-with-32-characters-ok
-
 aliyun:
   client_id: app-id
   client_secret: app-secret
@@ -57,9 +54,9 @@ func TestLoadConfigDefaultsAndDerivedPaths(t *testing.T) {
 	if config.Aliyun.SigningSecret != config.Server.SigningSecret {
 		t.Fatal("the signing secret must reach the OAuth client")
 	}
-	if config.TrustDatabase != filepath.Join(filepath.Dir(path), "trust.db") ||
+	if config.ReleaseMetadataPath != filepath.Join(filepath.Dir(path), "release-metadata") ||
 		config.StatsDatabase != filepath.Join(filepath.Dir(path), "sync-stats.db") {
-		t.Fatalf("databases = %q %q", config.TrustDatabase, config.StatsDatabase)
+		t.Fatalf("paths = %q %q", config.ReleaseMetadataPath, config.StatsDatabase)
 	}
 }
 
@@ -77,8 +74,6 @@ func TestLoadConfigClampsAndValidates(t *testing.T) {
 		"no public base url":   strings.Replace(validConfig, "https://auth.example.com", "", 1),
 		"https client secret":  strings.Replace(validConfig, "client_secret: app-secret", "client_secret: ''", 1),
 		"short signing secret": strings.Replace(validConfig, "test-signing-secret-with-32-characters", "short", 1),
-		"short api key":        strings.Replace(validConfig, "trust-push-key-with-32-characters-ok", "tiny", 1),
-		"api key with space":   strings.Replace(validConfig, "trust-push-key-with-32-characters-ok", "trust-push-key-with-32-characters ok", 1),
 		"insecure base url":    strings.Replace(validConfig, "https://auth.example.com", "http://auth.example.com", 1),
 		"query in base url":    strings.Replace(validConfig, "https://auth.example.com", "https://auth.example.com/?x=1", 1),
 	}

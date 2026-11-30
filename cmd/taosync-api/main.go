@@ -1,4 +1,4 @@
-// Command taosync-api is the standalone public API service: release manifests,
+// Command taosync-api is the standalone public API service: static release metadata,
 // anonymous sync statistics and the Aliyun authorization flow used by the clients.
 // It listens on its own port with its own data directory, exactly like the frozen
 // Python apiServer it replaces.
@@ -40,7 +40,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	server := apisrv.New(config, totals, logger)
+	metadata, err := apisrv.LoadReleaseMetadata(config.ReleaseMetadataPath)
+	if err != nil {
+		return err
+	}
+	server := apisrv.New(config, totals, metadata, logger)
 	address := net.JoinHostPort(config.Server.Host, strconv.Itoa(config.Server.Port))
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -49,7 +53,7 @@ func run() error {
 	httpServer := &http.Server{Handler: server, ReadHeaderTimeout: 15 * time.Second}
 	logger.Info("TaoSync API service listening",
 		"address", address,
-		"trust_database", config.TrustDatabase,
+		"release_metadata", config.ReleaseMetadataPath,
 		"stats_database", config.StatsDatabase,
 		"pause_new_sessions", config.Server.PauseNewSessions)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

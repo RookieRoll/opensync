@@ -1,4 +1,4 @@
-package trustmanifest
+package releasemeta
 
 import (
 	_ "embed"

@@ -2,41 +2,74 @@ package apisrv
 
 import (
 	"bytes"
-	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
-
-	"taosync/internal/trustmanifest"
 )
-
-//go:embed static/index.html
-var indexHTML []byte
 
 //go:embed static/logo.ico
 var logoICO []byte
 
-// trustIndex serves the manifest landing page (identical bytes to the frozen one).
-func (s *Server) trustIndex(w http.ResponseWriter, r *http.Request) {
+// landingPage is the minimal static page of this origin: it explains what the host is
+// and links the three published manifests. It carries no registry listing of its own.
+const landingPage = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TaoSync · 更新元数据</title>
+  <style>
+    :root { color-scheme:light dark; --bg:#fbfcfb; --ink:#192822; --muted:#52645d; --accent:#006749; }
+    @media(prefers-color-scheme:dark){ :root { --bg:#171c19; --ink:#edf3ed; --muted:#aec1b5; --accent:#86ddaf; } }
+    body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+    main{max-width:640px;margin:auto;padding:48px 20px}
+    h1{font:700 22px/1.2 Georgia,serif;border-top:4px solid var(--accent);padding-top:16px}
+    p{color:var(--muted)} a{color:var(--accent)}
+  </style>
+</head>
+<body>
+<main>
+  <h1>TaoSync · 更新元数据</h1>
+  <p>本服务只发布 TaoSync 客户端校验更新包所需的静态元数据。</p>
+  <ul>
+    <li><a href="./latest.json">latest.json</a>（最新正式版与下载目录）</li>
+    <li><a href="./auth.json">auth.json</a>（正式版）</li>
+    <li><a href="./auth-dev.json">auth-dev.json</a>（开发版）</li>
+  </ul>
+</main>
+</body>
+</html>
+`
+
+// index serves the static landing page above.
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(indexHTML)
+	_, _ = w.Write([]byte(landingPage))
 }
 
-// logo serves the icon referenced by the landing page.
+// logo keeps the icon URL that the published pages already reference.
 func (s *Server) logo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/x-icon")
 	_, _ = w.Write(logoICO)
 }
 
-// manifest renders one channel of the trust registry.
+// manifest serves one published channel. A missing file is a deployment fault, not a
+// request fault, so it stays a 500 like the frozen snapshot failures did.
 func (s *Server) manifest(kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw, err := Snapshot(s.config.TrustDatabase, nil, kind, nil)
+		var raw []byte
+		var err error
+		if s.metadata == nil {
+			err = errNoMetadata
+		} else {
+			raw, err = s.metadata.Channel(kind)
+		}
 		if err != nil {
-			s.logger.Error("manifest snapshot failed", "kind", kind, "error", err)
+			s.logger.Error("release metadata unavailable", "kind", kind, "error", err)
 			http.Error(w, "request failed", http.StatusInternalServerError)
 			return
 		}
@@ -44,39 +77,6 @@ func (s *Server) manifest(kind string) http.HandlerFunc {
 		w.Header().Set("Content-Type", jsonContentType)
 		_, _ = w.Write(raw)
 	}
-}
-
-// trustPush accepts one release manifest from the publisher. An unconfigured key
-// disables writes entirely, and every rejection happens before the registry is opened.
-func (s *Server) trustPush(w http.ResponseWriter, r *http.Request) {
-	expected := s.config.Trust.APIKey
-	supplied := r.Header.Get("Authorization")
-	if expected == "" || subtle.ConstantTimeCompare([]byte(supplied), []byte("Bearer "+expected)) != 1 {
-		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
-		return
-	}
-	if !contentTypeIsJSON(r) {
-		http.Error(w, http.StatusText(http.StatusUnsupportedMediaType), http.StatusUnsupportedMediaType)
-		return
-	}
-	if status, failed := checkDeclaredLength(r, trustmanifest.MaxManifestBytes); failed {
-		http.Error(w, http.StatusText(status), status)
-		return
-	}
-	body, truncated, err := readLimitedBody(r, trustmanifest.MaxManifestBytes)
-	if err != nil {
-		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
-		return
-	}
-	if truncated {
-		http.Error(w, http.StatusText(http.StatusRequestEntityTooLarge), http.StatusRequestEntityTooLarge)
-		return
-	}
-	if _, err := Snapshot(s.config.TrustDatabase, body, "stable", nil); err != nil {
-		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // statsGet reports the anonymous totals accumulated by this process.

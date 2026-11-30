@@ -1,6 +1,6 @@
-// Package apisrv is the standalone public API service: the manifest pages, the
-// anonymous sync statistics and the Aliyun authorization flow used by the clients.
-// It serves the same routes and response shapes as the frozen Python app.py.
+// Package apisrv is the standalone public API service: the static update metadata,
+// the anonymous sync statistics and the Aliyun authorization flow used by the clients.
+// Manifest bytes are read from <data>/release-metadata; nothing is registered here.
 package apisrv
 
 import (
@@ -33,13 +33,15 @@ type Server struct {
 	oauth    *OAuthClient
 	sessions *apisession.Store
 	totals   *statscounter.Totals
+	metadata *ReleaseMetadata
 	logger   *slog.Logger
 	now      func() time.Time
 	handler  http.Handler
 }
 
-// New wires the frozen route table. totals holds the anonymous counters of this process.
-func New(config Config, totals *statscounter.Totals, logger *slog.Logger) *Server {
+// New wires the route table. totals holds the anonymous counters of this process and
+// metadata the published update manifests; a nil metadata serves no manifest channel.
+func New(config Config, totals *statscounter.Totals, metadata *ReleaseMetadata, logger *slog.Logger) *Server {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -48,17 +50,17 @@ func New(config Config, totals *statscounter.Totals, logger *slog.Logger) *Serve
 		oauth:    NewOAuthClient(config.Aliyun),
 		sessions: apisession.New(config.Server.SessionTTL, config.Server.MaxSessionsPerIP),
 		totals:   totals,
+		metadata: metadata,
 		logger:   logger,
 		now:      time.Now,
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", server.trustIndex)
-	mux.HandleFunc("GET /index.html", server.trustIndex)
+	mux.HandleFunc("GET /{$}", server.index)
+	mux.HandleFunc("GET /index.html", server.index)
 	mux.HandleFunc("GET /logo.ico", server.logo)
 	mux.HandleFunc("GET /auth.json", server.manifest("stable"))
 	mux.HandleFunc("GET /auth-dev.json", server.manifest("dev"))
 	mux.HandleFunc("GET /latest.json", server.manifest("latest"))
-	mux.HandleFunc("POST /v1/trust/manifest", server.trustPush)
 	mux.HandleFunc("GET /v1/stats", server.statsGet)
 	mux.HandleFunc("POST /v1/stats", server.statsPost)
 	mux.HandleFunc("GET /health", server.oauthRoute(server.health))
