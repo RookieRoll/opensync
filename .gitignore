@@ -13,6 +13,8 @@ venv/
 
 build/
 dist/
+# The release fixture archives must be committed; only build output is ignored.
+!testdata/release/dist/
 data/
 docs/
 wheels/

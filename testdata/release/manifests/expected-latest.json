@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "version": "v0.5.2",
+  "entries": [
+    {
+      "version": "v0.5.2",
+      "arch": "linux-amd64",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    {
+      "version": "v0.5.2",
+      "arch": "windows-amd64",
+      "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
+    }
+  ],
+  "publishedAt": {
+    "v0.5.2/linux-amd64/5555555555555555555555555555555555555555555555555555555555555555": "2026-11-27T01:00:00Z",
+    "v0.5.2/windows-amd64/6666666666666666666666666666666666666666666666666666666666666666": "2026-11-27T01:00:00Z"
+  },
+  "downloads": {
+    "versions": [
+      {
+        "version": "v0.5.2",
+        "channel": "stable",
+        "assets": {
+          "linux-amd64": "taoSync-v0.5.2-linux-amd64.tar.gz",
+          "windows-amd64": "taoSync-v0.5.2-windows-amd64.zip"
+        },
+        "sources": [
+          {
+            "id": "github",
+            "name": "GitHub Release",
+            "urlTemplate": "https://github.com/dr34m-cn/taosync/releases/download/{version}/{filename}",
+            "labels": {
+              "zh-CN": "GitHub Release",
+              "en": "GitHub Release"
+            }
+          },
+          {
+            "id": "r2",
+            "name": "Cloudflare R2",
+            "urlTemplate": "https://cdn.20240303.xyz/taosync-release/{version}/{filename}",
+            "labels": {
+              "zh-CN": "Cloudflare R2",
+              "en": "Cloudflare R2"
+            }
+          }
+        ],
+        "publishedAt": "2026-11-27T01:00:00Z"
+      },
+      {
+        "version": "v0.5.1",
+        "channel": "stable",
+        "assets": {
+          "linux-amd64": "taoSync-v0.5.1-linux-amd64.tar.gz"
+        },
+        "sources": [
+          {
+            "id": "github",
+            "name": "GitHub Release",
+            "urlTemplate": "https://github.com/dr34m-cn/taosync/releases/download/{version}/{filename}",
+            "labels": {
+              "zh-CN": "GitHub Release",
+              "en": "GitHub Release"
+            }
+          }
+        ],
+        "publishedAt": "2026-11-22T01:00:00Z"
+      },
+      {
+        "version": "v0.5.0",
+        "channel": "stable",
+        "assets": {
+          "linux-amd64": "taoSync-v0.5.0-linux-amd64.tar.gz"
+        },
+        "sources": [
+          {
+            "id": "github",
+            "name": "GitHub Release",
+            "urlTemplate": "https://github.com/dr34m-cn/taosync/releases/download/{version}/{filename}",
+            "labels": {
+              "zh-CN": "GitHub Release",
+              "en": "GitHub Release"
+            }
+          }
+        ],
+        "publishedAt": "2026-11-18T01:00:00Z"
+      },
+      {
+        "version": "v0.5.1-pre-build0",
+        "channel": "dev",
+        "assets": {
+          "linux-amd64": "taoSync-v0.5.1-pre-build0-linux-amd64.tar.gz"
+        },
+        "sources": [
+          {
+            "id": "r2",
+            "name": "Cloudflare R2",
+            "urlTemplate": "https://cdn.20240303.xyz/taosync-release/dev/{version}/{filename}",
+            "labels": {
+              "zh-CN": "Cloudflare R2",
+              "en": "Cloudflare R2"
+            }
+          }
+        ],
+        "publishedAt": "2026-11-21T01:00:00Z"
+      }
+    ],
+    "sources": {
+      "stable": [
+        {
+          "id": "github",
+          "name": "GitHub Release",
+          "urlTemplate": "https://github.com/dr34m-cn/taosync/releases/download/{version}/{filename}",
+          "labels": {
+            "zh-CN": "GitHub Release",
+            "en": "GitHub Release"
+          }
+        },
+        {
+          "id": "r2",
+          "name": "Cloudflare R2",
+          "urlTemplate": "https://cdn.20240303.xyz/taosync-release/{version}/{filename}",
+          "labels": {
+            "zh-CN": "Cloudflare R2",
+            "en": "Cloudflare R2"
+          }
+        }
+      ],
+      "dev": [
+        {
+          "id": "r2",
+          "name": "Cloudflare R2",
+          "urlTemplate": "https://cdn.20240303.xyz/taosync-release/dev/{version}/{filename}",
+          "labels": {
+            "zh-CN": "Cloudflare R2",
+            "en": "Cloudflare R2"
+          }
+        }
+      ]
+    }
+  }
+}

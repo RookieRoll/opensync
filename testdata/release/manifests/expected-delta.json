@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "version": "v0.5.2",
+      "arch": "android-arm64-v8a+armeabi-v7a",
+      "sha256": "c4e5992c364a54023dfacbc40d1e2d3cfd3ba386ca88c66b5eaeb119bf47fbc0"
+    },
+    {
+      "version": "v0.5.2",
+      "arch": "darwin-arm64",
+      "sha256": "2eef43ddb632f3de89668544429c2c0efe2d6e19232b677f2a86df3308de8d99"
+    },
+    {
+      "version": "v0.5.2",
+      "arch": "linux-arm-v7",
+      "sha256": "4bafb9983b3dcb202600fe22cb54120bd536afae7bf30f33583d58fc6f1d7bd8"
+    },
+    {
+      "version": "v0.5.2",
+      "arch": "linux-StaticX-amd64",
+      "sha256": "d307f2a4ed97cb9c22e736b160b851d7ce33a2911610e1e2f266173a30c64611"
+    },
+    {
+      "version": "v0.5.2",
+      "arch": "windows-amd64",
+      "sha256": "fbab34813435a671bb52079299618d335a4ffacec62e9b2829402f8e22dffae8"
+    }
+  ],
+  "publishedAt": {
+    "v0.5.2/android-arm64-v8a+armeabi-v7a/c4e5992c364a54023dfacbc40d1e2d3cfd3ba386ca88c66b5eaeb119bf47fbc0": "2026-11-30T05:36:19Z",
+    "v0.5.2/darwin-arm64/2eef43ddb632f3de89668544429c2c0efe2d6e19232b677f2a86df3308de8d99": "2026-11-30T05:36:19Z",
+    "v0.5.2/linux-arm-v7/4bafb9983b3dcb202600fe22cb54120bd536afae7bf30f33583d58fc6f1d7bd8": "2026-11-30T05:36:19Z",
+    "v0.5.2/linux-StaticX-amd64/d307f2a4ed97cb9c22e736b160b851d7ce33a2911610e1e2f266173a30c64611": "2026-11-30T05:36:19Z",
+    "v0.5.2/windows-amd64/fbab34813435a671bb52079299618d335a4ffacec62e9b2829402f8e22dffae8": "2026-11-30T05:36:19Z"
+  }
+}
