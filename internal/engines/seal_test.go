@@ -39,7 +39,19 @@ func TestSealerRefusesForeignOrTamperedValues(t *testing.T) {
 	if _, err := other.open(sealed); err == nil {
 		t.Fatal("a value sealed under another secret must be refused")
 	}
-	tampered := sealed[:len(sealed)-2] + "AA"
+	// Corrupt one character inside the token body. The final base64 character only
+	// carries padding bits, so flipping it can decode to the very same bytes (and a
+	// fixed suffix can even reproduce the original token); an interior character
+	// always changes the ciphertext or the tag.
+	index := len(sealPrefix) + 10
+	replacement := byte('A')
+	if sealed[index] == 'A' {
+		replacement = 'B'
+	}
+	tampered := sealed[:index] + string(replacement) + sealed[index+1:]
+	if tampered == sealed {
+		t.Fatal("test did not tamper")
+	}
 	if _, err := sealer.open(tampered); err == nil {
 		t.Fatal("a tampered token must be refused")
 	}
