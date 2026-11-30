@@ -14,13 +14,9 @@ import (
 	"time"
 
 	"taosync/internal/statscounter"
-	"taosync/internal/releasemeta"
 )
 
-const (
-	testSigningSecret = "test-signing-secret-with-32-characters"
-	testPushKey       = "trust-push-key-with-32-characters-ok"
-)
+const testSigningSecret = "test-signing-secret-with-32-characters"
 
 // fakeAliyun is the only upstream the tests talk to; no real instance is ever contacted.
 type fakeAliyun struct {
@@ -83,6 +79,7 @@ func writeFakeJSON(w http.ResponseWriter, value any) {
 func testConfig(t *testing.T, fake *fakeAliyun) Config {
 	t.Helper()
 	directory := t.TempDir()
+	stable, dev, latest := publishedMetadata(t)
 	return Config{
 		Server: ServerConfig{
 			Host:             "127.0.0.1",
@@ -92,7 +89,6 @@ func testConfig(t *testing.T, fake *fakeAliyun) Config {
 			SessionTTL:       300 * time.Second,
 			MaxSessionsPerIP: 10,
 		},
-		Trust: TrustConfig{APIKey: testPushKey},
 		Aliyun: AliyunConfig{
 			ClientID:       "app-id",
 			ClientSecret:   "app-secret",
@@ -104,8 +100,8 @@ func testConfig(t *testing.T, fake *fakeAliyun) Config {
 			Scope:          "user:base,file:all:read",
 			SigningSecret:  testSigningSecret,
 		},
-		TrustDatabase: filepath.Join(directory, "trust.db"),
-		StatsDatabase: filepath.Join(directory, "sync-stats.db"),
+		StatsDatabase:       filepath.Join(directory, "sync-stats.db"),
+		ReleaseMetadataPath: releaseMetadataDir(t, stable, dev, latest),
 	}
 }
 
@@ -115,7 +111,11 @@ func newTestServer(t *testing.T, config Config) (*Server, *httptest.Server) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(config, totals, slog.New(slog.DiscardHandler))
+	metadata, err := LoadReleaseMetadata(config.ReleaseMetadataPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := New(config, totals, metadata, slog.New(slog.DiscardHandler))
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
 	return server, httpServer
@@ -163,5 +163,3 @@ func copyFixture(t *testing.T, name string) string {
 	}
 	return target
 }
-
-var _ = releasemeta.MaxManifestBytes

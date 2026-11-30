@@ -1,8 +1,8 @@
-// Package trustmanifest implements the release manifest wire format shared by the
+// Package releasemeta implements the release metadata wire format shared by the
 // release tooling and the public API service: version ordering, download source
 // catalogs and manifest parse/encode. It deliberately has no HTTP or SQLite
 // dependency so scripts can import it directly.
-package trustmanifest
+package releasemeta
 
 import (
 	"regexp"

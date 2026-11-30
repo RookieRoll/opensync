@@ -30,12 +30,11 @@ const (
 // Config is the complete service configuration, read from the existing --config file.
 type Config struct {
 	Server ServerConfig
-	Trust  TrustConfig
 	Aliyun AliyunConfig
-	// TrustDatabase and StatsDatabase live next to the config file, exactly like the
-	// frozen Python service (data/trust.db and data/sync-stats.db).
-	TrustDatabase string
-	StatsDatabase string
+	// StatsDatabase and ReleaseMetadataPath live next to the config file, like the
+	// frozen Python service (data/sync-stats.db and the published auth branch metadata).
+	StatsDatabase       string
+	ReleaseMetadataPath string
 }
 
 // ServerConfig is the server section.
@@ -52,11 +51,6 @@ type ServerConfig struct {
 	// callback, status and claim endpoints keep draining the sessions already issued.
 	// Clients that still need a token re-authorize against the replacing service.
 	PauseNewSessions bool
-}
-
-// TrustConfig is the trust section: the shared secret of the release publisher.
-type TrustConfig struct {
-	APIKey string
 }
 
 // AliyunConfig is the aliyun section plus the derived signing secret.
@@ -83,9 +77,6 @@ type rawConfig struct {
 		TrustProxyHeaders bool   `yaml:"trust_proxy_headers"`
 		PauseNewSessions  bool   `yaml:"pause_new_sessions"`
 	} `yaml:"server"`
-	Trust struct {
-		APIKey string `yaml:"api_key"`
-	} `yaml:"trust"`
 	Aliyun struct {
 		ClientID       string `yaml:"client_id"`
 		ClientSecret   string `yaml:"client_secret"`
@@ -111,10 +102,6 @@ func LoadConfig(path string) (Config, error) {
 	var document rawConfig
 	if err := yaml.Unmarshal(raw, &document); err != nil {
 		return Config{}, fmt.Errorf("invalid config: %w", err)
-	}
-	pushKey := document.Trust.APIKey
-	if pushKey != "" && !validPushKey(pushKey) {
-		return Config{}, fmt.Errorf("trust.api_key must be 32 to 256 printable ASCII characters without spaces")
 	}
 	publicBaseURL, err := validatedURL("server.public_base_url", document.Server.PublicBaseURL, true)
 	if err != nil {
@@ -183,9 +170,8 @@ func LoadConfig(path string) (Config, error) {
 			TrustProxyHeaders: document.Server.TrustProxyHeaders,
 			PauseNewSessions:  document.Server.PauseNewSessions,
 		},
-		Trust:         TrustConfig{APIKey: pushKey},
-		TrustDatabase: filepath.Join(directory, "trust.db"),
-		StatsDatabase: filepath.Join(directory, "sync-stats.db"),
+		StatsDatabase:       filepath.Join(directory, "sync-stats.db"),
+		ReleaseMetadataPath: filepath.Join(directory, "release-metadata"),
 		Aliyun: AliyunConfig{
 			ClientID:       clientID,
 			ClientSecret:   clientSecret,
@@ -207,18 +193,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func validPushKey(key string) bool {
-	if len(key) < 32 || len(key) > 256 {
-		return false
-	}
-	for _, char := range key {
-		if char < 33 || char > 126 {
-			return false
-		}
-	}
-	return true
 }
 
 func validatedURL(name, value string, allowLoopbackHTTP bool) (string, error) {
