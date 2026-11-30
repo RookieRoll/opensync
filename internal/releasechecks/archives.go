@@ -1,7 +1,7 @@
 // Package releasechecks reimplements the frozen release tooling: archive
 // manifest hashing, publish receipts, mirror availability probing and the
 // stable/dev/latest split. The manifest wire format itself lives in
-// internal/trustmanifest so the tooling and the API service share one parser.
+// internal/releasemeta so the tooling and the API service share one parser.
 package releasechecks
 
 import (
@@ -17,7 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // programNames are the executable member names a release archive may carry.
@@ -31,8 +31,8 @@ var programNames = map[string]bool{"taosync": true, "taosync.exe": true}
 // matches "taoSync-<version>-<arch>.<ext>", in file-name order. This mirrors
 // scripts/release-checksums.py: the digest covers the extracted executable, not
 // the surrounding archive, so a re-zipped archive keeps the same digest.
-func Manifest(directory, version, stamp string, includeAPK bool) ([]trustmanifest.Build, error) {
-	if !trustmanifest.IsLabel(version) {
+func Manifest(directory, version, stamp string, includeAPK bool) ([]releasemeta.Build, error) {
+	if !releasemeta.IsLabel(version) {
 		return nil, fmt.Errorf("invalid build version")
 	}
 	entries, err := os.ReadDir(directory)
@@ -40,7 +40,7 @@ func Manifest(directory, version, stamp string, includeAPK bool) ([]trustmanifes
 		return nil, err
 	}
 	prefix := strings.ToLower("taoSync-" + version + "-")
-	rows := []trustmanifest.Build{}
+	rows := []releasemeta.Build{}
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasPrefix(strings.ToLower(name), prefix) {
@@ -68,7 +68,7 @@ func Manifest(directory, version, stamp string, includeAPK bool) ([]trustmanifes
 		if err != nil {
 			return nil, err
 		}
-		rows = append(rows, trustmanifest.Build{Version: version, Arch: target, SHA256: digest, PublishedAt: stamp})
+		rows = append(rows, releasemeta.Build{Version: version, Arch: target, SHA256: digest, PublishedAt: stamp})
 	}
 	return rows, nil
 }

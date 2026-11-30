@@ -6,14 +6,14 @@ import (
 	"testing"
 
 	"taosync/internal/releasechecks"
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // latestFromArchives reproduces what "taosync-release split" writes into
 // latest.json when the CI delta was collected from archives that really exist:
 // the rows come from the digests of the extracted programs, so this is the
 // document a client updater is entitled to trust.
-func latestFromArchives(t *testing.T) ([]trustmanifest.Build, []byte, trustmanifest.DownloadsCatalog) {
+func latestFromArchives(t *testing.T) ([]releasemeta.Build, []byte, releasemeta.DownloadsCatalog) {
 	t.Helper()
 	built, err := releasechecks.Manifest(fixtures+"/dist", "v0.5.2", "2026-11-28T00:00:00Z", false)
 	if err != nil {
@@ -22,7 +22,7 @@ func latestFromArchives(t *testing.T) ([]trustmanifest.Build, []byte, trustmanif
 	if len(built) == 0 {
 		t.Fatal("no archives were hashed")
 	}
-	delta, err := trustmanifest.EncodeManifest(built, trustmanifest.EncodeOptions{})
+	delta, err := releasemeta.EncodeManifest(built, releasemeta.EncodeOptions{})
 	if err != nil {
 		t.Fatalf("encode delta: %v", err)
 	}
@@ -34,7 +34,7 @@ func latestFromArchives(t *testing.T) ([]trustmanifest.Build, []byte, trustmanif
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
-	sources, err := trustmanifest.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources("")
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}
@@ -68,7 +68,7 @@ func tamperedLatest(t *testing.T, raw []byte, field, value string) []byte {
 // were built, and any change to a row must be rejected rather than accepted.
 func TestLatestManifestIntegrity(t *testing.T) {
 	built, raw, downloads := latestFromArchives(t)
-	version, rows, catalog, err := trustmanifest.ParseLatestDetails(raw)
+	version, rows, catalog, err := releasemeta.ParseLatestDetails(raw)
 	if err != nil {
 		t.Fatalf("parse latest: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestLatestManifestIntegrity(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			_, tamperedRows, _, err := trustmanifest.ParseLatestDetails(testCase.payload)
+			_, tamperedRows, _, err := releasemeta.ParseLatestDetails(testCase.payload)
 			if err != nil {
 				// Rejected by the parser itself (bad label, short digest): also a
 				// rejection, and the stronger one.

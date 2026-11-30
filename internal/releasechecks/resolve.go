@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 const (
@@ -23,8 +23,8 @@ const (
 
 // Probe limits bound how many releases of each channel are checked per publish.
 var (
-	StableProbeLimit = max(trustmanifest.StableDownloadRetention*2, 6)
-	DevProbeLimit    = max(trustmanifest.DevDownloadRetention*3, 6)
+	StableProbeLimit = max(releasemeta.StableDownloadRetention*2, 6)
+	DevProbeLimit    = max(releasemeta.DevDownloadRetention*3, 6)
 )
 
 // ProbeFunc reports whether an artifact is downloadable. The three-valued
@@ -45,9 +45,9 @@ type ResolveOptions struct {
 // prior state, CI receipts and live HTTPS probes, in that precedence order.
 // It returns nil when it has nothing to say, so the manifests keep the
 // historical "unknown means GitHub Releases only" behaviour.
-func ResolveVersionSources(stable, dev []trustmanifest.Build, sources trustmanifest.DownloadSources, options ResolveOptions) (map[string][]string, error) {
-	stableOrder, stableGrouped := trustmanifest.GroupChannelBuilds(stable, "stable")
-	devOrder, devGrouped := trustmanifest.GroupChannelBuilds(dev, "dev")
+func ResolveVersionSources(stable, dev []releasemeta.Build, sources releasemeta.DownloadSources, options ResolveOptions) (map[string][]string, error) {
+	stableOrder, stableGrouped := releasemeta.GroupChannelBuilds(stable, "stable")
+	devOrder, devGrouped := releasemeta.GroupChannelBuilds(dev, "dev")
 	allVersions := make([]string, 0, len(stableGrouped)+len(devGrouped))
 	inAll := map[string]bool{}
 	for version := range stableGrouped {
@@ -65,7 +65,7 @@ func ResolveVersionSources(stable, dev []trustmanifest.Build, sources trustmanif
 
 	prior := map[string]map[string]bool{}
 	if len(options.PriorVersionSources) > 0 {
-		normalized, err := trustmanifest.NormalizeVersionSources(priorValue(options.PriorVersionSources))
+		normalized, err := releasemeta.NormalizeVersionSources(priorValue(options.PriorVersionSources))
 		if err != nil {
 			return nil, err
 		}
@@ -132,7 +132,7 @@ func ResolveVersionSources(stable, dev []trustmanifest.Build, sources trustmanif
 		channels := []struct {
 			channel    string
 			candidates []string
-			grouped    map[string]trustmanifest.ChannelBuilds
+			grouped    map[string]releasemeta.ChannelBuilds
 		}{
 			{"stable", firstN(stableOrder, StableProbeLimit), stableGrouped},
 			{"dev", firstN(devOrder, DevProbeLimit), devGrouped},
@@ -147,7 +147,7 @@ func ResolveVersionSources(stable, dev []trustmanifest.Build, sources trustmanif
 					if _, fixed := authoritative[version+"\x00"+source.ID]; fixed {
 						continue
 					}
-					rendered, err := trustmanifest.RenderDownloadURL(source.URLTemplate, version, filename, arch)
+					rendered, err := releasemeta.RenderDownloadURL(source.URLTemplate, version, filename, arch)
 					if err != nil {
 						return nil, err
 					}
@@ -192,7 +192,7 @@ func ResolveVersionSources(stable, dev []trustmanifest.Build, sources trustmanif
 				if priorSet, ok := prior[item.version]; ok {
 					setVersionSource(resolved, item.version, item.source, priorSet[item.source])
 				} else if _, stableChannel := stableGrouped[item.version]; stableChannel &&
-					trustmanifest.LegacyStableFallbackSources[item.source] {
+					releasemeta.LegacyStableFallbackSources[item.source] {
 					setVersionSource(resolved, item.version, item.source, true)
 				}
 			}
@@ -212,7 +212,7 @@ func ResolveVersionSources(stable, dev []trustmanifest.Build, sources trustmanif
 		}
 		value[version] = items
 	}
-	return trustmanifest.NormalizeVersionSources(value)
+	return releasemeta.NormalizeVersionSources(value)
 }
 
 func setVersionSource(resolved map[string]map[string]bool, version, source string, present bool) {

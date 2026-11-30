@@ -5,12 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // SplitOptions drive Split.
 type SplitOptions struct {
-	Sources             trustmanifest.DownloadSources
+	Sources             releasemeta.DownloadSources
 	PriorVersionSources map[string][]string
 	Receipts            []Receipt
 	Probe               bool
@@ -24,14 +24,14 @@ type SplitResult struct {
 	Latest         []byte
 	LatestVersion  string
 	VersionSources map[string][]string
-	Downloads      trustmanifest.DownloadsCatalog
+	Downloads      releasemeta.DownloadsCatalog
 }
 
 // Split partitions merged builds into the stable, dev and latest manifests the
 // auth branch publishes, resolving which mirrors really hold each version.
-func Split(merged []trustmanifest.Build, options SplitOptions) (SplitResult, error) {
+func Split(merged []releasemeta.Build, options SplitOptions) (SplitResult, error) {
 	sources := options.Sources
-	stable, dev, latestVersion, latest := trustmanifest.SplitBuilds(merged)
+	stable, dev, latestVersion, latest := releasemeta.SplitBuilds(merged)
 	versionSources, err := ResolveVersionSources(stable, dev, sources, ResolveOptions{
 		PriorVersionSources: options.PriorVersionSources,
 		Receipts:            options.Receipts,
@@ -41,15 +41,15 @@ func Split(merged []trustmanifest.Build, options SplitOptions) (SplitResult, err
 	if err != nil {
 		return SplitResult{}, err
 	}
-	downloads := trustmanifest.BuildDownloadsCatalog(stable, dev, &sources, versionSources)
+	downloads := releasemeta.BuildDownloadsCatalog(stable, dev, &sources, versionSources)
 	result := SplitResult{LatestVersion: latestVersion, VersionSources: versionSources, Downloads: downloads}
-	if result.Stable, err = trustmanifest.EncodeManifest(stable, trustmanifest.EncodeOptions{
+	if result.Stable, err = releasemeta.EncodeManifest(stable, releasemeta.EncodeOptions{
 		DownloadSources: &sources,
 		VersionSources:  versionSources,
 	}); err != nil {
 		return SplitResult{}, err
 	}
-	if result.Dev, err = trustmanifest.EncodeManifest(dev, trustmanifest.EncodeOptions{
+	if result.Dev, err = releasemeta.EncodeManifest(dev, releasemeta.EncodeOptions{
 		DownloadSources: &sources,
 		VersionSources:  versionSources,
 	}); err != nil {
@@ -61,7 +61,7 @@ func Split(merged []trustmanifest.Build, options SplitOptions) (SplitResult, err
 	if latestVersion != "" {
 		version = &latestVersion
 	}
-	if result.Latest, err = trustmanifest.EncodeManifest(latest, trustmanifest.EncodeOptions{
+	if result.Latest, err = releasemeta.EncodeManifest(latest, releasemeta.EncodeOptions{
 		Version:   version,
 		Downloads: &downloads,
 	}); err != nil {
@@ -71,10 +71,10 @@ func Split(merged []trustmanifest.Build, options SplitOptions) (SplitResult, err
 }
 
 // MergeManifests concatenates the builds of the given manifest documents.
-func MergeManifests(documents [][]byte) ([]trustmanifest.Build, error) {
-	merged := []trustmanifest.Build{}
+func MergeManifests(documents [][]byte) ([]releasemeta.Build, error) {
+	merged := []releasemeta.Build{}
 	for _, document := range documents {
-		rows, err := trustmanifest.ParseBuilds(document)
+		rows, err := releasemeta.ParseBuilds(document)
 		if err != nil {
 			return nil, err
 		}

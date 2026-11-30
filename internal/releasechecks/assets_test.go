@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"taosync/internal/releasechecks"
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // TestManifestAcceptsTheBuildScriptProgramName pins the W7 integration finding:
@@ -101,19 +101,19 @@ func TestDistRejectsArchivesWithoutTheProgram(t *testing.T) {
 // updater depends on for all three documents: a wrong arch, a wrong digest and a
 // missing row.
 func TestSplitRejectsTamperedLatestRows(t *testing.T) {
-	broken := []trustmanifest.Build{
+	broken := []releasemeta.Build{
 		{Version: "v0.5.2", Arch: "linux-amd64-wrong", SHA256: strings.Repeat("5", 64)},
 	}
-	genuine := []trustmanifest.Build{
+	genuine := []releasemeta.Build{
 		{Version: "v0.5.2", Arch: "linux-amd64", SHA256: strings.Repeat("5", 64)},
 		{Version: "v0.5.2", Arch: "windows-amd64", SHA256: strings.Repeat("6", 64)},
 	}
 	cases := map[string]struct {
-		published []trustmanifest.Build
+		published []releasemeta.Build
 		message   string
 	}{
 		"wrong arch":   {broken, "is not a built artifact"},
-		"wrong sha256": {[]trustmanifest.Build{{Version: "v0.5.2", Arch: "linux-amd64", SHA256: strings.Repeat("9", 64)}}, "expected " + strings.Repeat("5", 64)},
+		"wrong sha256": {[]releasemeta.Build{{Version: "v0.5.2", Arch: "linux-amd64", SHA256: strings.Repeat("9", 64)}}, "expected " + strings.Repeat("5", 64)},
 		"missing row":  {genuine[:1], "is missing"},
 	}
 	for name, testCase := range cases {

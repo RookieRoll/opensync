@@ -7,7 +7,7 @@ import (
 	"sort"
 
 	"taosync/internal/releasechecks"
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // splitArgs mirrors the frozen argument parser: --probe, --sources and
@@ -48,7 +48,7 @@ func runSplit(args []string) error {
 	stablePath, devPath, latestPath := parsed.positional[0], parsed.positional[1], parsed.positional[2]
 	inputs := parsed.positional[3:]
 
-	sources, err := trustmanifest.LoadDownloadSources(parsed.sources)
+	sources, err := releasemeta.LoadDownloadSources(parsed.sources)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func runSplit(args []string) error {
 		}
 		documents = append(documents, raw)
 		// Prior version sources accumulate across inputs, unioned per version.
-		versionSources, err := trustmanifest.ParseVersionSources(raw)
+		versionSources, err := releasemeta.ParseVersionSources(raw)
 		if err != nil {
 			return err
 		}

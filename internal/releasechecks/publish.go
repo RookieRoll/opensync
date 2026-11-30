@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"taosync/internal/objstore"
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // Retention and layout constants of the R2 mirror, unchanged from the frozen
@@ -26,11 +26,11 @@ const (
 // ClassifyVersion splits a release version into its channel, refusing anything
 // that could escape the release prefix.
 func ClassifyVersion(version string) (string, error) {
-	if !trustmanifest.IsLabel(version) || strings.EqualFold(version, "dev") ||
+	if !releasemeta.IsLabel(version) || strings.EqualFold(version, "dev") ||
 		strings.Contains(version, "..") {
 		return "", fmt.Errorf("invalid release version: %q", version)
 	}
-	if trustmanifest.IsStableVersion(version) {
+	if releasemeta.IsStableVersion(version) {
 		return "stable", nil
 	}
 	return "dev", nil
@@ -75,14 +75,14 @@ func SelectRetention(objects []objstore.Object, currentVersion string, keepStabl
 					devStamps[parts[1]] = item.LastModified
 				}
 			}
-		case len(parts) >= 2 && parts[0] != "" && trustmanifest.IsStableVersion(parts[0]):
+		case len(parts) >= 2 && parts[0] != "" && releasemeta.IsStableVersion(parts[0]):
 			if existing, ok := stableStamps[parts[0]]; !ok || item.LastModified > existing {
 				stableStamps[parts[0]] = item.LastModified
 			}
 		}
 	}
 	if currentVersion != "" {
-		if trustmanifest.IsStableVersion(currentVersion) {
+		if releasemeta.IsStableVersion(currentVersion) {
 			if _, ok := stableStamps[currentVersion]; !ok {
 				stableStamps[currentVersion] = ""
 			}
@@ -96,7 +96,7 @@ func SelectRetention(objects []objstore.Object, currentVersion string, keepStabl
 	}
 	sort.SliceStable(stableOrder, func(i, j int) bool {
 		left, right := stableStamps[stableOrder[i]], stableStamps[stableOrder[j]]
-		if result := trustmanifest.StableVersionKey(stableOrder[i]).Compare(trustmanifest.StableVersionKey(stableOrder[j])); result != 0 {
+		if result := releasemeta.StableVersionKey(stableOrder[i]).Compare(releasemeta.StableVersionKey(stableOrder[j])); result != 0 {
 			return result > 0
 		}
 		if left != right {
@@ -112,7 +112,7 @@ func SelectRetention(objects []objstore.Object, currentVersion string, keepStabl
 		left, right := devOrder[i], devOrder[j]
 		// The version being published wins ties so a fresh dev build is never
 		// pruned by an older one sharing its timestamp.
-		if currentVersion != "" && !trustmanifest.IsStableVersion(currentVersion) {
+		if currentVersion != "" && !releasemeta.IsStableVersion(currentVersion) {
 			if (left == currentVersion) != (right == currentVersion) {
 				return left == currentVersion
 			}
@@ -120,7 +120,7 @@ func SelectRetention(objects []objstore.Object, currentVersion string, keepStabl
 		if devStamps[left] != devStamps[right] {
 			return devStamps[left] > devStamps[right]
 		}
-		if result := trustmanifest.NaturalVersionKey(left).Compare(trustmanifest.NaturalVersionKey(right)); result != 0 {
+		if result := releasemeta.NaturalVersionKey(left).Compare(releasemeta.NaturalVersionKey(right)); result != 0 {
 			return result > 0
 		}
 		return left > right

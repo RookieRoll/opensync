@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"taosync/internal/releasechecks"
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 const fixtures = "../../testdata/release"
@@ -129,7 +129,7 @@ func TestCollectWritesTheDeltaManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("manifest: %v", err)
 	}
-	raw, err := trustmanifest.EncodeManifest(rows, trustmanifest.EncodeOptions{})
+	raw, err := releasemeta.EncodeManifest(rows, releasemeta.EncodeOptions{})
 	if err != nil {
 		t.Fatalf("encode: %v", err)
 	}
@@ -165,11 +165,11 @@ func TestSplitMatchesTheFrozenMigrationSample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
-	sources, err := trustmanifest.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources("")
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}
-	prior, err := trustmanifest.ParseVersionSources(documents[0])
+	prior, err := releasemeta.ParseVersionSources(documents[0])
 	if err != nil {
 		t.Fatalf("prior version sources: %v", err)
 	}
@@ -242,15 +242,15 @@ func TestSplitIsIdempotent(t *testing.T) {
 // result: a confirmed hit adds the mirror, a confirmed miss removes it, and an
 // inconclusive probe must not invent an R2 source.
 func TestResolveVersionSourcesUsesReceiptsAndProbes(t *testing.T) {
-	sources, err := trustmanifest.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources("")
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}
-	stable := []trustmanifest.Build{
+	stable := []releasemeta.Build{
 		{Version: "v0.5.1", Arch: "linux-amd64", SHA256: strings.Repeat("1", 64), PublishedAt: "2026-11-12T00:00:00Z"},
 		{Version: "v0.5.2", Arch: "linux-amd64", SHA256: strings.Repeat("2", 64), PublishedAt: "2026-11-28T00:00:00Z"},
 	}
-	dev := []trustmanifest.Build{
+	dev := []releasemeta.Build{
 		{Version: "v0.5.1-pre-build0", Arch: "linux-amd64", SHA256: strings.Repeat("3", 64), PublishedAt: "2026-11-21T00:00:00Z"},
 	}
 	probe := func(rawURL string) (bool, error) {
@@ -301,7 +301,7 @@ func TestResolveVersionSourcesUsesReceiptsAndProbes(t *testing.T) {
 // behaviour: with no prior state, receipts or probing the manifests carry no
 // versionSources section.
 func TestResolveVersionSourcesReturnsNothingToSay(t *testing.T) {
-	sources, err := trustmanifest.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources("")
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}
@@ -352,7 +352,7 @@ func splitOnce(t *testing.T, inputs [][]string) splitOutput {
 				t.Fatalf("read %s: %v", path, err)
 			}
 			documents = append(documents, raw)
-			versionSources, err := trustmanifest.ParseVersionSources(raw)
+			versionSources, err := releasemeta.ParseVersionSources(raw)
 			if err != nil {
 				t.Fatalf("parse version sources: %v", err)
 			}
@@ -373,7 +373,7 @@ func splitOnce(t *testing.T, inputs [][]string) splitOutput {
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
-	sources, err := trustmanifest.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources("")
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}

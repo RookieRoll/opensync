@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // Receipt is one CI publish receipt: the source that accepted an upload and the
@@ -52,8 +52,8 @@ func LoadPublishReceipts(dir string) ([]Receipt, error) {
 		}
 		source, _ := value["source"].(string)
 		version, _ := value["version"].(string)
-		if !trustmanifest.IsLabel(source) || strings.EqualFold(source, "auto") ||
-			!trustmanifest.IsLabel(version) {
+		if !releasemeta.IsLabel(source) || strings.EqualFold(source, "auto") ||
+			!releasemeta.IsLabel(version) {
 			continue
 		}
 		receipt := Receipt{Source: source, Version: version}
@@ -61,7 +61,7 @@ func LoadPublishReceipts(dir string) ([]Receipt, error) {
 			receipt.HasPresent = true
 			receipt.PresentVersions = []string{}
 			for _, item := range present {
-				if text, ok := item.(string); ok && trustmanifest.IsLabel(text) {
+				if text, ok := item.(string); ok && releasemeta.IsLabel(text) {
 					receipt.PresentVersions = append(receipt.PresentVersions, text)
 				}
 			}

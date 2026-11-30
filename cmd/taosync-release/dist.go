@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"taosync/internal/releasechecks"
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // utcStamp is the first-publication stamp collect records.
@@ -52,7 +52,7 @@ func runCollect(args []string) error {
 		// absent is the contract, not an error.
 		return nil
 	}
-	raw, err := trustmanifest.EncodeManifest(rows, trustmanifest.EncodeOptions{})
+	raw, err := releasemeta.EncodeManifest(rows, releasemeta.EncodeOptions{})
 	if err != nil {
 		return err
 	}
@@ -73,7 +73,7 @@ func runMerge(args []string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := trustmanifest.EncodeManifest(rows, trustmanifest.EncodeOptions{})
+	raw, err := releasemeta.EncodeManifest(rows, releasemeta.EncodeOptions{})
 	if err != nil {
 		return err
 	}

@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // Limits and origins are programUpdate's constants.
@@ -60,7 +60,7 @@ type Options struct {
 	// ChannelDir is TAO_UPDATE_CHANNEL: where the request/result markers live.
 	ChannelDir string
 	// Sources is the published mirror catalogue; nil loads the embedded copy.
-	Sources *trustmanifest.DownloadSources
+	Sources *releasemeta.DownloadSources
 	// Client is the HTTP client used for downloads.
 	Client *http.Client
 	// Fetch retrieves one trust document; tests replace it.
@@ -186,7 +186,7 @@ func (s *Service) Check(ctx context.Context) map[string]any {
 	return map[string]any{
 		"currentVersion": current,
 		"latestVersion":  doc.version,
-		"hasUpdate":      doc.version != "" && current != "" && trustmanifest.IsNewerVersion(doc.version, current),
+		"hasUpdate":      doc.version != "" && current != "" && releasemeta.IsNewerVersion(doc.version, current),
 		"checked":        true,
 	}
 }
@@ -202,14 +202,14 @@ func (s *Service) Releases(ctx context.Context) (map[string]any, error) {
 }
 
 // BuildCatalog is programUpdate.build_online_releases.
-func (s *Service) BuildCatalog(latestVersion string, latestRows []trustmanifest.Build, downloads *trustmanifest.DownloadsCatalog) map[string]any {
+func (s *Service) BuildCatalog(latestVersion string, latestRows []releasemeta.Build, downloads *releasemeta.DownloadsCatalog) map[string]any {
 	target := s.Target()
 	current := s.Version()
 	versions := make([]map[string]any, 0, 4)
 	switch {
 	case downloads != nil && len(downloads.Versions) > 0:
 		for _, item := range downloads.Versions {
-			if !trustmanifest.IsNewerVersion(item.Version, current) {
+			if !releasemeta.IsNewerVersion(item.Version, current) {
 				continue
 			}
 			filename := item.Assets[target]
@@ -237,10 +237,10 @@ func (s *Service) BuildCatalog(latestVersion string, latestRows []trustmanifest.
 				break
 			}
 		}
-		if latestVersion != "" && trustmanifest.IsNewerVersion(latestVersion, current) && matches {
-			if filename := trustmanifest.ArtifactFilename(latestVersion, target); filename != "" {
+		if latestVersion != "" && releasemeta.IsNewerVersion(latestVersion, current) && matches {
+			if filename := releasemeta.ArtifactFilename(latestVersion, target); filename != "" {
 				published := s.sources().Stable
-				legacy := make([]trustmanifest.DownloadSource, 0, len(legacyStableSources))
+				legacy := make([]releasemeta.DownloadSource, 0, len(legacyStableSources))
 				for _, source := range published {
 					for _, id := range legacyStableSources {
 						if source.ID == id {
@@ -276,10 +276,10 @@ func (s *Service) BuildCatalog(latestVersion string, latestRows []trustmanifest.
 }
 
 // resolveSources is programUpdate._resolve_version_sources.
-func resolveSources(version, filename, target string, sources []trustmanifest.DownloadSource) []map[string]any {
+func resolveSources(version, filename, target string, sources []releasemeta.DownloadSource) []map[string]any {
 	resolved := make([]map[string]any, 0, len(sources))
 	for _, source := range sources {
-		endpoint, err := trustmanifest.RenderDownloadURL(source.URLTemplate, version, filename, target)
+		endpoint, err := releasemeta.RenderDownloadURL(source.URLTemplate, version, filename, target)
 		if err != nil {
 			continue
 		}
@@ -310,7 +310,7 @@ func Select(catalog map[string]any, versionChoice, sourceChoice string) (map[str
 		if current == "" || candidate == "" {
 			return nil
 		}
-		comparison, known := trustmanifest.CompareVersions(candidate, current)
+		comparison, known := releasemeta.CompareVersions(candidate, current)
 		if candidate == current || (known && comparison == 0) {
 			return fail("update_already_running")
 		}
@@ -372,7 +372,7 @@ func (s *Service) VerifyDigest(ctx context.Context, digest string, expectedVersi
 	}
 	packages := map[string]bool{}
 	otherVersions := map[string]bool{}
-	collect := func(rows []trustmanifest.Build) {
+	collect := func(rows []releasemeta.Build) {
 		for _, row := range rows {
 			if !strings.EqualFold(row.SHA256, digest) {
 				continue
@@ -395,7 +395,7 @@ func (s *Service) VerifyDigest(ctx context.Context, digest string, expectedVersi
 			incomplete = true
 			continue
 		}
-		extra, err := trustmanifest.ParseManifest(raw)
+		extra, err := releasemeta.ParseManifest(raw)
 		if err != nil {
 			incomplete = true
 			continue
@@ -428,8 +428,8 @@ func (s *Service) VerifyDigest(ctx context.Context, digest string, expectedVersi
 type latestDoc struct {
 	origin    string
 	version   string
-	rows      []trustmanifest.Build
-	downloads *trustmanifest.DownloadsCatalog
+	rows      []releasemeta.Build
+	downloads *releasemeta.DownloadsCatalog
 }
 
 // firstLatest races latest.json across the trust origins and returns the first
@@ -439,8 +439,8 @@ func (s *Service) firstLatest(ctx context.Context) (latestDoc, error) {
 		index     int
 		origin    string
 		version   string
-		rows      []trustmanifest.Build
-		downloads *trustmanifest.DownloadsCatalog
+		rows      []releasemeta.Build
+		downloads *releasemeta.DownloadsCatalog
 		err       error
 	}
 	results := make([]result, len(TrustOrigins))
@@ -456,7 +456,7 @@ func (s *Service) firstLatest(ctx context.Context) (latestDoc, error) {
 				results[index] = result{index: index, err: err}
 				return
 			}
-			version, rows, downloads, err := trustmanifest.ParseLatestDetails(raw)
+			version, rows, downloads, err := releasemeta.ParseLatestDetails(raw)
 			results[index] = result{index: index, origin: origin, version: version, rows: rows, downloads: downloads, err: err}
 		}(index, origin)
 	}
@@ -506,13 +506,13 @@ func (s *Service) client() *http.Client {
 
 // sources returns the published mirror catalogue, loading the embedded copy on
 // first use.
-func (s *Service) sources() trustmanifest.DownloadSources {
+func (s *Service) sources() releasemeta.DownloadSources {
 	if s.options.Sources != nil {
 		return *s.options.Sources
 	}
-	loaded, err := trustmanifest.DefaultDownloadSources()
+	loaded, err := releasemeta.DefaultDownloadSources()
 	if err != nil {
-		return trustmanifest.DownloadSources{}
+		return releasemeta.DownloadSources{}
 	}
 	return loaded
 }

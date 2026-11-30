@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"taosync/internal/trustmanifest"
+	"taosync/internal/releasemeta"
 )
 
 // VerifyRows checks that a published manifest carries exactly the builds that
@@ -13,8 +13,8 @@ import (
 // missing and no extra row. It is the check the client updater implicitly
 // trusts, so a published latest.json must be compared against the digests
 // computed from the archives rather than merely parsed.
-func VerifyRows(label string, published, expected []trustmanifest.Build) error {
-	key := func(row trustmanifest.Build) string {
+func VerifyRows(label string, published, expected []releasemeta.Build) error {
+	key := func(row releasemeta.Build) string {
 		return row.Version + "/" + row.Arch + "/" + row.SHA256
 	}
 	wanted := map[string]bool{}
