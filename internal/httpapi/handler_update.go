@@ -3,6 +3,7 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -37,27 +38,61 @@ func (s *Server) updateReleases(w http.ResponseWriter, r *http.Request, ctx *Con
 	return catalog, nil
 }
 
-// onlineUpdate is OnlineUpdate: start or inspect the running download (GET) and
-// cancel it (DELETE). Android install triggers are retired with Android support.
+// onlineUpdate is controller/updateController.OnlineUpdate. GET only reports the
+// snapshot; starting and cancelling both need the X-TaoSync-Update header, which a
+// cross-origin page cannot send without an approved preflight.
 func (s *Server) onlineUpdate(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch r.Method {
 	case http.MethodGet:
-		if s.update.OnlineSnapshot()["phase"] == "idle" {
-			catalog, err := s.update.Releases(r.Context())
-			if err != nil {
-				return nil, err
-			}
-			versionChoice, _ := ctx.Request.Get("version").Str()
-			sourceChoice, _ := ctx.Request.Get("source").Str()
-			if _, err := s.update.StartOnline(catalog, versionChoice, sourceChoice); err != nil {
-				return nil, err
+		return withMessage(s.update.OnlineSnapshot(), s.update.MessageKey(), ctx), nil
+	case http.MethodPost:
+		if r.Header.Get("X-TaoSync-Update") != "1" {
+			return nil, statusError(w, http.StatusForbidden, ctx.Text("update_headers"))
+		}
+		if !s.update.Supported() {
+			return nil, statusError(w, http.StatusConflict, ctx.Text("update_unsupported"))
+		}
+		var body map[string]any
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+			if err := json.Unmarshal(raw, &body); err != nil || body == nil {
+				return nil, statusError(w, http.StatusBadRequest, ctx.Text("lost_part"))
 			}
 		}
-		return withMessage(s.update.OnlineSnapshot(), s.update.MessageKey(), ctx), nil
+		versionChoice := "latest"
+		sourceChoice := "auto"
+		if value, present := body["version"]; present {
+			choice, ok := value.(string)
+			if !ok {
+				return nil, statusError(w, http.StatusBadRequest, ctx.Text("lost_part"))
+			}
+			versionChoice = choice
+		}
+		if value, present := body["source"]; present {
+			choice, ok := value.(string)
+			if !ok {
+				return nil, statusError(w, http.StatusBadRequest, ctx.Text("lost_part"))
+			}
+			sourceChoice = choice
+		}
+		if snapshot := s.update.OnlineSnapshot(); snapshot["phase"] != "idle" {
+			return nil, statusError(w, http.StatusConflict, ctx.Text("update_busy"))
+		}
+		catalog, err := s.update.Releases(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		started, err := s.update.StartOnline(catalog, versionChoice, sourceChoice)
+		if err != nil {
+			return nil, err
+		}
+		return withMessage(started, s.update.MessageKey(), ctx), nil
 	case http.MethodDelete:
-		snapshot := s.update.CancelOnline()
-		return withMessage(snapshot, "", ctx), nil
+		if r.Header.Get("X-TaoSync-Update") != "1" {
+			return nil, statusError(w, http.StatusForbidden, ctx.Text("update_headers"))
+		}
+		return withMessage(s.update.CancelOnline(), "", ctx), nil
 	}
 	return nil, NotImplemented(ctx, "update online "+r.Method)
 }

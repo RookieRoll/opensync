@@ -69,9 +69,16 @@ func (s *Service) StartOnline(catalog map[string]any, versionChoice, sourceChoic
 	if !s.Supported() {
 		return nil, fail("update_unsupported")
 	}
-	selected, sources, _, err := Select(catalog, versionChoice, sourceChoice)
+	selected, sources, isAuto, err := Select(catalog, versionChoice, sourceChoice)
 	if err != nil {
 		return nil, err
+	}
+	// An automatic source choice with several candidates starts by probing them.
+	phase := "downloading"
+	var initialSource any = sources[0]
+	if isAuto && len(sources) > 1 {
+		phase = "probing"
+		initialSource = nil
 	}
 	id, err := randomID()
 	if err != nil {
@@ -84,13 +91,13 @@ func (s *Service) StartOnline(catalog map[string]any, versionChoice, sourceChoic
 	}
 	state := OnlineState{
 		ID:               id,
-		Phase:            "downloading",
+		Phase:            phase,
 		Mode:             "manual",
 		RequestedVersion: versionChoice,
 		Version:          selected["version"],
 		Channel:          selected["channel"],
 		RequestedSource:  sourceChoice,
-		Source:           sources[0],
+		Source:           initialSource,
 		PackageFilename:  selected["filename"],
 	}
 	s.state = &state
