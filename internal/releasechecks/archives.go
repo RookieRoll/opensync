@@ -20,6 +20,13 @@ import (
 	"taosync/internal/trustmanifest"
 )
 
+// programNames are the executable member names a release archive may carry.
+// The frozen Python tooling produced "taoSync"/"taoSync.exe"; scripts/build-go.sh
+// produces "taosync"/"taosync.exe". Matching is case-insensitive so one rule
+// covers both, and a future rename cannot silently publish an empty checksum
+// list.
+var programNames = map[string]bool{"taosync": true, "taosync.exe": true}
+
 // Manifest hashes the executable program inside every release archive whose name
 // matches "taoSync-<version>-<arch>.<ext>", in file-name order. This mirrors
 // scripts/release-checksums.py: the digest covers the extracted executable, not
@@ -32,28 +39,25 @@ func Manifest(directory, version, stamp string, includeAPK bool) ([]trustmanifes
 	if err != nil {
 		return nil, err
 	}
-	prefix := "taoSync-" + version + "-"
+	prefix := strings.ToLower("taoSync-" + version + "-")
 	rows := []trustmanifest.Build{}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasPrefix(name, prefix) {
+		if entry.IsDir() || !strings.HasPrefix(strings.ToLower(name), prefix) {
 			continue
 		}
 		path := filepath.Join(directory, name)
-		target := strings.TrimPrefix(name, prefix)
+		target := name[len(prefix):]
+		lowered := strings.ToLower(target)
 		var digest string
 		switch {
-		case strings.HasSuffix(target, ".zip"):
-			executable := "taoSync"
-			if strings.HasPrefix(target, "windows-") {
-				executable = "taoSync.exe"
-			}
-			digest, err = zipExecutableDigest(path, executable)
-			target = strings.TrimSuffix(target, ".zip")
-		case strings.HasSuffix(target, ".tar.gz"):
-			digest, err = tarExecutableDigest(path)
-			target = strings.TrimSuffix(target, ".tar.gz")
-		case includeAPK && target == "android-debug.apk":
+		case strings.HasSuffix(lowered, ".zip"):
+			digest, err = zipProgramDigest(path)
+			target = target[:len(target)-len(".zip")]
+		case strings.HasSuffix(lowered, ".tar.gz"):
+			digest, err = tarProgramDigest(path)
+			target = target[:len(target)-len(".tar.gz")]
+		case includeAPK && lowered == "android-debug.apk":
 			digest, err = fileDigest(path)
 			target = "android-arm64-v8a+armeabi-v7a"
 		case includeAPK:
@@ -69,15 +73,21 @@ func Manifest(directory, version, stamp string, includeAPK bool) ([]trustmanifes
 	return rows, nil
 }
 
-// zipExecutableDigest hashes one named member of a zip archive.
-func zipExecutableDigest(path, member string) (string, error) {
+// isProgram reports whether an archive member is the release executable, in any
+// of the spellings the frozen and Go builds produced, with or without "./".
+func isProgram(member string) bool {
+	return programNames[strings.ToLower(strings.TrimPrefix(strings.ReplaceAll(member, "\\", "/"), "./"))]
+}
+
+// zipProgramDigest hashes the executable member of a zip archive.
+func zipProgramDigest(path string) (string, error) {
 	archive, err := zip.OpenReader(path)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", filepath.Base(path), err)
 	}
 	defer archive.Close()
 	for _, file := range archive.File {
-		if file.Name != member {
+		if file.FileInfo().IsDir() || !isProgram(file.Name) {
 			continue
 		}
 		reader, err := file.Open()
@@ -87,12 +97,11 @@ func zipExecutableDigest(path, member string) (string, error) {
 		defer reader.Close()
 		return digestReader(reader)
 	}
-	return "", fmt.Errorf("%s: missing %s", filepath.Base(path), member)
+	return "", fmt.Errorf("%s: missing the taoSync program", filepath.Base(path))
 }
 
-// tarExecutableDigest hashes the "taoSync" member of a gzipped tar archive,
-// accepting the "./taoSync" spelling the desktop builds produce.
-func tarExecutableDigest(path string) (string, error) {
+// tarProgramDigest hashes the executable member of a gzipped tar archive.
+func tarProgramDigest(path string) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -112,12 +121,12 @@ func tarExecutableDigest(path string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
-		if header.Typeflag != tar.TypeReg || (header.Name != "taoSync" && header.Name != "./taoSync") {
+		if header.Typeflag != tar.TypeReg || !isProgram(header.Name) {
 			continue
 		}
 		return digestReader(reader)
 	}
-	return "", fmt.Errorf("%s: missing taoSync", filepath.Base(path))
+	return "", fmt.Errorf("%s: missing the taoSync program", filepath.Base(path))
 }
 
 func fileDigest(path string) (string, error) {

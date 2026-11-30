@@ -1,0 +1,4 @@
+# Committed release fixtures are byte-exact test inputs: normalising their line
+# endings changes every digest, so they are marked binary.
+testdata/release/dist/** binary
+testdata/release/dist-case/** binary

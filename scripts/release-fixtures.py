@@ -97,5 +97,17 @@ def main():
                    indent=2) + '\n', encoding='utf-8')
 
 
+def case_fixtures():
+    """Archives whose executable member is the lowercase name build-go.sh emits."""
+    out = OUT / 'dist-case'
+    out.mkdir(parents=True, exist_ok=True)
+    for stale in out.iterdir():
+        stale.unlink()
+    write_zip(out / ('taoSync-%s-windows-amd64.zip' % VERSION), 'taosync.exe', payload('windows-amd64'))
+    write_tar(out / ('taoSync-%s-linux-amd64.tar.gz' % VERSION), 'taosync', payload('linux-amd64'))
+    (out / ('taoSync-%s-android-debug.apk' % VERSION)).write_bytes(payload('android'))
+
+
 if __name__ == '__main__':
     main()
+    case_fixtures()

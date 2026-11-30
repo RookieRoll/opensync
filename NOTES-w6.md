@@ -24,6 +24,25 @@
 薄封装（CI 可用，与直接 `go run` 等价）：`scripts/release-checksums.sh`、
 `scripts/publish-r2.sh`、`scripts/benchmark-aliyun-transfer.sh`。
 
+### 资产名大小写（W7 集成发现，已修）
+
+`scripts/build-go.sh` 把可执行文件叫 **`taosync` / `taosync.exe`**，而归档名仍是历史的
+`taoSync-<version>-<arch>`。冻结的 `release-checksums.py` 只找大写 `taoSync`，在 Go 制品
+上会取不到成员（要么抛 `StopIteration`，要么静默产出空清单）。
+
+Go 版的匹配规则：
+
+- **归档名**：`strings.ToLower(name)` 与 `taoSync-<version>-` 的前缀比较，大小写不敏感，
+  因此 `taoSync-` 与 `taosync-` 都能识别。
+- **归档成员**：`taosync`、`taosync.exe` 两种拼写都接受，大小写不敏感，并容忍 `./` 前缀；
+  只看普通文件，目录项跳过。
+- **命中不到可执行文件就报错**（`missing the taoSync program`），绝不产出空清单——
+  少一个平台会直接让发布失败，而不是让客户端拿不到校验值。
+
+`testdata/release/dist-case/` 是小写成员名的合成样本，`TestManifestAcceptsTheBuildScriptProgramName`
+断言它与大写成员名样本对同一份 payload 得到**完全相同的摘要**；
+`TestDistRejectsArchivesWithoutTheProgram` 断言没有可执行文件的 zip / tar.gz 必须被拒绝。
+
 ### 需要在 W5/协调侧处理的 workflow 差异
 
 `.github/workflows/build.yml` 与 `publish-auth.yml` 在**本分支**仍是 `python3` 调用
@@ -198,10 +217,17 @@ Go 版，`Windows 10 / go1.27.4 windows-amd64`，默认参数（64 MiB × 5 work
   任何外部推送调用。
 - `r2` 回执里的 `presentVersions` 只表示"镜像里实际现存哪些版本"，用于 `latest.json`
   解析来源，不再具有"已注册"含义。
-- `latest.json` 完整性是本切片重点：`TestLatestManifestIntegrity` 覆盖错 arch、错 sha256、
-  短 sha256、缺行、行版本不符；`TestManifestHashesTheExtractedProgram` 保证摘要是解包后的
-  可执行文件；`TestSplitMatchesTheFrozenMigrationSample` / `TestSplitIsIdempotent` 保证三份
-  文档与冻结输出等价且重复执行字节一致。
+- `split` **不废弃**：它同时产出 `latest.json`、`auth.json`、`auth-dev.json` 三份
+  （客户端 `verify_digest()` 在 latest 未覆盖目标 arch 时会回退读两个 auth 文件），
+  字段与语义保持冻结基线；退役的只是"登记推送"（`/v1/trust/manifest`、`trust.db` 写入、
+  推送后校验），这三件事本切片**从未实现**，也不在 Go 工具里。
+- 三份元数据的完整性用例：
+  - `TestLatestManifestIntegrity`：错 arch、错 sha256、短 sha256、缺行、行版本不符（5 个子用例）。
+  - `TestSplitRejectsTamperedLatestRows`：错 arch、错 sha256、缺行三条拒绝路径各自的错误信息，
+    并断言未篡改的行必须通过（否则拒绝用例证明不了任何事）。
+  - `TestManifestHashesTheExtractedProgram`：摘要是解包后的可执行文件，不是归档本身。
+  - `TestSplitMatchesTheFrozenMigrationSample` / `TestSplitIsIdempotent`：三份文档与冻结
+    Python 输出等价，重复执行字节一致。
 
 ## 7. 新增/改动文件
 
