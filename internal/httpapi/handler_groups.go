@@ -1,159 +1,123 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
-	"strings"
+
+	"taosync/internal/jobs"
 )
 
-// jobGroups is controller/jobController.JobGroups.
+// jobGroups dispatches controller/jobController.JobGroups.
 //
-//	GET    /svr/job/groups?includeJobs=1 -> {groups, totalCount, ungroupedCount, jobs?}
-//	POST   /svr/job/groups               -> create  (not implemented in W1)
-//	PUT    /svr/job/groups               -> rename/assignJobs/setGroupJobs (not implemented)
-//	DELETE /svr/job/groups               -> remove (not implemented)
-//
-// The read path is implemented because the frozen job list and the group filter
-// both depend on it; the write paths are scheduler state and land with W2.
+//	GET    /svr/job/groups?includeJobs=1 -> {groups,totalCount,ungroupedCount,jobs?}
+//	POST   /svr/job/groups {name}       -> created group
+//	PUT    /svr/job/groups              -> rename (default) / assignJobs / setGroupJobs
+//	DELETE /svr/job/groups {id}         -> {id,ungroupedJobs}
 func (s *Server) jobGroups(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
-	if r.Method != http.MethodGet {
-		return nil, NotImplemented(ctx, "jobGroups "+r.Method+" /svr/job/groups")
-	}
-	includeJobs := false
-	if raw, ok := ctx.Request.Get("includeJobs").Str(); ok {
-		switch strings.ToLower(strings.TrimSpace(raw)) {
-		case "1", "true":
-			includeJobs = true
+	switch r.Method {
+	case http.MethodGet:
+		includeJobs := false
+		if raw, ok := ctx.Request.Get("includeJobs").Str(); ok {
+			switch lowerTrim(raw) {
+			case "1", "true":
+				includeJobs = true
+			}
 		}
+		return s.groups.Overview(includeJobs)
+	case http.MethodPost:
+		return s.groups.Create(payloadMap(ctx.Request))
+	case http.MethodPut:
+		action, _ := ctx.Request.Get("action").Str()
+		switch action {
+		case "assignJobs":
+			return s.groups.AssignJobs(payloadMap(ctx.Request))
+		case "setGroupJobs":
+			return s.groups.SetGroupJobs(payloadMap(ctx.Request))
+		case "", "rename":
+			return s.groups.Rename(payloadMap(ctx.Request))
+		}
+		return nil, jobs.Error("job_group_invalid_action")
+	case http.MethodDelete:
+		return s.groups.Remove(payloadMap(ctx.Request))
 	}
-	return s.groupOverview(includeJobs)
+	return nil, NotImplemented(ctx, r.Method+" /svr/job/groups")
 }
 
-// groupOverview is jobGroupMapper.overview.
-func (s *Server) groupOverview(includeJobs bool) (map[string]any, error) {
-	groups, err := s.store.QueryRows(
-		"select g.id, g.name, g.sortOrder, g.createTime, count(j.id) as jobCount " +
-			"from job_group g left join job j on j.groupId = g.id " +
-			"group by g.id order by g.sortOrder asc, g.id asc")
-	if err != nil {
-		return nil, err
-	}
-	total, err := s.store.Scalar("select count(id) from job")
-	if err != nil {
-		return nil, err
-	}
-	ungrouped, err := s.store.Scalar("select count(id) from job where groupId is null")
-	if err != nil {
-		return nil, err
-	}
-	if groups == nil {
-		groups = []map[string]any{}
-	}
-	result := map[string]any{
-		"groups":         groups,
-		"totalCount":     total,
-		"ungroupedCount": ungrouped,
-	}
-	if includeJobs {
-		jobs, jobErr := s.store.QueryRows(
-			"select id, remark, srcPath, dstPath, enable, groupId from job order by createTime desc, id desc")
-		if jobErr != nil {
-			return nil, jobErr
-		}
-		if jobs == nil {
-			jobs = []map[string]any{}
-		}
-		result["jobs"] = jobs
-	}
-	return result, nil
-}
-
-// jobLinks is controller/jobController.JobLinks.
+// jobLinks dispatches controller/jobController.JobLinks.
 //
-//	GET    /svr/job/links          -> jobLinkMapper.overview()
-//	GET    /svr/job/links?id=&page=-> dispatch history (not implemented in W1)
-//	POST/PUT/DELETE                -> link editing (not implemented)
+//	GET    /svr/job/links              -> {jobs,rules}
+//	GET    /svr/job/links?id=&page=    -> {count,rows}
+//	POST   /svr/job/links             -> new link id
+//	PUT    /svr/job/links             -> link id
+//	DELETE /svr/job/links             -> clearAllLogs / clearLogs / remove
 func (s *Server) jobLinks(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
-	if r.Method != http.MethodGet {
-		return nil, NotImplemented(ctx, "jobLinks "+r.Method+" /svr/job/links")
+	switch r.Method {
+	case http.MethodGet:
+		if ctx.Request.Has("id") {
+			linkID, err := ctx.Request.Get("id").Int()
+			if err != nil {
+				return nil, err
+			}
+			page, err := ctx.Request.Get("page").IntOr(1)
+			if err != nil {
+				return nil, err
+			}
+			if page < 1 {
+				page = 1
+			}
+			return s.links.History(linkID, page)
+		}
+		return s.links.Overview()
+	case http.MethodPost:
+		return s.links.Create(payloadMap(ctx.Request))
+	case http.MethodPut:
+		if err := s.links.Update(payloadMap(ctx.Request)); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	case http.MethodDelete:
+		action, _ := ctx.Request.Get("action").Str()
+		switch action {
+		case "clearAllLogs":
+			return nil, s.links.Clear(nil)
+
+		case "clearLogs":
+			linkID, err := ctx.Request.Get("id").Int()
+			if err != nil {
+				return nil, err
+			}
+			return nil, s.links.Clear(&linkID)
+		case "remove":
+			linkID, err := ctx.Request.Get("id").Int()
+			if err != nil {
+				return nil, err
+			}
+			return nil, s.links.Remove(linkID)
+		}
+		return nil, jobs.Error("link_invalid_action")
 	}
-	if ctx.Request.Has("id") {
-		return nil, NotImplemented(ctx, "jobLinks history")
-	}
-	return s.linkOverview()
+	return nil, NotImplemented(ctx, r.Method+" /svr/job/links")
 }
 
-// linkOverview is jobLinkMapper.overview.
-func (s *Server) linkOverview() (map[string]any, error) {
-	jobs, err := s.store.QueryRows("select id, remark from job order by id")
-	if err != nil {
-		return nil, err
-	}
-	if jobs == nil {
-		jobs = []map[string]any{}
-	}
-	rows, err := s.store.QueryRows("select l.*, t.target from job_link l join job_link_target t " +
-		"on l.id=t.linkId order by l.id desc,t.target")
-	if err != nil {
-		return nil, err
-	}
-	type ruleEntry struct {
-		order int
-		rule  map[string]any
-	}
-	var order []int64
-	byID := map[int64]*ruleEntry{}
-	for _, row := range rows {
-		target := row["target"]
-		delete(row, "target")
-		id, ok := toInt64(row["id"])
-		if !ok {
-			return nil, errors.New("link row has no id")
+// lowerTrim is the frozen str(value).lower() + strip() comparison for query flags.
+func lowerTrim(value string) string {
+	out := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if ch >= 'A' && ch <= 'Z' {
+			ch += 'a' - 'A'
 		}
-		entry, seen := byID[id]
-		if !seen {
-			entry = &ruleEntry{rule: copyMap(row)}
-			byID[id] = entry
-			order = append(order, id)
-		}
-		targets, _ := entry.rule["targets"].([]any)
-		entry.rule["targets"] = append(targets, target)
+		out = append(out, ch)
 	}
-	rules := make([]any, 0, len(order))
-	for _, id := range order {
-		rule := byID[id].rule
-		if _, ok := rule["targets"]; !ok {
-			rule["targets"] = []any{}
-		}
-		rules = append(rules, rule)
-	}
-	return map[string]any{"jobs": jobs, "rules": rules}, nil
+	return trimSpaces(string(out))
 }
 
-func copyMap(source map[string]any) map[string]any {
-	clone := make(map[string]any, len(source))
-	for key, value := range source {
-		clone[key] = value
+func trimSpaces(value string) string {
+	start, end := 0, len(value)
+	for start < end && (value[start] == ' ' || value[start] == '\t') {
+		start++
 	}
-	return clone
-}
-
-// toInt64 accepts the numeric shapes SQLite produces through database/sql.
-func toInt64(value any) (int64, bool) {
-	switch v := value.(type) {
-	case int64:
-		return v, true
-	case int:
-		return int64(v), true
-	case float64:
-		return int64(v), true
-	case json.Number:
-		parsed, err := v.Int64()
-		if err != nil {
-			return 0, false
-		}
-		return parsed, true
+	for end > start && (value[end-1] == ' ' || value[end-1] == '\t') {
+		end--
 	}
-	return 0, false
+	return value[start:end]
 }

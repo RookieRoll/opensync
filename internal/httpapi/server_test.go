@@ -30,6 +30,35 @@ type fixture struct {
 	http   *httptest.Server
 }
 
+// ensureDataDir creates the data directory a fixture needs before loading config.
+func ensureDataDir(cfg *config.Config) error {
+	return os.MkdirAll(filepath.Dir(cfg.DBPath()), 0o755)
+}
+
+// chdir moves the working directory for a test and restores it afterwards.
+func chdir(dir string, t *testing.T) (string, error) {
+	previous, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if err := os.Chdir(dir); err != nil {
+		return "", err
+	}
+	t.Cleanup(func() { _ = os.Chdir(previous) })
+	return previous, nil
+}
+
+// newTestServer wraps a handler in an httptest server.
+func newTestServer(t *testing.T, handler http.Handler) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return server
+}
+
+// stringPtr is shared with the job contract tests.
+func stringPtr(value string) *string { return &value }
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
@@ -246,8 +275,8 @@ func TestGeneralAPIKeyGrantsAccess(t *testing.T) {
 	// The general key also reaches /svr/job (frozen Job.authenticated_user falls back
 	// to the general resolver for keys without the tx- prefix).
 	_, envelope = f.call(t, http.MethodGet, "/svr/job", nil, map[string]string{"Authorization": key})
-	if envelope["code"] != float64(500) {
-		t.Fatalf("general key GET /svr/job = %v, want a not-implemented business error", envelope)
+	if envelope["code"] != float64(200) {
+		t.Fatalf("general key GET /svr/job = %v, want success", envelope)
 	}
 }
 
@@ -319,9 +348,10 @@ func TestAcceptLanguageIsPerRequest(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.login(t)
 
-	_, chinese := f.call(t, http.MethodGet, "/svr/job", nil,
+	// /svr/alist is still a gap, so it answers with a localized not-implemented text.
+	_, chinese := f.call(t, http.MethodGet, "/svr/alist", nil,
 		merge(cookieHeader(cookie), map[string]string{"Accept-Language": "zh-CN"}))
-	_, english := f.call(t, http.MethodGet, "/svr/job", nil,
+	_, english := f.call(t, http.MethodGet, "/svr/alist", nil,
 		merge(cookieHeader(cookie), map[string]string{"Accept-Language": "en"}))
 
 	zhMsg, _ := chinese["msg"].(string)
@@ -334,7 +364,7 @@ func TestAcceptLanguageIsPerRequest(t *testing.T) {
 	done := make(chan string, 2)
 	for _, lang := range []string{"zh-CN", "en"} {
 		go func(lang string) {
-			_, envelope := f.call(t, http.MethodGet, "/svr/job", nil,
+			_, envelope := f.call(t, http.MethodGet, "/svr/alist", nil,
 				merge(cookieHeader(cookie), map[string]string{"Accept-Language": lang}))
 			msg, _ := envelope["msg"].(string)
 			done <- msg
@@ -445,8 +475,8 @@ func TestUnimplementedEndpointsAreExplicit(t *testing.T) {
 		path   string
 		body   any
 	}{
-		{http.MethodPost, "/svr/job", map[string]any{}},
-		{http.MethodPut, "/svr/job", map[string]any{"pause": true, "id": 1}},
+		// The job domain is implemented; only the storage, notify and update
+		// controllers remain gaps.
 		{http.MethodGet, "/svr/alist", nil},
 		{http.MethodGet, "/svr/storage?engineId=1", nil},
 		{http.MethodPost, "/svr/notify", map[string]any{"notify": map[string]any{}}},

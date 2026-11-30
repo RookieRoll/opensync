@@ -18,12 +18,6 @@ func (s *Server) storage(w http.ResponseWriter, r *http.Request, ctx *Context) (
 	return nil, NotImplemented(ctx, "storage "+r.Method+" /svr/storage")
 }
 
-// job is controller/jobController.Job: job scheduling, task history and file
-// retry belong to the scheduler and sync slices (W2/W4).
-func (s *Server) job(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
-	return nil, NotImplemented(ctx, "job "+r.Method+" /svr/job")
-}
-
 // updateCheck is controller/updateController.UpdateCheck (W4: program update).
 func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
 	return nil, NotImplemented(ctx, "update updateCheck")
