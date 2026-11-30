@@ -255,6 +255,12 @@ func (d *FTPDriver) Upload(ctx context.Context, value string, source io.Reader, 
 		return false, err
 	}
 	defer connection.Quit()
+	// Upload supports missing parent directories on every backing driver.
+	if parent := path.Dir(target); parent != "" && parent != "/" {
+		if err := d.ensureDir(connection, parent); err != nil {
+			return false, err
+		}
+	}
 	total := int64(0)
 	if size != nil {
 		total = *size
@@ -267,6 +273,61 @@ func (d *FTPDriver) Upload(ctx context.Context, value string, source io.Reader, 
 		return false, errors.New("source stream ended before the expected file size")
 	}
 	return false, nil
+}
+
+// Rename renames one entry through the native FTP rename.
+func (d *FTPDriver) Rename(ctx context.Context, value, name string) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	parent, _ := SplitPath(value)
+	target, err := ChildPath(parent, name)
+	if err != nil {
+		return err
+	}
+	source, err := d.path(value)
+	if err != nil {
+		return err
+	}
+	destination, err := d.path(target)
+	if err != nil {
+		return err
+	}
+	connection, err := d.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer connection.Quit()
+	if err := connection.Rename(source, destination); err != nil {
+		return mapFTPError(err, value)
+	}
+	return nil
+}
+
+// Move relocates one entry through the native FTP rename.
+func (d *FTPDriver) Move(ctx context.Context, sourcePath, destinationPath string, size *int64, progress Progress) error {
+	source, err := d.path(sourcePath)
+	if err != nil {
+		return err
+	}
+	destination, err := d.path(destinationPath)
+	if err != nil {
+		return err
+	}
+	connection, err := d.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer connection.Quit()
+	if parent := path.Dir(destination); parent != "" && parent != "/" {
+		if err := d.ensureDir(connection, parent); err != nil {
+			return err
+		}
+	}
+	if err := connection.Rename(source, destination); err != nil {
+		return mapFTPError(err, destinationPath)
+	}
+	return nil
 }
 
 // FileMetadata describes one file on the server.
@@ -332,6 +393,29 @@ func (d *FTPDriver) EntryKind(ctx context.Context, value string) (Kind, error) {
 		}
 	}
 	return KindMissing, nil
+}
+
+// ensureDir creates every missing component of target on one connection.
+func (d *FTPDriver) ensureDir(connection *ftp.ServerConn, target string) error {
+	normalized := path.Clean("/" + strings.TrimPrefix(target, "/"))
+	current := ""
+	for _, part := range strings.Split(strings.TrimPrefix(normalized, "/"), "/") {
+		if part == "" {
+			continue
+		}
+		current += "/" + part
+		if err := connection.MakeDir(current); err != nil {
+			// A pre-existing directory answers 550 too; only a real failure of the
+			// change-directory probe is propagated.
+			if changeErr := connection.ChangeDir(current); changeErr != nil {
+				return mapFTPError(err, current)
+			}
+			if backErr := connection.ChangeDir("/"); backErr != nil {
+				return mapFTPError(backErr, current)
+			}
+		}
+	}
+	return nil
 }
 
 type countingReader struct {

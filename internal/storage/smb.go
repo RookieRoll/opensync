@@ -16,6 +16,62 @@ import (
 	"github.com/cloudsoda/go-smb2"
 )
 
+// smbFile is the subset of an SMB file handle the driver needs.
+type smbFile interface {
+	io.Reader
+	io.ReaderAt
+	io.Writer
+	io.Closer
+	Stat() (os.FileInfo, error)
+}
+
+// smbShare is the subset of an SMB share the driver needs. The production
+// implementation is go-smb2; tests substitute a recording transport so the
+// exact operation sequence and path bytes stay assertable without a server.
+type smbShare interface {
+	withContext(ctx context.Context) smbShare
+	Open(name string) (smbFile, error)
+	OpenFile(name string, flag int, perm os.FileMode) (smbFile, error)
+	Stat(name string) (os.FileInfo, error)
+	Lstat(name string) (os.FileInfo, error)
+	ReadDir(name string) ([]os.FileInfo, error)
+	MkdirAll(name string, perm os.FileMode) error
+	Remove(name string) error
+	Rename(oldpath, newpath string) error
+}
+
+// smb2Share adapts a go-smb2 share to the driver contract.
+type smb2Share struct {
+	share *smb2.Share
+}
+
+func (s smb2Share) withContext(ctx context.Context) smbShare {
+	return smb2Share{share: s.share.WithContext(ctx)}
+}
+
+func (s smb2Share) Open(name string) (smbFile, error) {
+	file, err := s.share.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
+}
+
+func (s smb2Share) OpenFile(name string, flag int, perm os.FileMode) (smbFile, error) {
+	file, err := s.share.OpenFile(name, flag, perm)
+	if err != nil {
+		return nil, err
+	}
+	return file, nil
+}
+
+func (s smb2Share) Stat(name string) (os.FileInfo, error)   { return s.share.Stat(name) }
+func (s smb2Share) Lstat(name string) (os.FileInfo, error)  { return s.share.Lstat(name) }
+func (s smb2Share) ReadDir(name string) ([]os.FileInfo, error) { return s.share.ReadDir(name) }
+func (s smb2Share) MkdirAll(name string, perm os.FileMode) error { return s.share.MkdirAll(name, perm) }
+func (s smb2Share) Remove(name string) error                { return s.share.Remove(name) }
+func (s smb2Share) Rename(oldpath, newpath string) error    { return s.share.Rename(oldpath, newpath) }
+
 // SMBDriver addresses one shared folder on an SMB server.
 type SMBDriver struct {
 	address  string
@@ -26,9 +82,10 @@ type SMBDriver struct {
 	domain   string
 	timeout  time.Duration
 
-	mutex    sync.Mutex
-	session  *smb2.Session
-	shareFS  *smb2.Share
+	mutex   sync.Mutex
+	session *smb2.Session
+	shareFS smbShare
+	connect func(ctx context.Context) (smbShare, error)
 }
 
 // NewSMBDriver opens an SMB mount.
@@ -37,7 +94,7 @@ func NewSMBDriver(config Config) (*SMBDriver, error) {
 	if host == "" {
 		return nil, errors.New("smb server is required")
 	}
-	share := strings.Trim(config.String("share"), " \\/")
+	share := strings.Trim(config.String("share"), " \x5c/")
 	if share == "" {
 		return nil, errors.New("smb share is required")
 	}
@@ -46,13 +103,13 @@ func NewSMBDriver(config Config) (*SMBDriver, error) {
 		return nil, err
 	}
 	return &SMBDriver{
-		address:  net.JoinHostPort(host, strconv.Itoa(config.Int(445, "port"))),
+		address:  net.JoinHostPort(host, strconv.Itoa(config.PositiveInt(445, "port"))),
 		share:    share,
 		root:     root,
 		username: config.String("username"),
 		password: config.String("password"),
 		domain:   config.String("domain"),
-		timeout:  time.Duration(config.Int(60, "timeout")) * time.Second,
+		timeout:  time.Duration(config.PositiveInt(60, "timeout")) * time.Second,
 	}, nil
 }
 
@@ -64,6 +121,12 @@ func (d *SMBDriver) Capabilities() Capabilities {
 	return Capabilities{SupportsRandomRead: true}
 }
 
+// SetShareTransport replaces the connection transport. Tests use it to assert
+// the exact SMB operations without a server; production keeps go-smb2.
+func (d *SMBDriver) SetShareTransport(connect func(ctx context.Context) (smbShare, error)) {
+	d.connect = connect
+}
+
 func (d *SMBDriver) path(value string) (string, error) {
 	normalized, err := NormalizePath(value, true)
 	if err != nil {
@@ -73,15 +136,7 @@ func (d *SMBDriver) path(value string) (string, error) {
 	return strings.TrimPrefix(joined, "/"), nil
 }
 
-func (d *SMBDriver) shareFor(ctx context.Context) (*smb2.Share, error) {
-	if err := CheckCancel(ctx); err != nil {
-		return nil, err
-	}
-	d.mutex.Lock()
-	defer d.mutex.Unlock()
-	if d.shareFS != nil {
-		return d.shareFS.WithContext(ctx), nil
-	}
+func (d *SMBDriver) dial(ctx context.Context) (smbShare, error) {
 	dialer := &smb2.Dialer{Initiator: &smb2.NTLMInitiator{
 		User:     d.username,
 		Password: d.password,
@@ -98,17 +153,34 @@ func (d *SMBDriver) shareFor(ctx context.Context) (*smb2.Share, error) {
 		session.Logoff()
 		return nil, errorf("smb mount failed: %w", err)
 	}
-	d.session, d.shareFS = session, share
-	return share.WithContext(ctx), nil
+	d.session = session
+	return smb2Share{share: share}, nil
+}
+
+func (d *SMBDriver) shareFor(ctx context.Context) (smbShare, error) {
+	if err := CheckCancel(ctx); err != nil {
+		return nil, err
+	}
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if d.shareFS == nil {
+		connector := d.connect
+		if connector == nil {
+			connector = d.dial
+		}
+		share, err := connector(ctx)
+		if err != nil {
+			return nil, err
+		}
+		d.shareFS = share
+	}
+	return d.shareFS.withContext(ctx), nil
 }
 
 func (d *SMBDriver) drop() {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
-	if d.shareFS != nil {
-		d.shareFS.Umount()
-		d.shareFS = nil
-	}
+	d.shareFS = nil
 	if d.session != nil {
 		d.session.Logoff()
 		d.session = nil
@@ -192,7 +264,7 @@ func (d *SMBDriver) Delete(ctx context.Context, value string) error {
 	return d.removeTree(ctx, share, target, value)
 }
 
-func (d *SMBDriver) removeTree(ctx context.Context, share *smb2.Share, target, virtual string) error {
+func (d *SMBDriver) removeTree(ctx context.Context, share smbShare, target, virtual string) error {
 	if err := CheckCancel(ctx); err != nil {
 		return err
 	}
@@ -365,6 +437,63 @@ func (d *SMBDriver) Upload(ctx context.Context, value string, source io.Reader, 
 		return false, mapRemoteError(err, value)
 	}
 	return false, nil
+}
+
+// Rename renames one entry through the native SMB rename.
+func (d *SMBDriver) Rename(ctx context.Context, value, name string) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	parent, _ := SplitPath(value)
+	target, err := ChildPath(parent, name)
+	if err != nil {
+		return err
+	}
+	source, err := d.path(value)
+	if err != nil {
+		return err
+	}
+	destination, err := d.path(target)
+	if err != nil {
+		return err
+	}
+	share, err := d.shareFor(ctx)
+	if err != nil {
+		return err
+	}
+	if err := share.Rename(source, destination); err != nil {
+		d.drop()
+		return mapRemoteError(err, value)
+	}
+	return nil
+}
+
+// Move relocates one entry through the native SMB rename.
+func (d *SMBDriver) Move(ctx context.Context, sourcePath, destinationPath string, size *int64, progress Progress) error {
+	source, err := d.path(sourcePath)
+	if err != nil {
+		return err
+	}
+	destination, err := d.path(destinationPath)
+	if err != nil {
+		return err
+	}
+	share, err := d.shareFor(ctx)
+	if err != nil {
+		return err
+	}
+	directory := path.Dir(destination)
+	if directory != "." && directory != "" {
+		if err := share.MkdirAll(directory, 0o777); err != nil {
+			d.drop()
+			return mapRemoteError(err, destinationPath)
+		}
+	}
+	if err := share.Rename(source, destination); err != nil {
+		d.drop()
+		return mapRemoteError(err, destinationPath)
+	}
+	return nil
 }
 
 // FileMetadata describes one file.
