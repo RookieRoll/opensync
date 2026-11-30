@@ -71,9 +71,7 @@
 ```
 $ go build ./...            # BUILD_OK
 $ go vet ./...              # VET_OK
-$ go test ./internal/trustmanifest/... ./internal/statscounter/... ./internal/apisession/... ./internal/apisrv/... -count=1 -race
-# runtime/cgo: cgo: C compiler "gcc" not found: exec: "gcc": executable file not found in %PATH%
-# 本机 Windows 没有 C 编译器，-race 需要 cgo，无法运行（见“偏离 9”）。
+# 本机 Windows 没有 C 工具链，-race 放到 Linux 容器里真跑（命令与真实输出见 5.1）
 $ go test ./internal/trustmanifest/... ./internal/statscounter/... ./internal/apisession/... ./internal/apisrv/... -count=1
 ok  	taosync/internal/trustmanifest	0.070s
 ok  	taosync/internal/statscounter	0.472s
@@ -90,6 +88,56 @@ linux/armv7  OK  17858195 bytes
 windows/amd64 OK 18641920 bytes
 darwin/arm64 OK 17776898 bytes
 ```
+
+### 5.1 -race（Linux 容器，实测）
+
+本机 docker context 指向 ssh://root@10.25.7.153 的远程 Linux 守护进程，Windows 路径无法 bind mount；
+该守护进程拉 Docker Hub 镜像会卡死（golang:1.27 与 golang:1.27-alpine 各等 20 分钟以上仍不完成，
+直连 registry-1.docker.io 报 read: connection reset by peer，harbor.jusda.int 没有 golang 仓库），
+因此改用守护进程上已有的 pgvector/pgvector:0.8.7-pg16-bookworm（linux/amd64，带 apt），
+在里面装 gcc 与官方 Go 1.27.4：
+
+~~~
+# 1) 一次性容器（--platform 必须显式给 amd64：该守护进程本地的 alpine:latest 是 linux/386）
+docker create --name w3-race --platform linux/amd64 -v taosync-go-mod:/go/pkg/mod -w /src pgvector/pgvector:0.8.7-pg16-bookworm sleep 3600
+tar -czf - --exclude=./.git --exclude=./.pi -C . . | docker cp - w3-race:/src
+docker start w3-race
+
+# 2) 工具链：apt 与 Go 都走 aliyun 镜像（该网络直连 deb.debian.org / Docker Hub 不可用）
+docker exec w3-race sh -c 'sed -i "s#deb.debian.org#mirrors.aliyun.com#g" /etc/apt/sources.list.d/debian.sources; apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev curl ca-certificates'
+docker exec w3-race sh -c 'curl -sSL -o /tmp/go.tgz https://mirrors.aliyun.com/golang/go1.27.4.linux-amd64.tar.gz && tar -C /usr/local -xzf /tmp/go.tgz'
+
+# 3) 跑 race；模块缓存放在命名卷 taosync-go-mod，第二次起不再下载
+docker exec -e PATH=/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin -e GOMODCACHE=/go/pkg/mod -e GOPROXY=https://goproxy.cn,direct -e GOFLAGS=-mod=readonly w3-race sh -c 'cd /src && go test -race -count=1 ./internal/...'
+~~~
+
+真实输出（go1.27.4 linux/amd64 + gcc 12.2.0；第二次用 GOPROXY=off 也通过，证明命名卷缓存生效）：
+
+~~~
+$ go version          # go version go1.27.4 linux/amd64
+$ go env GOMODCACHE   # /go/pkg/mod
+# 首次运行（冷缓存）：go: downloading ... 共 10 个模块
+ok  	taosync/internal/apisession	1.019s
+ok  	taosync/internal/apisrv	2.530s
+ok  	taosync/internal/statscounter	1.420s
+ok  	taosync/internal/trustmanifest	1.042s
+
+# 第二次运行（GOPROXY=off，全部来自命名卷）
+ok  	taosync/internal/apisession	1.026s
+ok  	taosync/internal/apisrv	2.591s
+ok  	taosync/internal/statscounter	1.318s
+ok  	taosync/internal/trustmanifest	1.055s
+~~~
+
+race 覆盖到的并发点：并发领取（TestConcurrentClaimsYieldExactlyOneToken，32 个 goroutine 只允许 1 个成功）、
+TTL 过期与清理（TestExpiredSessionCannotBeRead、TestPerIPLimitAndExpiry）、
+统计累加/快照/落盘（TestConcurrentAddsSnapshotsAndCheckpoints：16 写 + 4 读 + 10 次 checkpoint，
+累加量超过 2^64 仍精确）、以及全部 HTTP 端点的并发调用。
+
+补充：本机也试过 pip install ziglang 提供的 zig cc 当 cgo 编译器——cgo 编译与 lld 链接都能完成
+（需补 -lsynchronization -lkernel32），但 TSAN 运行时在 Windows 上启动即失败：
+ThreadSanitizer failed to allocate 0x000004100000 ... (error code: 87)，
+说明该沙箱不允许 TSan 需要的大块地址空间预留，Windows 原生 -race 在此环境不可行。
 
 真实启动 + curl（临时数据目录，放入上面两个旧库，`--config` 指向该目录）：
 
@@ -184,8 +232,9 @@ require modernc.org/sqlite v1.53.0                                      // 纯 G
    输出 480×480 PNG（763 B，纠错级同样为 M）。同一个 zxing-cpp 解码器把两张图都还原成完全相同的授权 URL，
    即码制、纠错级、载荷一致，仅像素尺寸/模块缩放不同（客户端按自适应尺寸渲染）。
    `internal/apisrv/qrcode_test.go` 断言 data URL 前缀、PNG 可解码且为 480×480。
-8. `-race` 未能在本机执行：需要 cgo 与 gcc，本机没有 C 工具链。产品本身 `CGO_ENABLED=0` 可编译（含 linux/armv7，已实测）；
-   并发断言用 `TestConcurrentClaimsYieldExactlyOneToken` 与 `-count=1` 常规运行保证，CI 有 gcc 时请补跑 `-race`。
+8. -race 已在 Linux 容器中实测通过（命令与输出见 5.1）；Windows 宿主机没有 C 工具链，zig cc 方案虽能编译，
+   但该沙箱里 TSan 无法预留 shadow 内存（error code: 87），所以 Windows 侧只跑非 race 版本。
+   CI 有 gcc 或容器时直接跑 5.1 里那条命令即可。
 9. `go.mod` 的 go directive 已对齐本机工具链（`go 1.27.0`）；依赖本身的下限仍是 1.26
    （`modernc.org/libc v1.80.1` 要求 go ≥ 1.26），版本一律不浮动。若发布/CI 工具链低于 1.26，
    集成阶段需要把 `modernc.org/sqlite` 及其 libc 降到匹配版本。
