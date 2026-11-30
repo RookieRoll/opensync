@@ -21,10 +21,12 @@ import (
 
 	"taosync/internal/auth"
 	"taosync/internal/config"
+	"taosync/internal/engines"
 	"taosync/internal/httpapi"
 	"taosync/internal/repository"
 	"taosync/internal/scheduler"
 	"taosync/internal/settings"
+	"taosync/internal/syncing"
 	"taosync/internal/webfs"
 )
 
@@ -105,6 +107,11 @@ func run(dataDir string) error {
 		Clock:       scheduler.RealClock{},
 		Logger:      logger,
 		TaskTimeout: time.Duration(cfg.Int("timeout")) * time.Hour,
+		Runner: syncing.NewRunner(syncing.Deps{
+			Store:   store,
+			Engines: engines.New(store, cfg.Secret()),
+			Config:  cfg,
+		}),
 	})
 	if err := registry.LoadRestore(); err != nil {
 		return fmt.Errorf("restore schedule: %w", err)
