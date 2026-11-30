@@ -1,4 +1,4 @@
-name: 登记构建授信
+name: 发布更新元数据
 
 on:
   workflow_dispatch:
@@ -6,14 +6,13 @@ on:
     branches: [ 'main' ]
     paths:
       - 'apiServer/download_sources.json'
-      - 'apiServer/index.html'
   workflow_run:
     workflows: ['构建']
     types: [completed]
 
 jobs:
-  publish-auth:
-    name: 汇总并登记实际构建的程序
+  publish-metadata:
+    name: 生成并提交更新元数据
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event_name == 'push' ||
@@ -66,40 +65,15 @@ jobs:
             VERSION=$(head -n 1 build-metadata/version.txt | cut -d, -f1 | tr -d '\r')
             go run ./cmd/taosync-release collect dist "$VERSION" "$RUNNER_TEMP/delta.json"
             if [[ -f "$RUNNER_TEMP/delta.json" ]]; then
-              bash scripts/publish-trust.sh "$RUNNER_TEMP/delta.json" "$RUNNER_TEMP/receipts"
+              bash scripts/publish-release-meta.sh "$RUNNER_TEMP/delta.json" "$RUNNER_TEMP/receipts"
             fi
           else
-            bash scripts/publish-trust.sh -
+            bash scripts/publish-release-meta.sh -
           fi
 
-  mirror-auth:
-    name: 推送已提交的完整授信清单
-    needs: publish-auth
-    if: ${{ !cancelled() && needs.publish-auth.outputs.revision != '' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.publish-auth.outputs.revision }}
-          persist-credentials: false
-      - name: 同步至 apiServer
-        env:
-          PUSH_KEY: ${{ secrets.TAOSYNC_TRUST_API_KEY }}
-        run: |
-          : "${PUSH_KEY:?Missing TAOSYNC_TRUST_API_KEY}"
-          for file in auth.json auth-dev.json; do
-            status=$(curl --disable --silent --show-error --fail --retry 4 --max-time 60 \
-              --output /dev/null --write-out '%{http_code}' --header "Authorization: Bearer $PUSH_KEY" \
-              --header 'Content-Type: application/json' --data-binary "@$file" \
-              https://taoapi.dr34m.cn/v1/trust/manifest)
-            test "$status" = 204
-          done
-
-  deploy-auth:
-    needs: publish-auth
-    if: ${{ !cancelled() && needs.publish-auth.outputs.revision != '' }}
+  deploy-metadata:
+    needs: publish-metadata
+    if: ${{ !cancelled() && needs.publish-metadata.outputs.revision != '' }}
     permissions:
       contents: read
       pages: write
