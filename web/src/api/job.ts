@@ -102,3 +102,25 @@ export const jobGetTaskItem = (params: Record<string, unknown>, signal?: AbortSi
 
 export const jobRetryFile = (taskId: number, itemId: number) =>
   request(opt("/job", "put", { data: { taskId, itemId, action: "retryFile" } }));
+
+/* ---------- cloud file management (internal engine only) ---------- */
+
+export type CloudAction = "fileList" | "fileRename" | "fileMove" | "fileTask" | "fileCancel";
+
+const cloudOperation = (engineId: number, action: CloudAction, data: Record<string, unknown>, signal?: AbortSignal) =>
+  request(opt("/storage", "post", { data: { action, engineId, ...data }, signal }));
+
+export const storageCloudList = (engineId: number, path: string, signal?: AbortSignal) =>
+  cloudOperation(engineId, "fileList", { path }, signal);
+
+export const storageCloudRename = (engineId: number, path: string, name: string) =>
+  cloudOperation(engineId, "fileRename", { path, name });
+
+export const storageCloudMove = (engineId: number, path: string, destination: string) =>
+  cloudOperation(engineId, "fileMove", { path, destination });
+
+export const storageCloudTask = (engineId: number, taskId: number, forget = true) =>
+  cloudOperation(engineId, "fileTask", { taskId, forget });
+
+export const storageCloudCancel = (engineId: number, taskId: number) =>
+  cloudOperation(engineId, "fileCancel", { taskId });

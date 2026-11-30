@@ -17,6 +17,7 @@ import {
   storageSftpTest,
 } from "@/api/job";
 import { Button, Dialog, Empty, Form, FormItem, Input, Select, Switch, Table, Tag, confirm, focusFirstInvalid, message, type Column } from "@/ui";
+import { CloudFiles } from "./CloudFiles";
 import { t } from "@/i18n";
 
 interface OpenListEngine {
@@ -71,6 +72,7 @@ export default function EnginePage() {
   const [engineErrors, setEngineErrors] = useState<Record<string, string | undefined>>({});
   const [mounts, setMounts] = useState<Mount[]>([]);
   const [mountsOpen, setMountsOpen] = useState(false);
+  const [cloudMount, setCloudMount] = useState<Mount | null>(null);
   const [currentEngine, setCurrentEngine] = useState<OpenListEngine | null>(null);
   const [mountForm, setMountForm] = useState<Mount | null>(null);
   const [mountErrors, setMountErrors] = useState<Record<string, string | undefined>>({});
@@ -392,6 +394,11 @@ export default function EnginePage() {
       title: t("common.operate"),
       render: (mount) => (
         <div className="row">
+          {mount.driverType === "aliyun" && currentEngine?.engineType === "taosync" ? (
+            <Button size="small" onClick={() => setCloudMount(mount)}>
+              {t("engine.cloudFiles")}
+            </Button>
+          ) : null}
           <Button size="small" onClick={() => openMountForm(mount)}>
             {t("common.edit")}
           </Button>
@@ -481,9 +488,6 @@ export default function EnginePage() {
           </Button>
         </div>
         <Table columns={mountColumns} data={mounts} rowKey={(mount) => mount.id} empty={t("engine.directoryEmpty")} />
-        <p className="ui-alert ui-alert--warning" style={{ marginTop: 12 }}>
-          {t("engine.cloudFiles")}: {t("a11y.notImplemented")}
-        </p>
       </Dialog>
 
       <Dialog
@@ -681,6 +685,14 @@ export default function EnginePage() {
           </Form>
         ) : null}
       </Dialog>
+
+      <CloudFiles
+        open={cloudMount !== null}
+        engineId={currentEngine?.id ?? 0}
+        mount={cloudMount}
+        mounts={mounts}
+        onClose={() => setCloudMount(null)}
+      />
 
       <Dialog
         open={concurrency !== null}
