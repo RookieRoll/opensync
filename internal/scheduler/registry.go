@@ -2,8 +2,10 @@ package scheduler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"sync"
 	"time"
 
@@ -114,8 +116,16 @@ type Registry struct {
 
 type runHandle struct {
 	taskID int64
-	cancel context.CancelFunc
-	done   chan struct{}
+	// cancelCause records why a run was stopped; a shutdown maps to the frozen
+	// "aborted due to a restart" state, an operator abort to "aborted by hand".
+	stop        context.CancelCauseFunc
+	done        chan struct{}
+}
+
+func (h *runHandle) cancelCause(cause error) {
+	if h.stop != nil {
+		h.stop(cause)
+	}
 }
 
 // Options configures a Registry.
@@ -369,14 +379,14 @@ func nextRunFor(job repository.Job, clock Clock) time.Time {
 
 // TrackRun records the task id of the run in progress so abort and timeout can
 // reach it, and so a deleted job can clean up after itself.
-func (r *Registry) TrackRun(jobID, taskID int64, cancel context.CancelFunc) {
+func (r *Registry) TrackRun(jobID, taskID int64, cancel context.CancelCauseFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if previous, ok := r.running[jobID]; ok {
-		previous.cancel()
+		previous.cancelCause(ErrJobSuperseded)
 		close(previous.done)
 	}
-	r.running[jobID] = &runHandle{taskID: taskID, cancel: cancel, done: make(chan struct{})}
+	r.running[jobID] = &runHandle{taskID: taskID, stop: cancel, done: make(chan struct{})}
 	if status, ok := r.entries[jobID]; ok {
 		status.mu.Lock()
 		status.taskID = taskID
@@ -411,9 +421,16 @@ func (r *Registry) cancelRun(jobID int64) bool {
 	if !ok {
 		return false
 	}
-	handle.cancel()
+	// An operator abort is the frozen "aborted by hand" case.
+	handle.cancelCause(ErrAbortedByOperator)
 	return true
 }
+
+// ErrAbortedByOperator is the cancellation cause of an operator abort (status 7).
+var ErrAbortedByOperator = errors.New("aborted_by_operator")
+
+// ErrJobSuperseded is the cause used when a new run replaces a tracked one.
+var ErrJobSuperseded = errors.New("run_superseded")
 
 // RunningTaskID reports the task id of the run in progress, if any.
 func (r *Registry) RunningTaskID(jobID int64) (int64, bool) {
@@ -480,6 +497,9 @@ func (r *Registry) DueJobs() []int64 {
 		}
 		status.mu.Unlock()
 	}
+	// Map iteration is random; firing order must be stable so two jobs expiring at
+	// the same instant always resolve the same way.
+	sort.Slice(due, func(a, b int) bool { return due[a] < due[b] })
 	return due
 }
 
