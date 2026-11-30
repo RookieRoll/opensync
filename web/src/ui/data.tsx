@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 
 import { Button, Empty, cx } from "./base";
+import { t } from "@/i18n";
 
 /* ---------------- table ---------------- */
 
@@ -67,7 +68,7 @@ export function Table<T>({
                           type="button"
                           className={cx("ui-expand-toggle", expanded && "is-expanded")}
                           aria-expanded={expanded}
-                          aria-label={expanded ? "收起" : "展开"}
+                          aria-label={expanded ? t("a11y.collapse") : t("a11y.expand")}
                           onClick={() => onToggleExpand?.(key)}
                         >
                           ▸
@@ -119,25 +120,25 @@ export function Pagination({
   return (
     <div className="ui-pagination" aria-label={label}>
       <span className="ui-pagination__total">{total}</span>
-      <Button size="small" disabled={current <= 1} onClick={() => onChange(current - 1)} aria-label="上一页">
+      <Button size="small" disabled={current <= 1} onClick={() => onChange(current - 1)} aria-label={t("a11y.previousPage")}>
         ‹
       </Button>
       <span className="ui-pagination__pages">
         {current} / {pages}
       </span>
-      <Button size="small" disabled={current >= pages} onClick={() => onChange(current + 1)} aria-label="下一页">
+      <Button size="small" disabled={current >= pages} onClick={() => onChange(current + 1)} aria-label={t("a11y.nextPage")}>
         ›
       </Button>
       {pageSizes && onPageSizeChange ? (
         <select
           className="ui-input ui-input--small ui-select"
-          aria-label="每页条数"
+          aria-label={t("a11y.pageSize")}
           value={pageSize}
           onChange={(event) => onPageSizeChange(Number(event.target.value))}
         >
           {pageSizes.map((size) => (
             <option key={size} value={size}>
-              {size} / 页
+              {size} / {t("a11y.pageSizeUnit")}
             </option>
           ))}
         </select>

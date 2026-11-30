@@ -163,6 +163,7 @@ jobGroups:
   searchJobs: "按作业名称、ID 或目录搜索"
   selectedCount: "已选 {count} 个"
   selectAll: "全选当前列表"
+  clearSelection: 清空选择
   noMatchingJobs: "没有匹配的作业"
   currentGroup: "当前分组"
   willMoveHere: "保存后将移入此分组"
@@ -379,6 +380,7 @@ engine:
   cloudNewName: 新名称
   cloudInvalidName: 名称不能为空，不能包含斜杠或控制字符
   cloudDestination: 目标目录
+  cloudSelectHere: 选择当前目录
   cloudParent: 上级目录
   cloudRefresh: 刷新
   cloudSize: 大小
@@ -787,6 +789,12 @@ programUpdate:
   reload: 立即载入新版页面
 
 a11y:
+  previousPage: 上一页
+  nextPage: 下一页
+  expand: 展开
+  collapse: 收起
+  pageSize: 每页条数
+  pageSizeUnit: 页
   language: 语言
   theme: 切换深浅主题
   expandAside: 展开侧栏

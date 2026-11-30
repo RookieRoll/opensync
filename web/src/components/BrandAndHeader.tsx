@@ -299,7 +299,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <AppHeader />
       <AppAside collapsed={collapsed} onToggleCollapse={() => setCollapsed((value) => !value)} />
       <div className={`app-content${collapsed ? " content-collapse" : ""}`}>
-        <div className="page">{children}</div>
+        <div className="app-page">{children}</div>
       </div>
     </div>
   );

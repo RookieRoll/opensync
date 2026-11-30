@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 
 import { Button, cx } from "./base";
+import { t } from "@/i18n";
 
 /* ---------------- toasts ---------------- */
 
@@ -150,6 +151,8 @@ export interface DialogProps {
 
 export function Dialog({ open, title, onClose, children, footer, size = "md", className }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -157,7 +160,7 @@ export function Dialog({ open, title, onClose, children, footer, size = "md", cl
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -172,7 +175,7 @@ export function Dialog({ open, title, onClose, children, footer, size = "md", cl
       document.removeEventListener("keydown", onKeyDown);
       previouslyFocused?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
   return (
@@ -188,7 +191,7 @@ export function Dialog({ open, title, onClose, children, footer, size = "md", cl
         {title !== undefined ? (
           <header className="ui-modal__header">
             <h2 className="ui-modal__title">{title}</h2>
-            <button type="button" className="ui-modal__close" aria-label="关闭" onClick={onClose}>
+            <button type="button" className="ui-modal__close" aria-label={t("common.close")} onClick={onClose}>
               ×
             </button>
           </header>
@@ -207,7 +210,7 @@ export function Drawer({ open, title, onClose, children, footer }: DialogProps) 
       <div className="ui-drawer" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
         <header className="ui-modal__header">
           <h2 className="ui-modal__title">{title}</h2>
-          <button type="button" className="ui-modal__close" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="ui-modal__close" aria-label={t("common.close")} onClick={onClose}>
             ×
           </button>
         </header>

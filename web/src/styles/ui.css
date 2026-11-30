@@ -117,7 +117,7 @@ body {
   padding-left: 65px;
 }
 
-.page {
+.app-page {
   padding: 16px;
 }
 
@@ -937,7 +937,7 @@ body {
     padding-bottom: calc(64px + env(safe-area-inset-bottom));
   }
 
-  .page {
+  .app-page {
     padding: 10px;
   }
 
@@ -1052,4 +1052,72 @@ body {
 .mono,
 .ui-table td {
   overflow-wrap: anywhere;
+}
+/* ---------- speed chart / last run ---------- */
+
+.speed-chart {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--home-item-background-color);
+}
+
+.speed-chart--empty {
+  text-align: center;
+}
+
+.speed-chart figcaption {
+  margin-top: 4px;
+}
+
+.job-last-run__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+/* ---------- markdown guide ---------- */
+
+.markdown-body {
+  line-height: 1.65;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3 {
+  font-size: 15px;
+  margin: 16px 0 8px;
+}
+
+.markdown-body code {
+  background: var(--tag-bg);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.markdown-body pre {
+  background: var(--tag-bg);
+  padding: 10px;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+
+.markdown-body pre code {
+  background: none;
+  padding: 0;
+}
+
+.markdown-body table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.markdown-body th,
+.markdown-body td {
+  border: 1px solid var(--border-color);
+  padding: 6px 8px;
+  text-align: left;
 }

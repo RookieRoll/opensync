@@ -1,0 +1,5 @@
+# Keep the fixed-name screenshots used to rebuild README shots; drop run artifacts.
+*
+!.gitignore
+!screenshots/
+!screenshots/*.png

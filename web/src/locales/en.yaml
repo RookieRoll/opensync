@@ -163,6 +163,7 @@ jobGroups:
   searchJobs: "Search by job name, ID, or path"
   selectedCount: "{count} selected"
   selectAll: "Select all listed jobs"
+  clearSelection: Clear selection
   noMatchingJobs: "No matching jobs"
   currentGroup: "Current Group"
   willMoveHere: "Will move here on save"
@@ -379,6 +380,7 @@ engine:
   cloudNewName: New name
   cloudInvalidName: Enter a name without slashes or control characters
   cloudDestination: Destination directory
+  cloudSelectHere: Choose this folder
   cloudParent: Parent directory
   cloudRefresh: Refresh
   cloudSize: Size
@@ -787,6 +789,12 @@ programUpdate:
   reload: Reload now
 
 a11y:
+  previousPage: Previous page
+  nextPage: Next page
+  expand: Expand
+  collapse: Collapse
+  pageSize: Rows per page
+  pageSizeUnit: per page
   language: Language
   theme: Toggle light and dark theme
   expandAside: Expand sidebar
