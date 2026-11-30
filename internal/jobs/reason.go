@@ -149,4 +149,6 @@ func asInt(value any) int64 {
 	return out
 }
 
-var _ = repository.MaxSQLiteInteger
+// MaxSQLiteInteger is untyped and does not fit a 32-bit int, so the guard that
+// keeps this import honest names the type explicitly.
+var _ int64 = repository.MaxSQLiteInteger
