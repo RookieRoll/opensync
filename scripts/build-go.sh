@@ -60,6 +60,13 @@ build_one() {
     echo "build failed: $target" >&2
     exit 1
   fi
+  # A single-target build also lands under the fixed name the workflows package
+  # ($APP_NAME / $APP_NAME.exe). --all cannot use it: the targets share one --out.
+  if [ "$BUILD_ALL" -eq 0 ]; then
+    plain="$OUT/${APP_NAME}"
+    if [ "$goos" = "windows" ]; then plain="$plain.exe"; fi
+    cp "$out_file" "$plain"
+  fi
 }
 
 TARGET=""
