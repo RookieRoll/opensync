@@ -762,7 +762,7 @@ programUpdate:
   downloadingTotal: 正在从 {source} 下载（{loaded} / {total}）…
   onlineFailed: 在线更新失败
   online: 允许安装{registry}中与当前平台匹配的开发版、预发布版和正式版。
-  registry: 授信清单
+  registry: 官方发布清单
   container: 当前运行在 Docker 容器中。程序内更新在重启容器后保留，但重建容器会恢复为所选镜像的版本，可能导致版本降级。建议不要操作重建，或者通过更新 Docker 镜像的方式来更新。
   unsupported: 当前部署方式不支持程序内更新，请通过原安装方式更新。
   source: 切勿上传来历不明的更新文件。官方下载：

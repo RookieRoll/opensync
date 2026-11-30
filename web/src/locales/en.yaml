@@ -762,7 +762,7 @@ programUpdate:
   downloadingTotal: Downloading from {source} ({loaded} / {total})…
   onlineFailed: Online update failed
   online: You can install development, prerelease and stable builds listed for this platform in the {registry}.
-  registry: trusted build registry
+  registry: official release manifest
   container: Running in a Docker container. In-app updates survive container restarts, but recreating the container reverts to the selected image version and may downgrade TaoSync. Avoid recreating the container, or update by pulling a newer Docker image instead.
   unsupported: This deployment does not support in-app updates. Use the original installation method to update.
   source: 'Never upload an update file from an unknown source. Official downloads:'
