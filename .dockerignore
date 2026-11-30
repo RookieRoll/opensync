@@ -1,1 +1,21 @@
-wheels/
+# 构建上下文只需 Go 源码、web 源码与构建脚本
+.git
+.github
+.pi
+.vscode
+.idea
+doc
+README
+data
+/build
+/dist
+/web/dist
+**/node_modules
+**/__pycache__
+*.log
+*.db
+secret.key
+wheels
+front
+.venv
+venv
