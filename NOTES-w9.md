@@ -40,10 +40,11 @@
 | 10 | 并发配额由调用方传入、取消贯穿扫描与传输 | `CopyItem.checkAndGetStatus`、`runTransfers`、`_drainAfterBreak` | `run.go: execute` / `transfer` / `follow` / `abandon`、`Task.Concurrency` | `TestConcurrencyQuota`、`TestCancelStopsTransfers` |
 | 11 | 传输网络等待不占数据库写事务 | 架构 v0.2 同一条 | `run.go: record` → `Task.Report`（每次一次短写，传输结束后） | `TestNoStoreWriteWhileTransferInFlight` |
 | 12 | 移动逐目标复核 + 复读源元数据，失败保留源 | `finalizeMove` 675-751、`verifyTargetCopies` 757-773、`freshFileDetail` 751-757 | `move.go: finalizeMove` / `verifyTargetCopies` / `freshFileDetail` | `TestMoveDeletesSourceAfterVerification`、`TestMoveKeepsSourceWhenTargetVerifyFails`、`TestMoveKeepsSourceWhenSourceChanged` |
-| 13 | 大文件/分块边界互读 | `backupCipher`（crypt 包装层） | `run.go` 传输 + `storage` crypt | `TestCryptTargetRoundTrip`（2×64KiB+7 字节跨两个 64KiB 记录边界，回读逐字节相等） |
+| 13 | 大文件/分块边界互读 | `backupCipher`（crypt 包装层） | `run.go` 传输 + `storage` crypt | `TestCryptTargetRoundTrip`（2×64KiB+7 字节跨两个 64KiB 记录边界，回读逐字节相等）、`TestCryptSyncRoundTripWithLongName`（local→crypt 往返：短名 `tsb-1-` 内联、长名 `tsb-2-` + `tsb-n-` 旁记录，回读逐字节相同，第二跑 0 次传输） |
 | 14 | 目录缓存落库形状 | `common/directoryCache.py` 的 `SCHEMA` | `cache_sqlite.go` | `TestSQLCacheStore` |
 | 15 | 目录列举不完整时不得当作删除（W8 分页 bug 的同源防御） | 空源保护的反向延伸，见 §5.8 | `plan.go: incompleteSource` / `shortListing` / `planFromSnapshot` | `TestTruncatedSourceListingDoesNotDeleteTarget`（全量 + 增量两段） |
 | 16 | 移动遇到已存在的目标同名即拒绝，源保留 | `finalizeMove`/`copyFile` 走引擎 `check_name_mode=refuse`（W8 已对齐驱动） | `plan.go: compare` 的移动分支、`retry.go` 的重试前置检查 | `TestMoveRefusesExistingTargetName`（含重试仍失败） |
+| 17 | 任务超时中止并保留已完成项 | `taskTimeoutSeconds` 89-98、`checkTimeout` 527-536、`updateTaskStatus` 1510-1536 | `run.go: stoppedLocked` / `statusLocked`（`TaskTimeout`） | `TestTaskTimeoutStopsRunAndKeepsFinishedFiles` |
 
 ## 3. 集成方如何调用（对齐 `jobs.SyncRunner`）
 
@@ -93,7 +94,7 @@ result, err := runner.Retry(ctx, task, failedItems)   // failedItems[].ID = job_
 
 ```sh
 go build ./... && go vet ./...            # 均通过
-go test ./internal/sync/... -count=1      # ok，30 个用例
+go test ./internal/sync/... -count=1      # ok，33 个用例
 ```
 
 真实本地目录 + 临时目录端到端（内置引擎 → local/crypt 驱动 → StreamTransfer，全部真实文件 I/O）：
@@ -111,6 +112,21 @@ DEMO cache: listCallsFirstRun=2 afterSecondRun=2 hit=true
 ```
 
 （该演示是临时的 `zz_demo_test.go`，跑完即删；数字来自上面这条命令的真实输出。）
+
+收尾两项（`go test ./internal/sync/ -run ... -v`）：
+
+```
+TestTaskTimeoutStopsRunAndKeepsFinishedFiles   PASS  0.30s
+TestCryptSyncRoundTripWithLongName             PASS  2.34s
+  cipher root entries: [docs tsb-1-nbtljqyf7e4nfnocav3x4kqx74ree7kzfd3vcmw4 tsb-2-aced7554...4152c3 tsb-n-aced7554...4152c3]
+  plaintext view: [docs nnn…n.txt notes.txt]
+  read back /notes.txt: 18 bytes, identical
+  read back /nnnn….txt (154 字节名): 3001 bytes, identical
+  read back /docs/readme.md: 13 bytes, identical
+  第二跑：status=2，copies=0（未重复传输）
+```
+
+crypt 侧没有发现 sync 层的路径/命名缺陷，也没有改 `internal/storage/crypt*`：短名内联加密、长名（>139 字节明文）转 `tsb-2-<digest>` 数据文件 + `tsb-n-<digest>` 旁记录、`encryptDirNames=false` 时目录名保持明文，都与 W4 驱动一致；第二跑靠“同名 + 同大小”判定无变化（crypt 视图不提供整文件哈希，按 §2.4 的规则退化为大小比较）。
 
 排除项金标：`internal/sync/testdata/exclude-golden.txt` 由 `git check-ignore --no-index` 在临时仓库内按 11 组模式 × 22 条路径生成 242 行，`TestExcludeMatchesGit` 全量比对通过；生成脚本保留在 `testdata/gen-golden.sh`。
 
@@ -131,7 +147,7 @@ DEMO cache: listCallsFirstRun=2 afterSecondRun=2 hit=true
 - **真实 OpenList 远端**：sync 侧用内置引擎（local/crypt）与一个只注入哈希的替身。`taskInfo` 404 抖动重试、`rapidUpload`、外部引擎分页等分支由 W4 的客户端用例覆盖，sync 层未再做协议级录制。
 - **SMB / FTP / SFTP / 阿里云盘挂载**：未在 sync 用例中跑（驱动正确性属 W4）；sync 只依赖 `engine.Client` 契约。
 - **crypt 目录名加密**（`encryptDirNames=true`）与跨挂载别名映射未在 sync 用例中跑。
-- **任务超时**：`Task.Timeout` 与 `statusLocked` 已实现，但没有专门用例触发超时（依赖时钟，容易抖动）；取消路径有真实用例。
+- **任务超时**：已有专门用例 `TestTaskTimeoutStopsRunAndKeepsFinishedFiles`（注入 250ms 超时 + 一个卡在 running 的引擎任务）：结果为超时 5、已完成文件保留、卡住项记为已取消而非成功、Report 与 Result 一致、目标端没有截断文件。真实时钟下的极端抖动仍未覆盖。
 - **多目标部分成功**：`TestPartialFailureRecordsAndRetries` 是单目标；多目标“部分目标成功不推进快照”由 `Result.Status == TaskSuccess` 且源扫描完整这一门控保证，未单独造用例。
 - **首次运行没有已提交视图**：列举完整性防御只能对照快照，全新作业的首次扫描无法判断列表是否被截断；这条依赖 W8 在客户端侧修好的分页退出条件（`len(entries)==0 || (total!=nil && received==*total)`），sync 层不重复实现。
 - **缓存行与列举完整性**：完整性判断用已提交的源视图，不用 `storage_directory_cache` 的条目数；缓存过期/被外部修改时两者可能不同，取更保守的快照。
