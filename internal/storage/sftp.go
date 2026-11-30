@@ -45,7 +45,7 @@ func NewSFTPDriver(config Config) (*SFTPDriver, error) {
 	if username == "" {
 		return nil, errors.New("sftp username is required")
 	}
-	timeout := time.Duration(config.Int(30, "timeout")) * time.Second
+	timeout := time.Duration(config.PositiveInt(30, "timeout")) * time.Second
 	if timeout <= 0 {
 		return nil, errors.New("SFTP timeout must be greater than zero")
 	}

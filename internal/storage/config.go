@@ -44,6 +44,15 @@ func (c Config) Int(fallback int, keys ...string) int {
 	return fallback
 }
 
+// PositiveInt returns the first positive numeric value for keys, or the
+// fallback. The frozen settings use "value or default", where 0 means unset.
+func (c Config) PositiveInt(fallback int, keys ...string) int {
+	if value := c.Int(0, keys...); value > 0 {
+		return value
+	}
+	return fallback
+}
+
 // Bool reports a truthy setting (booleans and 1/0, as stored by the frozen app).
 func (c Config) Bool(keys ...string) bool {
 	for _, key := range keys {

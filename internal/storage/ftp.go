@@ -37,12 +37,12 @@ func NewFTPDriver(config Config) (*FTPDriver, error) {
 	if host == "" {
 		return nil, errors.New("ftp host is required")
 	}
-	port := config.Int(21, "port")
+	port := config.PositiveInt(21, "port")
 	username := config.String("username")
 	if username == "" {
 		username = "anonymous"
 	}
-	timeout := time.Duration(config.Int(60, "timeout")) * time.Second
+	timeout := time.Duration(config.PositiveInt(60, "timeout")) * time.Second
 	if timeout <= 0 {
 		return nil, errors.New("ftp timeout must be greater than zero")
 	}
