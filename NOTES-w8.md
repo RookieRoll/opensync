@@ -161,8 +161,28 @@ Lark 卡片、模板化自定义请求（$title/$content 与 url/header/body 插
 - **peers 替身**：internal/httpapi/testdata/peers/main.go 的 /api/fs/list 现在按
   page/per_page 分页并回 total，根目录 450 条（200/200/50 三页），并带
   /photos -> /photos/2024 的嵌套树与含空格/中文的文件名，供手工 curl 走查分页。
-- smbShares、aliyunBrowse/aliyunMkdir、fileList/fileMove/fileRename/
-  fileTask/fileCancel 仍没有自动化用例（需要云盘替身）。
+- **云盘文件操作：发现 -> 修复 -> 用例守护（本轮补齐，部分偏离仍在）**
+  - 导出入口：**没有新增导出**。测试所需的入口 List / Move / Rename 以及 Relocator 接口本来就是公开的，
+    listID / resolve / folderID 都能经由它们走到；再加一个 ResolveFolderID 只会是一段没人调用的死 API。
+  - 发现 1（挂死）：listID 的 marker 循环只在 next_marker 为空或该页为空时退出。若服务端返回同一个
+    marker，就会无限翻页，把一次同步永久挂住（还占着源快照）。修复：marker 未推进即报错返回。
+  - 发现 2（重名）：Rename 发出的 openFile/update 不带 check_name_mode。冻结是 check_name_mode="refuse"，
+    而阿里云默认允许重名，等于同目录可以出现两个同名文件。修复：补上 check_name_mode="refuse"。
+  - 守护（internal/storage/aliyun_ops_test.go）：TestAliyunListReadsEveryMarkerPage（三页 5 条、最后一页
+    不满，断言 drive_id/parent_file_id/limit/order_by/order_direction，且第一页不带 marker、后续页 marker
+    等于上一页的 next_marker）；TestAliyunListCoversEmptyAndHomogeneousDirectories（空目录、只有目录、
+    只有文件、混合四种形态各一次请求）；TestAliyunListRefusesAStuckMarker（marker 不推进必须立即停止，
+    且不得报成 AliyunAPIError）；TestAliyunMoveAndRenameRequestShapes（update 带 drive_id/file_id/name/
+    check_name_mode=refuse；move 带 drive_id/file_id/to_parent_file_id，同名移动不发 new_name）；
+    TestAliyunErrorsSurfaceAsAPIErrors（403/404/409 分别变成 Status/Code 齐全的 AliyunAPIError）。
+  - 守护（internal/engines/cloudfile_test.go）：TestCloudFileListReadsEveryPage 在 HTTP 层再确认一次
+    fileList 会把两页都读完（root + 两页共 3 次 list 调用，4 个条目齐全）；TestCloudFileRenameAndTaskShape
+    断言 fileRename 落到 openFile/update 并返回 rename:<path>，以及 fileTask 对阿里云盘**一次都不会打到
+    云端**——阿里云盘没有异步任务端点，这两个动作走的是引擎任务 API。
+  - **仍存在的偏离（未改，需 sync 归属方拍板）**：Move 目前用 check_name_mode="overwrite"，且用
+    move + 后续 update 两步改名；冻结是单次 move 带 new_name、check_name_mode="refuse"。改成 refuse 会
+    改变移动模式遇到同名目标时的行为（冻结在那里报 FileExistsError），属于跨切片语义，不在本轮范围。
+- smbShares、aliyunBrowse/aliyunMkdir 仍没有自动化用例（smbShares 是驱动能力缺失，见上）。
 - /svr/job 仍是 not-implemented（属另一切片）。
 
 ## 验证命令与结果

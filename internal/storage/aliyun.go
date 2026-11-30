@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -402,6 +403,11 @@ func (d *AliyunDriver) listID(ctx context.Context, parentID string) ([]aliyunIte
 		out = append(out, page.Items...)
 		if page.NextMarker == "" || len(page.Items) == 0 {
 			return out, nil
+		}
+		if page.NextMarker == marker {
+			// A marker that does not advance would page forever; refuse instead of
+			// hanging a sync that is holding the source snapshot open.
+			return nil, fmt.Errorf("aliyun list did not advance the marker for %s", parentID)
 		}
 		marker = page.NextMarker
 	}
@@ -846,10 +852,13 @@ func (d *AliyunDriver) Rename(ctx context.Context, value, name string) error {
 	if err != nil {
 		return err
 	}
+	// check_name_mode=refuse matches the frozen driver: a rename must never create
+	// a duplicate name, and the Aliyun default is to allow one.
 	return d.request(ctx, "/adrive/v1.0/openFile/update", map[string]any{
-		"drive_id": driveID,
-		"file_id":  item.FileID,
-		"name":     name,
+		"drive_id":        driveID,
+		"file_id":         item.FileID,
+		"name":            name,
+		"check_name_mode": "refuse",
 	}, nil)
 }
 
