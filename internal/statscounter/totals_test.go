@@ -1,8 +1,10 @@
 package statscounter
 
 import (
+	"math/big"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -126,5 +128,72 @@ func TestFailedCheckpointKeepsBaselineAndRecovers(t *testing.T) {
 	}
 	if err := totals.Flush(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConcurrentAddsSnapshotsAndCheckpoints(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sync-stats.db")
+	totals, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const writers = 16
+	const reportsPerWriter = 50
+	// Beyond the signed 64-bit range, so the accumulation itself is exercised too.
+	const reportBytes = int64(1<<60 + 1)
+
+	var group sync.WaitGroup
+	group.Add(writers)
+	for writer := 0; writer < writers; writer++ {
+		go func() {
+			defer group.Done()
+			for report := 0; report < reportsPerWriter; report++ {
+				totals.Add(3, reportBytes)
+			}
+		}()
+	}
+	group.Add(1)
+	go func() {
+		defer group.Done()
+		for checkpoint := 0; checkpoint < 10; checkpoint++ {
+			if err := totals.Flush(); err != nil {
+				t.Errorf("checkpoint failed: %v", err)
+				return
+			}
+		}
+	}()
+	group.Add(4)
+	for reader := 0; reader < 4; reader++ {
+		go func() {
+			defer group.Done()
+			previousFiles, previousBytes := totals.Snapshot()
+			for read := 0; read < 200; read++ {
+				files, bytes := totals.Snapshot()
+				if files.Cmp(previousFiles) < 0 || bytes.Cmp(previousBytes) < 0 {
+					t.Error("snapshot went backwards")
+					return
+				}
+				previousFiles, previousBytes = files, bytes
+			}
+		}()
+	}
+	group.Wait()
+	if err := totals.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	files, bytes := totals.Snapshot()
+	wantFiles := big.NewInt(writers * reportsPerWriter * 3)
+	wantBytes := new(big.Int).Mul(big.NewInt(writers*reportsPerWriter), big.NewInt(reportBytes))
+	if files.Cmp(wantFiles) != 0 || bytes.Cmp(wantBytes) != 0 {
+		t.Fatalf("concurrent totals = %s/%s, want %s/%s", files, bytes, wantFiles, wantBytes)
+	}
+	reopened, err := New(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storedFiles, storedBytes := reopened.Snapshot()
+	if storedFiles.Cmp(wantFiles) != 0 || storedBytes.Cmp(wantBytes) != 0 {
+		t.Fatalf("stored totals = %s/%s, want %s/%s", storedFiles, storedBytes, wantFiles, wantBytes)
 	}
 }
