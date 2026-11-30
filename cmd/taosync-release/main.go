@@ -25,6 +25,8 @@ func main() {
 		err = runMerge(os.Args[2:])
 	case "split":
 		err = runSplit(os.Args[2:])
+	case "r2":
+		err = runR2(os.Args[2:])
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -47,6 +49,7 @@ func usage() {
 		"  collect <directory> <version> <output>     write the CI delta manifest (APK included)",
 		"  merge <previous|-> <addition> <output>     concatenate two manifests",
 		"  split [--probe] [--sources f] [--receipts d] <stable> <dev> <latest> [input...]",
+		"  r2 <directory> <version> [--receipt f]     upload to the R2 mirror and prune old releases",
 		"",
 	}, "\n"))
 }
