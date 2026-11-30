@@ -388,8 +388,10 @@ func (c *Client) directoryEntries(ctx context.Context, path string, useCache int
 			out = append(out, item)
 		}
 		// Without a reported total only an empty page proves the end: some
-		// servers cap the requested per_page to a smaller value.
-		if total == nil || received == *total || len(entries) == 0 {
+		// servers cap the requested per_page to a smaller value. Short-circuiting
+		// on a missing total would return the first page only, and a full sync
+		// would then delete every file it never saw.
+		if len(entries) == 0 || (total != nil && received == *total) {
 			return out, nil
 		}
 		page++

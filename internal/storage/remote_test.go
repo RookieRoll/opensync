@@ -354,6 +354,10 @@ func (s *aliyunStandIn) handle(writer http.ResponseWriter, request *http.Request
 		s.mutex.Lock()
 		if item := s.items[id]; item != nil {
 			item.Parent = parent
+			// A cloud move carries the target name in the same request.
+			if name := stringOf(body["new_name"]); name != "" {
+				item.Name = name
+			}
 		}
 		s.mutex.Unlock()
 		s.writeJSON(writer, 200, map[string]any{})

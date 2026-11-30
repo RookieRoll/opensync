@@ -121,9 +121,74 @@ Lark 卡片、模板化自定义请求（$title/$content 与 url/header/body 插
 
 ## 未完成 / 未覆盖
 
-- POST /svr/alist {"action":"mkdir"} 没有自动化用例（OpenList 双替身不实现 /api/fs/mkdir），curl 走查也未覆盖。
-- smbShares、aliyunBrowse/aliyunMkdir、fileList/fileMove/fileRename/fileTask/fileCancel、
-  aliyunAuthStart/Poll 没有自动化用例（需要云盘/授权服务替身）。
+- **alist mkdir 重名守卫：发现 -> 修复 -> 用例守护（已闭环）**
+  - 发现：TestAlistMkdir 补上第四条断言后暴露——同名子目录被重复创建并返回 code 200，
+    而冻结的 custom.createDirectory 会拒绝。根因是 engines.CreateDirectory 拿
+    client.FilePathList 返回的**裸名字**（/photos -> ["photos"]）去和**解析后的子路径**
+    （"/photos/photos"）比较，永远不相等，守卫从不触发。
+  - 修复：只改那一处比较口径，改成 strings.TrimSuffix(entry.Path, "/") == name。
+    调用链、错误消息、返回的 "path + '/'" 都没动。
+  - 修前：parent=/photos, name=photos -> code 200，data "/photos/photos/"，引擎收到 mkdir 请求。
+    修后：同一次请求 -> code 500 + directory_name_exists，且断言引擎一次都没被调用。
+  - 同类检查：grep 了 entry.Path / entry.Name == name / 各驱动 Mkdir 守卫，其余四处
+    （browse.go 的 folderListing 与 aliyun 建目录、mounts.go 的 crypt 目标逐级存在、
+    storage/driver.go 的 EntryKind 经由 SplitPath 取裸名）都是裸名对裸名，无同类缺陷。
+  - 守护：TestAlistMkdir 四条断言全部真跑，不再有 t.Skip。
+- aliyunAuthStart / aliyunAuthPoll 已补 6 个用例（pending->authorized、error 传播并丢弃会话、
+  未知状态、授权服务 4xx/5xx 传播、HTTPS/未配置校验、过期清理与跨引擎句柄），实现与断言一致，
+  无偏离。
+- **分页：发现 -> 修复 -> 用例守护（已闭环）**
+  - 发现：internal/openlist/pagination_test.go 的“服务端不报 total”用例暴露
+    directoryEntries 在 total 缺失时直接短路返回（if total == nil || ...），只拿到第一页。
+    冻结实现是 if received == total or not entries: break，Python 里 received == None 为假，
+    所以没有 total 时会一直翻到空页。Go 版把“没有 total”当成了“已到末尾”。
+  - 影响：服务端不返回 total（或被中间层裁掉）时，目录只读第一页；全同步会据此认为
+    其余文件已被删除，从而删目标端文件——正是该函数注释里警告的后果。
+  - 修复：退出条件改成 len(entries) == 0 || (total != nil && received == *total)，
+    其余守卫（total 一致性、received > total、重复名、空页判定）未动。
+  - 修前：450 条、无 total -> 1 次请求、只拿到 200 条。修后：4 次请求、450 条齐全。
+  - 守护：TestDirectoryEntriesTakesEveryPageNotFullLastPage（450/3 页、最后一页不满）、
+    TestDirectoryEntriesStopsWhenExactlyDivisible（400 恰好整除，不得多发空页探测）、
+    TestDirectoryEntriesWithoutTotalPollsUntilEmptyPage（无 total，翻到空页为止）、
+    TestDirectoryEntriesRejectsAPartialListing（中途 total 变小 -> 拒绝，绝不给短清单）。
+    四条都断言 page 从 1 递增、per_page=200、path 恒定、只有第 1 页可能带 refresh。
+  - 顺带修了两个替身：internal/openlist/client_test.go 的 TestSpecFilteringAndFileDetail 与
+    internal/httpapi/handler_w8_test.go 的 openListDouble 原先不返回 total，正好踩在旧的
+    短路行为上；真实 AList 一定回 total，所以给替身补上 total，而不是回到旧行为。
+  - 目录发现：TestDirectoryDiscoveryWalksNestedDirectories 走 / -> /photos -> /photos/2024，
+    断言拼装后的路径原样到达引擎、尾斜杠被规范化、含空格与中文的名字不被百分号编码、
+    ".." 被拒；同时确认 FilePathList 只返回目录（picker 语义），文件名不出现在结果里。
+- **peers 替身**：internal/httpapi/testdata/peers/main.go 的 /api/fs/list 现在按
+  page/per_page 分页并回 total，根目录 450 条（200/200/50 三页），并带
+  /photos -> /photos/2024 的嵌套树与含空格/中文的文件名，供手工 curl 走查分页。
+- **云盘文件操作：发现 -> 修复 -> 用例守护（本轮补齐，部分偏离仍在）**
+  - 导出入口：**没有新增导出**。测试所需的入口 List / Move / Rename 以及 Relocator 接口本来就是公开的，
+    listID / resolve / folderID 都能经由它们走到；再加一个 ResolveFolderID 只会是一段没人调用的死 API。
+  - 发现 1（挂死）：listID 的 marker 循环只在 next_marker 为空或该页为空时退出。若服务端返回同一个
+    marker，就会无限翻页，把一次同步永久挂住（还占着源快照）。修复：marker 未推进即报错返回。
+  - 发现 2（重名）：Rename 发出的 openFile/update 不带 check_name_mode。冻结是 check_name_mode="refuse"，
+    而阿里云默认允许重名，等于同目录可以出现两个同名文件。修复：补上 check_name_mode="refuse"。
+  - 守护（internal/storage/aliyun_ops_test.go）：TestAliyunListReadsEveryMarkerPage（三页 5 条、最后一页
+    不满，断言 drive_id/parent_file_id/limit/order_by/order_direction，且第一页不带 marker、后续页 marker
+    等于上一页的 next_marker）；TestAliyunListCoversEmptyAndHomogeneousDirectories（空目录、只有目录、
+    只有文件、混合四种形态各一次请求）；TestAliyunListRefusesAStuckMarker（marker 不推进必须立即停止，
+    且不得报成 AliyunAPIError）；TestAliyunMoveAndRenameRequestShapes（update 带 drive_id/file_id/name/
+    check_name_mode=refuse；move 带 drive_id/file_id/to_parent_file_id，同名移动不发 new_name）；
+    TestAliyunErrorsSurfaceAsAPIErrors（403/404/409 分别变成 Status/Code 齐全的 AliyunAPIError）。
+  - 守护（internal/engines/cloudfile_test.go）：TestCloudFileListReadsEveryPage 在 HTTP 层再确认一次
+    fileList 会把两页都读完（root + 两页共 3 次 list 调用，4 个条目齐全）；TestCloudFileRenameAndTaskShape
+    断言 fileRename 落到 openFile/update 并返回 rename:<path>，以及 fileTask 对阿里云盘**一次都不会打到
+    云端**——阿里云盘没有异步任务端点，这两个动作走的是引擎任务 API。
+  - **Move 已按冻结对齐**（此前是偏离）：修前用 check_name_mode="overwrite" 且 move 之后再发一次
+    openFile/update 改名，等于目标端已有同名文件时被静默覆盖。修后与冻结一致：
+    同目录改名 -> 单次 openFile/update（drive_id/file_id/name/check_name_mode="refuse"）；
+    跨目录 -> 单次 openFile/move（drive_id/file_id/to_parent_file_id/new_name/check_name_mode="refuse"）；
+    源与目标完全相同时不发任何写请求。**行为差异点：同名目标修前静默覆盖、修后返回 409/Conflict
+    的错误交给调用方**（同步层已被告知：收到即记为失败项、源保留）。
+  - 守护：TestAliyunMoveSendsOneRequest（跨目录改名只发一次 move 且带 new_name/refuse、不发 update；
+    同目录改名只发一次 update 且不带 new_name；移动到自己不发写请求）、
+    TestAliyunMoveRefusesAnExistingTarget（409/Conflict 原样传播、不重试、不回退成 update）。
+- smbShares、aliyunBrowse/aliyunMkdir 仍没有自动化用例（smbShares 是驱动能力缺失，见上）。
 - /svr/job 仍是 not-implemented（属另一切片）。
 
 ## 验证命令与结果

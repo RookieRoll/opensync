@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -402,6 +403,11 @@ func (d *AliyunDriver) listID(ctx context.Context, parentID string) ([]aliyunIte
 		out = append(out, page.Items...)
 		if page.NextMarker == "" || len(page.Items) == 0 {
 			return out, nil
+		}
+		if page.NextMarker == marker {
+			// A marker that does not advance would page forever; refuse instead of
+			// hanging a sync that is holding the source snapshot open.
+			return nil, fmt.Errorf("aliyun list did not advance the marker for %s", parentID)
 		}
 		marker = page.NextMarker
 	}
@@ -803,7 +809,15 @@ func (d *AliyunDriver) Move(ctx context.Context, sourcePath, destinationPath str
 	if err != nil {
 		return err
 	}
+	sourceParent, sourceName := SplitPath(sourcePath)
 	parent, name := SplitPath(destinationPath)
+	if sourceParent == parent && sourceName == name {
+		// Already there: the frozen driver returns the entry without writing.
+		if progress != nil {
+			progress(1)
+		}
+		return nil
+	}
 	if err := d.Mkdir(ctx, parent); err != nil {
 		return err
 	}
@@ -815,20 +829,29 @@ func (d *AliyunDriver) Move(ctx context.Context, sourcePath, destinationPath str
 	if err != nil {
 		return err
 	}
-	if err := d.request(ctx, "/adrive/v1.0/openFile/move", map[string]any{
+	if sourceParent == parent {
+		// A rename inside one directory is openFile/update, exactly as frozen does.
+		if err := d.request(ctx, "/adrive/v1.0/openFile/update", map[string]any{
+			"drive_id":        driveID,
+			"file_id":         source.FileID,
+			"name":            name,
+			"check_name_mode": "refuse",
+		}, nil); err != nil {
+			return err
+		}
+	} else if err := d.request(ctx, "/adrive/v1.0/openFile/move", map[string]any{
+		// One request carries the new name: a cloud move must never silently
+		// replace an existing target, so the name check is part of the same call.
 		"drive_id":          driveID,
 		"file_id":           source.FileID,
 		"to_parent_file_id": parentID,
-		"check_name_mode":   "overwrite",
+		"new_name":          name,
+		"check_name_mode":   "refuse",
 	}, nil); err != nil {
 		return err
 	}
-	if source.Name != name {
-		return d.request(ctx, "/adrive/v1.0/openFile/update", map[string]any{
-			"drive_id": driveID,
-			"file_id":  source.FileID,
-			"name":     name,
-		}, nil)
+	if progress != nil {
+		progress(1)
 	}
 	return nil
 }
@@ -846,10 +869,13 @@ func (d *AliyunDriver) Rename(ctx context.Context, value, name string) error {
 	if err != nil {
 		return err
 	}
+	// check_name_mode=refuse matches the frozen driver: a rename must never create
+	// a duplicate name, and the Aliyun default is to allow one.
 	return d.request(ctx, "/adrive/v1.0/openFile/update", map[string]any{
-		"drive_id": driveID,
-		"file_id":  item.FileID,
-		"name":     name,
+		"drive_id":        driveID,
+		"file_id":         item.FileID,
+		"name":            name,
+		"check_name_mode": "refuse",
 	}, nil)
 }
 
