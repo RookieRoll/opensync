@@ -1,16 +1,14 @@
 import { fileURLToPath, URL } from "node:url";
 import process from "node:process";
 
-import { defineConfig } from "vite";
-import vue from "@vitejs/plugin-vue";
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
 import yaml from "@modyfi/vite-plugin-yaml";
-import vueDevTools from "vite-plugin-vue-devtools";
 
 const backendTarget = process.env.TAO_DEV_PROXY_TARGET || "http://127.0.0.1:8023";
 
-// https://vite.dev/config/
 export default defineConfig({
-  plugins: [vue(), yaml(), vueDevTools()],
+  plugins: [react(), yaml()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
@@ -25,5 +23,14 @@ export default defineConfig({
         changeOrigin: true,
       },
     },
+  },
+  build: {
+    outDir: "dist",
+    // Static output only: the Go service serves dist/ directly.
+    target: "es2022",
+  },
+  test: {
+    include: ["test/**/*.test.{js,ts}"],
+    environment: "node",
   },
 });
