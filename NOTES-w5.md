@@ -205,8 +205,7 @@ shell 里**没有**保留 `python3` 回退分支；在工具落地前这几步�
 3. **运行阶段环境变量变化**：去掉 `TAO_*` 默认值（第 3 节）。若 Go 服务仍读这些变量，请回退这一行。
 4. **README 未改**（`README.md`/`README_EN.md` 仍描述 APK 与 8024）：按仓库 README 政策，README 只描述
    已发布版本的功能，且改动需业主显式确认；Android 退役属本轮候选，README 变更应随发布文档切片处理。
-5. **`test.yml` 不再运行 Python 用例**：原“每例隔离临时目录、检测零用例与遗留文件”的语义需由 Go 测试入口
-   等价承接（属 W1/W3/W4 范围），否则这部分覆盖在本轮缺失。
+5. **`test.yml` 不再运行 Python 用例**：隔离、零用例与遗留文件检测已由 `cmd/taosync-testrun` 承接（见第 11 节）；但本分支没有 `go.mod`，该工具尚未在本分支自身的仓库上真跑过，需等 W1 的 Go 模块落地后跑一次 `bash scripts/run-backend-tests.sh`。
 6. **`.gitignore` 中的 `front/`、`wheels/`、`docs/` 条目**未清理（`front/` 是旧 Android 前端拷贝目录）；
    不影响构建，属清理债务。
 
@@ -217,3 +216,96 @@ shell 里**没有**保留 `python3` 回退分支；在工具落地前这几步�
 default profile 崩、amd64 容器内跑同一个 386 二进制也崩、只有 `seccomp=unconfined` 通过。
 因此不写“最低 Docker 版本”结论，也不把 `--security-opt seccomp=unconfined` 当部署默认或推荐做法；
 需要 386 运行保证时须在受支持的 Docker/独立 runner 上复核（复现命令与证据位置见 `doc/deployment.md`）。
+
+## 11. Go 测试入口（cmd/taosync-testrun）
+
+冻结的 `scripts/run-backend-tests.py` 只接受：可选位置参数 `test`/`tests`（缺省两个都跑）、`--shuffle-seed <int>`；语义是**在空临时工作目录里**跑 unittest，跑完检查该目录有无残留文件，一组用例都没发现就 `parser.error('No tests were discovered.')`。
+
+### 11.1 参数对照（旧 → 新）
+
+| 旧 `run-backend-tests.py` | 新 `scripts/run-backend-tests.sh` / `cmd/taosync-testrun` | 说明 |
+|---|---|---|
+| 无参数（`test` + `tests` 都跑） | 无参数 = `--packages ./...` | Go 只有一个包树，默认跑全部；旧的两个目录概念不存在 |
+| `test` | `test` → `--packages ./test/...` | 兼容保留：该目录现已不存在，会报“无法枚举包”并失败，不静默通过 |
+| `tests` | `tests` → `--packages ./tests/...` | 同上 |
+| `--shuffle-seed 42` | `--shuffle-seed 42`（等价 `--shuffle 42`） | 透传给 `go test -shuffle=` |
+| （无） | `--packages <pattern>`（可重复/逗号分隔），也可用位置参数直接写包模式 | 新增：替代旧的“目录”概念 |
+| （无） | `--race` | 新增：真跑 `go test -race`；先用一次性探针验证本机可编译 cgo，不可用即报错退出（EXIT=2），不假装跑过 |
+| 输出：unittest 文本 | 每包一行 + 汇总 | 汇总含 `packages/tests/executed/skipped/failed/elapsed`、失败包列表与 anomaly 列表 |
+| 退出码：`not wasSuccessful() or artifacts` | 有失败包 / 有 anomaly / 全场零用例 → 1；用法或环境错误 → 2 | 语义等价，多出的 2 只区分用法错误 |
+
+### 11.2 判定语义（自行定义，均已在 11.3 实测）
+
+1. **隔离**：每个包一个 `os.MkdirTemp("", "taosync-tests-")`，作为 `TMPDIR`/`TEMP`/`TMP` 传给子进程，跑完遍历该目录；有残留（文件或目录）→ 该包失败，输出 `leaked files into the temp work dir: <列表>`。
+2. **空跑**：
+   - 包**没有任何测试文件** → 不算异常（打印 `(no test files)`），因为 Go 里库包本来就没有测试；
+   - 包**有测试文件但 0 个 test 函数被执行** → 异常 `no tests ran (test files present but zero test functions executed)`，覆盖“只写了 TestMain”这类空模板；
+   - 全场 `tests == 0` → 无论多少包都追加 `no test functions discovered in any package` 并失败，对齐冻结脚本的 “No tests were discovered.”（防止 `./...` 匹配一堆库包却全绿）。
+3. **跳过**：全部用例都是 `t.Skip` 的包判为**异常**（`no test executed (N skipped, 0 passed or failed)`）。理由与冻结脚本一致（它只看发现多少用例），且本轮目标是覆盖调度、领取与统计，全跳过等于没覆盖；确需条件性跳过的包应保留至少一个真实执行的用例。
+4. **失败**：任一 test 失败即该包失败（不中断其余包），退出码 1。
+
+### 11.3 自测（真跑输出）
+
+在临时模块 `%TEMP%/w5run`（`module fixture`，Go 1.27 工具链）里用本工具的**同一份源码**构建后运行：
+
+```
+== whole fixture ==
+OK   fixture  tests=0 executed=0 skipped=0 failed=0 2.30s  (no test files)
+OK   fixture/emptypkg  tests=0 executed=0 skipped=0 failed=0 0.38s  (no test files)
+FAIL fixture/failpkg  tests=1 executed=1 skipped=0 failed=1 1.73s
+OK   fixture/leakpkg  tests=1 executed=1 skipped=0 failed=0 1.63s
+OK   fixture/okpkg  tests=2 executed=2 skipped=0 failed=0 3.46s
+FAIL fixture/skippkg  tests=1 executed=0 skipped=1 failed=0 1.63s
+     anomaly: no test executed (1 skipped, 0 passed or failed)
+FAIL fixture/testmainpkg  tests=0 executed=0 skipped=0 failed=0 2.24s
+     anomaly: no tests ran (test files present but zero test functions executed)
+FAIL fixture/tmpleakpkg  tests=1 executed=1 skipped=0 failed=0 1.14s
+     anomaly: leaked files into the temp work dir: scratch-from-test.db
+
+summary: packages=8 tests=6 executed=5 skipped=1 failed=1 elapsed=14.52s
+failed packages: fixture/failpkg
+anomaly: fixture/skippkg: no test executed (1 skipped, 0 passed or failed)
+anomaly: fixture/testmainpkg: no tests ran (test files present but zero test functions executed)
+anomaly: fixture/tmpleakpkg: leaked files into the temp work dir: scratch-from-test.db
+EXIT=1
+
+== clean subset ==
+OK   fixture/okpkg  tests=2 executed=2 skipped=0 failed=0 1.08s
+OK   fixture/leakpkg  tests=1 executed=1 skipped=0 failed=0 1.17s
+
+summary: packages=2 tests=3 executed=3 skipped=0 failed=0 elapsed=2.25s
+EXIT=0
+
+== global zero-test guard（只跑没有测试文件的包）==
+OK   fixture/emptypkg  tests=0 executed=0 skipped=0 failed=0 0.70s  (no test files)
+
+summary: packages=1 tests=0 executed=0 skipped=0 failed=0 elapsed=0.70s
+anomaly: no test functions discovered in any package
+EXIT=1
+
+== --race（本机无 gcc）==
+FAIL: --race is not usable on this machine: # runtime/cgo
+cgo: C compiler "gcc" not found: exec: "gcc": executable file not found in %PATH%
+Race detection needs cgo and a working C compiler; run without --race or install one.
+EXIT=2
+
+== 冻结脚本的兼容别名指向不存在的目录 ==
+FAIL: cannot enumerate packages [./tests/...]: pattern ./tests/...: GetFileAttributesEx .\tests\: The system cannot find the file specified.
+EXIT=1
+
+== 本分支自身（还没有 go.mod，Go 模块归 W1）==
+FAIL: cannot enumerate packages [./...]: pattern ./...: directory prefix . does not contain main module or its selected dependencies
+EXIT=1
+```
+
+补充：
+- **本分支无法真跑“自身仓库”**：`ts-retire-build` 还没有 `go.mod`/`cmd/taosync`/`internal/**`（W1 落地），因此上面如实返回退出码 1 与原因，未计为通过；W1 模块落地后同一命令即可跑真实用例。
+- **泄漏检测边界**：工具检测 `TMPDIR`/`TEMP`/`TMP`，不是包目录。`t.TempDir()` 会自清理，而直接把文件写进**包目录**属源码树污染，`go test` 与冻结 Python 脚本都只检查工作目录，同样检测不到；实测写进 `os.TempDir()` 的泄漏被正确报出 `scratch-from-test.db`。
+- **cwd 隔离**：子进程 `Cmd.Dir` 未改动（`go test` 需要模块上下文），隔离体现在 TMPDIR 视图；需要严格 cwd 隔离的话，Go 测试侧应统一用 `t.TempDir()`（属 W1/W3/W4 测试实现约定）。
+- **`--race` 与 CI**：本机无 gcc，实测 EXIT=2 且给出原因，未声称跑过；`.github/workflows/test.yml` 的 backend 作业调用 `bash scripts/run-backend-tests.sh --race`，GitHub 的 ubuntu runner 自带 gcc 可真正执行竞态检查（调度、领取与统计的竞态覆盖由 W1/W3/W4 的用例提供）。
+
+### 11.4 与冻结脚本的剩余差异
+
+- 旧脚本用 `--shuffle-seed` 真打乱 unittest 用例顺序；新入口把种子交给 `go test -shuffle`，包内顺序随机化，包之间顺序固定（按 `go list` 输出）。
+- 旧脚本所有用例共用一个临时目录；新入口**每包一个**，隔离更严。
+- 旧脚本位置参数只接受 `test`/`tests`（其余被 argparse 拒绝）；新入口接受任意包模式，`test`/`tests` 作为兼容别名映射到 `./test/...`/`./tests/...`。
