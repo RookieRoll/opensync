@@ -77,6 +77,16 @@ func (r *Request) Has(key string) bool {
 	return ok
 }
 
+// Map returns the whole payload, the way a frozen handler received its request
+// dict (the "__user"/"__lang" injections included).
+func (r *Request) Map() map[string]any {
+	out := make(map[string]any, len(r.values))
+	for key, value := range r.values {
+		out[key] = value
+	}
+	return out
+}
+
 // Keys returns the payload key set.
 func (r *Request) Keys() []string {
 	keys := make([]string, 0, len(r.values))

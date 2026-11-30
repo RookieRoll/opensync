@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 
 	"taosync/internal/auth"
 	"taosync/internal/config"
+	"taosync/internal/programupdate"
 	"taosync/internal/repository"
 	"taosync/internal/settings"
 	"taosync/internal/webfs"
@@ -27,6 +30,7 @@ type fixture struct {
 	server *Server
 	store  *repository.Store
 	config *config.Config
+	update *programupdate.Service
 	http   *httptest.Server
 }
 
@@ -102,6 +106,12 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { _ = os.Chdir(previous) })
 
 	languages := settings.NewLanguageStore(catalogue)
+	// The update engine never reaches the network in a test: every trust document
+	// is answered by the fixture, and the default answer is "unreachable".
+	updateService := programupdate.New(programupdate.Options{Version: "1.0.0", Target: "linux-amd64"})
+	updateService.SetFetch(func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("no trust origin")
+	})
 	server := New(Deps{
 		Config:    cfg,
 		Store:     store,
@@ -109,10 +119,11 @@ func newFixture(t *testing.T) *fixture {
 		Logger:    log.New(io.Discard, "", 0),
 		HTTPS:     NewHTTPSListener(filepath.Join(dir, "data", "https.pem"), cfg.Port(), 8025, nil),
 		Static:    webfs.Handler(),
+		Update:    updateService,
 	})
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
-	return &fixture{server: server, store: store, config: cfg, http: httpServer}
+	return &fixture{server: server, store: store, config: cfg, update: updateService, http: httpServer}
 }
 
 // call performs one API request.
@@ -348,10 +359,11 @@ func TestAcceptLanguageIsPerRequest(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.login(t)
 
-	// /svr/alist is still a gap, so it answers with a localized not-implemented text.
-	_, chinese := f.call(t, http.MethodGet, "/svr/alist", nil,
+	// The Android installer is the remaining gap, and it answers with a localized
+	// unsupported-update text.
+	_, chinese := f.call(t, http.MethodGet, "/svr/settings/update/online/install", nil,
 		merge(cookieHeader(cookie), map[string]string{"Accept-Language": "zh-CN"}))
-	_, english := f.call(t, http.MethodGet, "/svr/alist", nil,
+	_, english := f.call(t, http.MethodGet, "/svr/settings/update/online/install", nil,
 		merge(cookieHeader(cookie), map[string]string{"Accept-Language": "en"}))
 
 	zhMsg, _ := chinese["msg"].(string)
@@ -364,7 +376,7 @@ func TestAcceptLanguageIsPerRequest(t *testing.T) {
 	done := make(chan string, 2)
 	for _, lang := range []string{"zh-CN", "en"} {
 		go func(lang string) {
-			_, envelope := f.call(t, http.MethodGet, "/svr/alist", nil,
+			_, envelope := f.call(t, http.MethodGet, "/svr/settings/update/online/install", nil,
 				merge(cookieHeader(cookie), map[string]string{"Accept-Language": lang}))
 			msg, _ := envelope["msg"].(string)
 			done <- msg
@@ -475,15 +487,10 @@ func TestUnimplementedEndpointsAreExplicit(t *testing.T) {
 		path   string
 		body   any
 	}{
-		// The job domain is implemented; only the storage, notify and update
-		// controllers remain gaps.
-		{http.MethodGet, "/svr/alist", nil},
-		{http.MethodGet, "/svr/storage?engineId=1", nil},
-		{http.MethodPost, "/svr/notify", map[string]any{"notify": map[string]any{}}},
-		{http.MethodGet, "/svr/settings/update/check", nil},
-		{http.MethodGet, "/svr/settings/update/releases", nil},
-		{http.MethodPost, "/svr/settings/update/online", map[string]any{}},
-		{http.MethodPost, "/svr/settings/update/upload", map[string]any{}},
+		// With the job domain (W1) and the storage/notify/update controllers
+		// (W8) merged, the only route left is the Android installer, retired by
+		// v0.2 and refused with an explicit message.
+		{http.MethodGet, "/svr/settings/update/online/install", nil},
 	}
 	for _, attempt := range attempts {
 		resp, envelope := f.call(t, attempt.method, attempt.path, attempt.body, cookieHeader(cookie))

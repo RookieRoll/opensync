@@ -4,14 +4,25 @@ import "net/http"
 
 // notify is controller/notifyController.Notify.
 //
-//	GET    /svr/notify               -> notifyMapper.getNotifyList()
-//	PUT    /svr/notify               -> enable toggle (implemented) / edit (not implemented)
-//	DELETE /svr/notify {notifyId}    -> notifyMapper.deleteNotify
-//	POST   /svr/notify {notify}      -> add or test (not implemented: providers are W4)
+//	GET    /svr/notify               -> notifyService.getNotifyList
+//	POST   /svr/notify {notify}      -> add ({"enable"} present) or test send
+//	PUT    /svr/notify               -> enable toggle ({"notifyId"}) or edit
+//	DELETE /svr/notify {notifyId}    -> notifyService.deleteNotify
 func (s *Server) notify(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
 	switch r.Method {
 	case http.MethodGet:
-		return s.notifyList()
+		return s.notifySvc.List(false)
+	case http.MethodPost:
+		payload, err := ctx.Request.Get("notify").Object()
+		if err != nil {
+			return nil, err
+		}
+		if payload["enable"] != nil {
+			if _, present := payload["enable"]; present {
+				return nil, s.notifySvc.Add(payload)
+			}
+		}
+		return nil, s.notifySvc.Test(r.Context(), payload, ctx.Text("notify_test_msg"))
 	case http.MethodPut:
 		if ctx.Request.Has("notifyId") {
 			notifyID, err := ctx.Request.Get("notifyId").Int()
@@ -22,37 +33,19 @@ func (s *Server) notify(w http.ResponseWriter, r *http.Request, ctx *Context) (a
 			if err != nil {
 				return nil, err
 			}
-			return nil, s.notifySetEnabled(notifyID, enable)
+			return nil, s.notifySvc.SetEnabled(notifyID, enable)
 		}
-		return nil, NotImplemented(ctx, "notify edit")
+		payload, err := ctx.Request.Get("notify").Object()
+		if err != nil {
+			return nil, err
+		}
+		return nil, s.notifySvc.Edit(payload)
 	case http.MethodDelete:
 		notifyID, err := ctx.Request.Get("notifyId").Int()
 		if err != nil {
 			return nil, err
 		}
-		return nil, s.notifyRemove(notifyID)
+		return nil, s.notifySvc.Delete(notifyID)
 	}
 	return nil, NotImplemented(ctx, "notify "+r.Method+" /svr/notify")
-}
-
-// notifyList is notifyMapper.getNotifyList(false).
-func (s *Server) notifyList() (any, error) {
-	rows, err := s.store.QueryRows("select * from notify")
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []map[string]any{}
-	}
-	return rows, nil
-}
-
-func (s *Server) notifySetEnabled(id, enable int64) error {
-	_, err := s.store.Exec("update notify set enable=? where id=?", enable, id)
-	return err
-}
-
-func (s *Server) notifyRemove(id int64) error {
-	_, err := s.store.Exec("delete from notify where id=?", id)
-	return err
 }
