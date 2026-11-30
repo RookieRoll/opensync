@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,25 +19,29 @@ import (
 	"taosync/internal/cryptfmt"
 )
 
+// fixtureRoot holds the frozen interoperability evidence. meta.json and files/
+// are produced by the frozen Python codec (testdata/cryptfmt/regenerate.py),
+// go/meta.json and go/files/ by TestWriteGoFixtures.
+const fixtureRoot = "../../testdata/cryptfmt"
+
 type nameFixture struct {
 	Plain    string  `json:"plain"`
 	Bytes    int     `json:"bytes"`
 	Physical string  `json:"physical"`
-	Record   *string `json:"record"`
+	Record   *string `json:"record,omitempty"`
 }
 
 type fileFixture struct {
-	Size     int    `json:"size"`
-	PlainSHA string `json:"plain_sha"`
-	CipherSHA string `json:"cipher_sha"`
-	Cipher   string `json:"cipher_b64"`
+	Size       int    `json:"size"`
+	Path       string `json:"path"`
+	CipherSize int    `json:"cipher_size"`
+	PlainSHA   string `json:"plain_sha"`
 }
 
 type fixtureSet struct {
-	Passphrase string            `json:"passphrase"`
-	Names      []nameFixture     `json:"names"`
-	Files      []fileFixture     `json:"files"`
-	Sizes      map[string]int64  `json:"sizes"`
+	Passphrase string        `json:"passphrase"`
+	Names      []nameFixture `json:"names"`
+	Files      []fileFixture `json:"files"`
 }
 
 var (
@@ -46,21 +51,28 @@ var (
 	fixtures   *fixtureSet
 )
 
-func loadFixtures(t *testing.T) *fixtureSet {
+func loadFixtureSet(t *testing.T, path string) *fixtureSet {
 	t.Helper()
-	if fixtures != nil {
-		return fixtures
-	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "cryptfmt", "python-v1.json"))
+	raw, err := os.ReadFile(filepath.Join(fixtureRoot, path))
 	if err != nil {
-		t.Skipf("python fixtures unavailable: %v", err)
+		t.Fatalf("fixture %s: %v", path, err)
 	}
 	set := &fixtureSet{}
 	if err := json.Unmarshal(raw, set); err != nil {
-		t.Fatalf("fixtures: %v", err)
+		t.Fatalf("fixture %s: %v", path, err)
 	}
-	fixtures = set
+	if set.Passphrase == "" || len(set.Names) == 0 || len(set.Files) == 0 {
+		t.Fatalf("fixture %s is incomplete", path)
+	}
 	return set
+}
+
+func loadFixtures(t *testing.T) *fixtureSet {
+	t.Helper()
+	if fixtures == nil {
+		fixtures = loadFixtureSet(t, "meta.json")
+	}
+	return fixtures
 }
 
 func testCipher(t *testing.T) *cryptfmt.Cipher {
@@ -86,19 +98,32 @@ func payload(size int64, seed uint32) []byte {
 	return out[:size]
 }
 
-func TestEncryptedSizesMatchPython(t *testing.T) {
-	set := loadFixtures(t)
-	for raw, want := range set.Sizes {
-		var size int64
-		if _, err := fmtSscan(raw, &size); err != nil {
-			t.Fatalf("bad fixture size %q", raw)
+func readCiphertext(t *testing.T, relative string) []byte {
+	t.Helper()
+	blob, err := os.ReadFile(filepath.Join(fixtureRoot, relative))
+	if err != nil {
+		t.Fatalf("ciphertext %s: %v", relative, err)
+	}
+	return blob
+}
+
+func TestEncryptedSizesMatchFrozenFixtures(t *testing.T) {
+	for _, row := range loadFixtures(t).Files {
+		want := int64(row.Size) + int64(cryptfmt.HeaderSize)
+		records := (int64(row.Size) + cryptfmt.ChunkSize - 1) / cryptfmt.ChunkSize
+		if records < 1 {
+			records = 1
 		}
-		got, err := cryptfmt.EncryptedSize(size)
-		if err != nil {
-			t.Fatalf("EncryptedSize(%d): %v", size, err)
+		want += records * cryptfmt.TagSize
+		if row.CipherSize != 0 && int64(row.CipherSize) != want {
+			t.Fatalf("fixture %d declares %d bytes, layout predicts %d", row.Size, row.CipherSize, want)
 		}
-		if got != want {
-			t.Fatalf("EncryptedSize(%d) = %d, want %d", size, got, want)
+		got, err := cryptfmt.EncryptedSize(int64(row.Size))
+		if err != nil || got != want {
+			t.Fatalf("EncryptedSize(%d) = %d, %v; want %d", row.Size, got, err, want)
+		}
+		if int64(len(readCiphertext(t, row.Path))) != want {
+			t.Fatalf("fixture %d has a different on-disk length", row.Size)
 		}
 	}
 	if _, err := cryptfmt.DecryptedSize(int64(cryptfmt.HeaderSize)); err == nil {
@@ -112,19 +137,7 @@ func TestEncryptedSizesMatchPython(t *testing.T) {
 	}
 }
 
-func fmtSscan(raw string, out *int64) (int, error) {
-	var value int64
-	for _, r := range raw {
-		if r < '0' || r > '9' {
-			return 0, errors.New("not a number")
-		}
-		value = value*10 + int64(r-'0')
-	}
-	*out = value
-	return 1, nil
-}
-
-func TestDecodesPythonNames(t *testing.T) {
+func TestGoDecodesFrozenPythonNames(t *testing.T) {
 	cipher := testCipher(t)
 	for _, row := range loadFixtures(t).Names {
 		physical, record, err := cipher.StorageName(row.Plain)
@@ -134,6 +147,9 @@ func TestDecodesPythonNames(t *testing.T) {
 		if physical != row.Physical {
 			t.Fatalf("StorageName(%q) = %s, want %s", row.Plain, physical, row.Physical)
 		}
+		if row.Bytes != len(row.Plain) {
+			t.Fatalf("fixture byte length for %q is stale", row.Plain)
+		}
 		if row.Record == nil {
 			if record != nil {
 				t.Fatalf("StorageName(%q) returned an unexpected record", row.Plain)
@@ -142,10 +158,7 @@ func TestDecodesPythonNames(t *testing.T) {
 			if err != nil || got != row.Plain {
 				t.Fatalf("DecodeName(%s) = %q, %v", row.Physical, got, err)
 			}
-			if strings.ToUpper(row.Physical) == row.Physical {
-				continue
-			}
-			upper := strings.ToUpper(row.Physical[:len(cryptfmt.Prefix)]) + strings.ToUpper(row.Physical[len(cryptfmt.Prefix):])
+			upper := strings.ToUpper(row.Physical)
 			if got, err := cipher.DecodeName(upper); err != nil || got != row.Plain {
 				t.Fatalf("DecodeName(uppercase) = %q, %v", got, err)
 			}
@@ -168,13 +181,10 @@ func TestDecodesPythonNames(t *testing.T) {
 	}
 }
 
-func TestReadsPythonCiphertext(t *testing.T) {
+func TestGoReadsFrozenPythonCiphertext(t *testing.T) {
 	cipher := testCipher(t)
 	for _, row := range loadFixtures(t).Files {
-		blob, err := base64.StdEncoding.DecodeString(row.Cipher)
-		if err != nil {
-			t.Fatalf("fixture ciphertext: %v", err)
-		}
+		blob := readCiphertext(t, row.Path)
 		if got, err := cryptfmt.DecryptedSize(int64(len(blob))); err != nil || got != int64(row.Size) {
 			t.Fatalf("DecryptedSize(%d) = %d, %v; want %d", len(blob), got, err, row.Size)
 		}
@@ -188,6 +198,47 @@ func TestReadsPythonCiphertext(t *testing.T) {
 		}
 		if out.Len() != row.Size {
 			t.Fatalf("plaintext length = %d, want %d", out.Len(), row.Size)
+		}
+		if int64(out.Len()) > 0 && !bytes.Equal(out.Bytes(), payload(int64(row.Size), uint32(row.Size)+7)) {
+			t.Fatalf("plaintext for %d bytes differs from the shared generator", row.Size)
+		}
+	}
+}
+
+func TestGoReadsCommittedGoArtifacts(t *testing.T) {
+	// The Go-written fixtures are produced by TestWriteGoFixtures and verified by
+	// the Python peer inside testdata/cryptfmt/regenerate.py. Reading them here
+	// keeps the committed evidence honest: a stale or corrupt artifact fails.
+	set := loadFixtureSet(t, filepath.Join("go", "meta.json"))
+	cipher := testCipher(t)
+	if set.Passphrase != loadFixtures(t).Passphrase {
+		t.Fatal("go fixtures use a different passphrase")
+	}
+	for _, row := range set.Names {
+		physical, record, err := cipher.StorageName(row.Plain)
+		if err != nil || physical != row.Physical {
+			t.Fatalf("go fixture name %q = %s, %v", row.Plain, physical, err)
+		}
+		if row.Record == nil {
+			continue
+		}
+		side, err := base64.StdEncoding.DecodeString(*row.Record)
+		if err != nil || !bytes.Equal(side, record) {
+			t.Fatalf("go fixture record for %q differs", row.Plain)
+		}
+	}
+	for _, row := range set.Files {
+		blob, err := os.ReadFile(filepath.Join(fixtureRoot, "go", row.Path))
+		if err != nil {
+			t.Fatalf("go artifact %s: %v", row.Path, err)
+		}
+		var out bytes.Buffer
+		if err := cryptfmt.DecryptStream(context.Background(), cipher, &out, bytes.NewReader(blob)); err != nil {
+			t.Fatalf("decrypt go artifact %d: %v", row.Size, err)
+		}
+		sum := sha256.Sum256(out.Bytes())
+		if hex.EncodeToString(sum[:]) != row.PlainSHA {
+			t.Fatalf("go artifact %d plaintext mismatch", row.Size)
 		}
 	}
 }
@@ -336,49 +387,58 @@ func TestNameValidation(t *testing.T) {
 	}
 }
 
-// TestWriteGoFixtures writes the Go-produced fixtures that the Python peer
-// checker reads. Run with W4_WRITE_GO_FIXTURES=1 to refresh them.
+// TestWriteGoFixtures rewrites the Go artifacts the Python peer verifies. Run it
+// through testdata/cryptfmt/regenerate.py (or with W4_WRITE_GO_FIXTURES=1).
 func TestWriteGoFixtures(t *testing.T) {
 	if os.Getenv("W4_WRITE_GO_FIXTURES") != "1" {
-		t.Skip("set W4_WRITE_GO_FIXTURES=1 to refresh the go peer fixtures")
+		t.Skip("set W4_WRITE_GO_FIXTURES=1 or run testdata/cryptfmt/regenerate.py")
 	}
 	cipher := testCipher(t)
 	set := loadFixtures(t)
-	out := map[string]any{"passphrase": set.Passphrase}
-	names := []map[string]any{}
-	for _, name := range []string{"go-short.txt", strings.Repeat("q", 139), strings.Repeat("r", 200), "go-文件-名字.txt"} {
-		physical, record, err := cipher.StorageName(name)
+	root := filepath.Join(fixtureRoot, "go")
+	if err := os.MkdirAll(filepath.Join(root, "files"), 0o777); err != nil {
+		t.Fatalf("create go fixture directory: %v", err)
+	}
+	names := []nameFixture{}
+	for _, plain := range []string{"go-short.txt", strings.Repeat("q", 139), strings.Repeat("r", 200), "go-文件-名字.txt"} {
+		physical, record, err := cipher.StorageName(plain)
 		if err != nil {
-			t.Fatalf("storage name %q: %v", name, err)
+			t.Fatalf("storage name %q: %v", plain, err)
 		}
-		row := map[string]any{"plain": name, "physical": physical}
+		row := nameFixture{Plain: plain, Bytes: len(plain), Physical: physical}
 		if record != nil {
-			row["record"] = base64.StdEncoding.EncodeToString(record)
+			encoded := base64.StdEncoding.EncodeToString(record)
+			row.Record = &encoded
 		}
 		names = append(names, row)
 	}
-	out["names"] = names
-	files := []map[string]any{}
+	files := []fileFixture{}
 	for _, size := range []int64{0, 1, 65536, 65537, 131073} {
 		data := payload(size, uint32(size)+7)
 		var blob bytes.Buffer
 		if err := cryptfmt.EncryptStream(context.Background(), cipher, &blob, bytes.NewReader(data), &size); err != nil {
 			t.Fatalf("encrypt %d: %v", size, err)
 		}
+		relative := "files/" + strconv.FormatInt(size, 10) + ".tsbk"
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(relative)), blob.Bytes(), 0o644); err != nil {
+			t.Fatalf("write go artifact: %v", err)
+		}
 		sum := sha256.Sum256(data)
-		files = append(files, map[string]any{
-			"size":      size,
-			"plain_sha": hex.EncodeToString(sum[:]),
-			"cipher_b64": base64.StdEncoding.EncodeToString(blob.Bytes()),
+		files = append(files, fileFixture{
+			Size:       int(size),
+			Path:       relative,
+			CipherSize: blob.Len(),
+			PlainSHA:   hex.EncodeToString(sum[:]),
 		})
 	}
-	out["files"] = files
-	raw, err := json.MarshalIndent(out, "", " ")
+	manifest := fixtureSet{Passphrase: set.Passphrase, Names: names, Files: files}
+	raw, err := json.MarshalIndent(manifest, "", " ")
 	if err != nil {
-		t.Fatalf("marshal: %v", err)
+		t.Fatalf("marshal go manifest: %v", err)
 	}
-	target := filepath.Join("..", "..", "testdata", "cryptfmt", "go-v1.json")
-	if err := os.WriteFile(target, raw, 0o644); err != nil {
-		t.Fatalf("write %s: %v", target, err)
+	raw = append(raw, '\n')
+	if err := os.WriteFile(filepath.Join(root, "meta.json"), raw, 0o644); err != nil {
+		t.Fatalf("write go manifest: %v", err)
 	}
 }
+

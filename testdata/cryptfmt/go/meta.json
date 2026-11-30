@@ -1,0 +1,58 @@
+{
+ "passphrase": "correct horse battery staple 测试 🔒",
+ "names": [
+  {
+   "plain": "go-short.txt",
+   "bytes": 12,
+   "physical": "tsb-1-py56pa45uubgcsafc6pq3gf6p2i66nknhn2q4ng2w2d4c"
+  },
+  {
+   "plain": "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+   "bytes": 139,
+   "physical": "tsb-1-ghk4hbsuwwtm2b2ja2l2kylgpvgiglmajipkkwhnu3brbojl4ixzdux4hrrivpbdcvzmj3mnsnlnfgecjkiemgywjoai6xia2onwxnftvlwc3t3gzm7x7ludva3khkmbwxlmr4ly67zz6ofgdnq2a2zwuccelyh4uyb2quac5cleufalglelg36sgjlzpl4nmre552dz72sxgyc4vjllwig4tfnxazsqjexmit7md3kutzkpoqkan3oc"
+  },
+  {
+   "plain": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "bytes": 200,
+   "physical": "tsb-2-494e37cc27d818c7ff37ed61fcc99cc02f105fce7f572f08fc19be09c817b9e1",
+   "record": "OXrkXR7PiCsNk1HDnsdUjlNNMT701D3gp7zi2/afhPAFRbRy6kHWgcZCYqnekMPFKK+ySmorXm9H+KUo0gtROmUjYeMiYfvz/ke3jsSl7RMMhCfzZXaNVxCDJm0A5/IkWaQGGsTz1egVN/t4Yy+9Z4LikENMAUK+6paRaMBoTWShW4RDhSbcSXfiJx7M+yPo+6sNV+HR4HDv6iqnow/ft2p/4Gyuheu8k7cIlDL8NMCWFRVm+4MzJMYS2avVW0dj8yPJxMdeo8JOjFVFPSXqY6qQr1XvI3K3"
+  },
+  {
+   "plain": "go-文件-名字.txt",
+   "bytes": 20,
+   "physical": "tsb-1-uw6ka2763cgujkp7ey6hiomjcq2hhkokbiaihadowdoebhceap2tt67hku"
+  }
+ ],
+ "files": [
+  {
+   "size": 0,
+   "path": "files/0.tsbk",
+   "cipher_size": 53,
+   "plain_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "size": 1,
+   "path": "files/1.tsbk",
+   "cipher_size": 54,
+   "plain_sha": "4d7b3ef7300acf70c892d8327db8272f54434adbc61a4e130a563cb59a0d0f47"
+  },
+  {
+   "size": 65536,
+   "path": "files/65536.tsbk",
+   "cipher_size": 65589,
+   "plain_sha": "79a2269fe191aa5a9a7056f20fc22c07be3399df16e413599f60b08bb21befb6"
+  },
+  {
+   "size": 65537,
+   "path": "files/65537.tsbk",
+   "cipher_size": 65606,
+   "plain_sha": "11a2eac261753b352ca108eda664e23f0a230ee838be8014d9a40745081c8aa7"
+  },
+  {
+   "size": 131073,
+   "path": "files/131073.tsbk",
+   "cipher_size": 131158,
+   "plain_sha": "3db2a069d66fe1feb6c7bff7d35881dbee1a4cf0e57905ab371d995a3401f10b"
+  }
+ ]
+}
