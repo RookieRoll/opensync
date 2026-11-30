@@ -20,7 +20,9 @@ jobs:
           cache: true
       - run: go build ./...
       - run: go vet ./...
-      - run: go test -race ./...
+      # Per-package temp work dirs, leak detection and empty-run rejection live
+      # in cmd/taosync-testrun; the runner image has a C compiler for -race.
+      - run: bash scripts/run-backend-tests.sh --race
   frontend:
     runs-on: ubuntu-latest
     defaults:
