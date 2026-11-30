@@ -91,8 +91,11 @@ func exists(path string) bool {
 // view a successful run commits, the way the job layer does. It is the only writer
 // a run has.
 type recorder struct {
-	mutex       gosync.Mutex
-	items       []Item
+	mutex gosync.Mutex
+	items []Item
+	// reported keeps every record the run handed over, in order, independent of
+	// the Result the run returns.
+	reported    []Item
 	status      int
 	statusByID  map[int64]int
 	snapshot    Snapshot
@@ -133,6 +136,7 @@ func (r *recorder) report(item Item) error {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	r.items = append(r.items, item)
+	r.reported = append(r.reported, item)
 	return nil
 }
 
@@ -165,6 +169,13 @@ func (r *recorder) run(ctx context.Context, runner *Runner, taskID int64) (Resul
 	}
 	r.mutex.Unlock()
 	return result, nil
+}
+
+// reportedItems returns everything the run reported, in order.
+func (r *recorder) reportedItems() []Item {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	return append([]Item(nil), r.reported...)
 }
 
 // statusOf reports the status the caller stored for one task.
