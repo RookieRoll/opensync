@@ -841,6 +841,75 @@ func (s *Store) DeleteTaskRow(taskID int64) error {
 	return err
 }
 
+// UpsertTaskItems writes item records, replacing the row that already exists for the
+// same (taskId, srcPath, dstPath, fileName, type).
+//
+// A run reports each delivered file as soon as it finishes (so a crash loses at most
+// the file in flight) and then commits the full result set at the end; without the
+// upsert that final write would duplicate every reported row. The job_task_item table
+// has no unique constraint, so the replacement is done explicitly in one transaction.
+func (s *Store) UpsertTaskItems(items []map[string]any) error {
+	if len(items) == 0 {
+		return nil
+	}
+	now := time.Now().Unix()
+	type itemRow struct {
+		taskID       any
+		srcPath      any
+		dstPath      any
+		isPath       int64
+		fileName     any
+		fileSize     any
+		opType       any
+		alistTaskID  any
+		status       any
+		errMsg       any
+		retryReason  any
+		rapidUpload  int64
+		createTime   any
+	}
+	rows := make([]itemRow, 0, len(items))
+	keys := make([][5]any, 0, len(items))
+	for _, item := range items {
+		createTime, ok := item["createTime"]
+		if !ok || createTime == nil {
+			createTime = now
+		}
+		alphaTask, hasAlistTask := item["alistTaskId"]
+		if !hasAlistTask {
+			alphaTask = nil
+		}
+		rows = append(rows, itemRow{
+			taskID: item["taskId"], srcPath: item["srcPath"], dstPath: item["dstPath"],
+			isPath: boolToInt(item["isPath"]), fileName: item["fileName"], fileSize: item["fileSize"],
+			opType: item["type"], alistTaskID: alphaTask, status: item["status"], errMsg: item["errMsg"],
+			retryReason: item["retryReason"], rapidUpload: boolToInt(item["rapidUpload"]),
+			createTime: createTime,
+		})
+		keys = append(keys, [5]any{item["taskId"], item["srcPath"], item["dstPath"],
+			item["fileName"], item["type"]})
+	}
+	return s.withTx(func(tx *sql.Tx) error {
+		const deleteQuery = "delete from job_task_item where taskId=? and srcPath is ? and dstPath is ? " +
+			"and fileName is ? and type is ?"
+		const insertQuery = "insert into job_task_item (taskId, srcPath, dstPath, isPath, fileName, " +
+			"fileSize, type, alistTaskId, status, errMsg, retryReason, rapidUpload, createTime) " +
+			"values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+		for i, row := range rows {
+			key := keys[i]
+			if _, err := tx.Exec(deleteQuery, key[0], key[1], key[2], key[3], key[4]); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(insertQuery, row.taskID, row.srcPath, row.dstPath, row.isPath,
+				row.fileName, row.fileSize, row.opType, row.alistTaskID, row.status, row.errMsg,
+				row.retryReason, row.rapidUpload, row.createTime); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // InsertTaskItems writes the finished item records in one statement.
 func (s *Store) InsertTaskItems(items []map[string]any) error {
 	if len(items) == 0 {

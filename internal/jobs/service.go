@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"taosync/internal/repository"
 )
@@ -85,18 +86,39 @@ func snapshotChanged(previous repository.Job, next map[string]any) bool {
 	return false
 }
 
+// sameValue compares one source-snapshot column between the stored row and the
+// incoming payload.
+//
+// The numeric comparison is only used when BOTH sides are numeric; comparing
+// everything through asInt would map any non-numeric string (a source path, say) to
+// 0 and report "/a" and "/b" as equal, which would silently skip clearing the source
+// snapshot after a path change.
 func sameValue(left, right any) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
 	}
-	return asInt(left) == asInt(right) || toText(left) == toText(right)
+	leftNumber, leftIsNumber := asNumeric(left)
+	rightNumber, rightIsNumber := asNumeric(right)
+	if leftIsNumber && rightIsNumber {
+		return leftNumber == rightNumber
+	}
+	return renderValue(left) == renderValue(right)
 }
 
-func toText(value any) string {
+// SameValue exposes the column comparison for tests and callers that need the same
+// rule (numeric only when both sides are numeric, otherwise text).
+func SameValue(left, right any) bool { return sameValue(left, right) }
+
+// renderValue renders a payload value for text comparison. Non-string values use
+// their numeric form, so an int64 5 and a JSON float64 5 already compare equal above.
+func renderValue(value any) string {
 	if text, ok := value.(string); ok {
 		return text
 	}
-	return ""
+	if number, ok := asNumeric(value); ok {
+		return fmt.Sprint(number)
+	}
+	return fmt.Sprint(value)
 }
 
 // normaliseJob validates the payload and renders it as job columns.
