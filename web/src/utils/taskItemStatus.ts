@@ -1,4 +1,4 @@
-import i18n from "@/utils/i18n";
+import { t } from "@/i18n";
 
 export const taskItemStatusKeys = [
   "taskItemStatus.waiting",
@@ -15,5 +15,5 @@ export const taskItemStatusKeys = [
 
 export default function taskItemStatus(value) {
   const key = taskItemStatusKeys[value];
-  return key ? i18n.global.t(key) : "--";
+  return key ? t(key) : "--";
 }

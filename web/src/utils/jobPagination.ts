@@ -14,7 +14,7 @@ export const TASK_DETAIL_PAGE_SIZES = JOB_PAGE_SIZES;
 export const DEFAULT_TASK_DETAIL_PAGE_SIZE = DEFAULT_JOB_PAGE_SIZE;
 export const TASK_DETAIL_PAGE_SIZE_STORAGE_KEY = "taosync.taskDetail.pageSize";
 
-function resolveStorage(storage) {
+function resolveStorage(storage = undefined) {
   if (storage !== undefined) {
     return storage;
   }
@@ -33,7 +33,7 @@ function normalizePageSize(value, allowedSizes) {
   return Number.isInteger(parsed) && allowedSizes.includes(parsed) ? parsed : null;
 }
 
-function loadStoredPageSize(storageKey, allowedSizes, defaultSize, storage) {
+function loadStoredPageSize(storageKey, allowedSizes, defaultSize, storage = undefined) {
   const target = resolveStorage(storage);
   if (!target) {
     return defaultSize;
@@ -46,7 +46,7 @@ function loadStoredPageSize(storageKey, allowedSizes, defaultSize, storage) {
   }
 }
 
-function saveStoredPageSize(storageKey, allowedSizes, value, storage) {
+function saveStoredPageSize(storageKey, allowedSizes, value, storage = undefined) {
   const normalized = normalizePageSize(value, allowedSizes);
   if (normalized === null) {
     return false;
@@ -67,11 +67,11 @@ export function normalizeJobPageSize(value) {
   return normalizePageSize(value, JOB_PAGE_SIZES);
 }
 
-export function loadJobPageSize(storage) {
+export function loadJobPageSize(storage = undefined) {
   return loadStoredPageSize(JOB_PAGE_SIZE_STORAGE_KEY, JOB_PAGE_SIZES, DEFAULT_JOB_PAGE_SIZE, storage);
 }
 
-export function saveJobPageSize(value, storage) {
+export function saveJobPageSize(value, storage = undefined) {
   return saveStoredPageSize(JOB_PAGE_SIZE_STORAGE_KEY, JOB_PAGE_SIZES, value, storage);
 }
 
@@ -79,11 +79,11 @@ export function normalizeTaskPageSize(value) {
   return normalizePageSize(value, TASK_PAGE_SIZES);
 }
 
-export function loadTaskPageSize(storage) {
+export function loadTaskPageSize(storage = undefined) {
   return loadStoredPageSize(TASK_PAGE_SIZE_STORAGE_KEY, TASK_PAGE_SIZES, DEFAULT_TASK_PAGE_SIZE, storage);
 }
 
-export function saveTaskPageSize(value, storage) {
+export function saveTaskPageSize(value, storage = undefined) {
   return saveStoredPageSize(TASK_PAGE_SIZE_STORAGE_KEY, TASK_PAGE_SIZES, value, storage);
 }
 
@@ -91,7 +91,7 @@ export function normalizeTaskCurrentPageSize(value) {
   return normalizePageSize(value, TASK_CURRENT_PAGE_SIZES);
 }
 
-export function loadTaskCurrentPageSize(storage) {
+export function loadTaskCurrentPageSize(storage = undefined) {
   return loadStoredPageSize(
     TASK_CURRENT_PAGE_SIZE_STORAGE_KEY,
     TASK_CURRENT_PAGE_SIZES,
@@ -100,7 +100,7 @@ export function loadTaskCurrentPageSize(storage) {
   );
 }
 
-export function saveTaskCurrentPageSize(value, storage) {
+export function saveTaskCurrentPageSize(value, storage = undefined) {
   return saveStoredPageSize(TASK_CURRENT_PAGE_SIZE_STORAGE_KEY, TASK_CURRENT_PAGE_SIZES, value, storage);
 }
 
@@ -108,7 +108,7 @@ export function normalizeTaskDetailPageSize(value) {
   return normalizePageSize(value, TASK_DETAIL_PAGE_SIZES);
 }
 
-export function loadTaskDetailPageSize(storage) {
+export function loadTaskDetailPageSize(storage = undefined) {
   return loadStoredPageSize(
     TASK_DETAIL_PAGE_SIZE_STORAGE_KEY,
     TASK_DETAIL_PAGE_SIZES,
@@ -117,6 +117,6 @@ export function loadTaskDetailPageSize(storage) {
   );
 }
 
-export function saveTaskDetailPageSize(value, storage) {
+export function saveTaskDetailPageSize(value, storage = undefined) {
   return saveStoredPageSize(TASK_DETAIL_PAGE_SIZE_STORAGE_KEY, TASK_DETAIL_PAGE_SIZES, value, storage);
 }

@@ -1,6 +1,6 @@
 export const REMEMBERED_LOGIN_STORAGE_KEY = "taosync.login.remembered";
 
-function resolveStorage(storage) {
+function resolveStorage(storage = undefined) {
   if (storage !== undefined) {
     return storage;
   }
@@ -22,7 +22,7 @@ export function normalizeRememberedLogin(value) {
   return { userName, passwd };
 }
 
-export function loadRememberedLogin(storage) {
+export function loadRememberedLogin(storage = undefined) {
   const target = resolveStorage(storage);
   if (!target) {
     return null;
@@ -38,7 +38,7 @@ export function loadRememberedLogin(storage) {
   }
 }
 
-export function saveRememberedLogin(credentials, storage) {
+export function saveRememberedLogin(credentials, storage = undefined) {
   const normalized = normalizeRememberedLogin(credentials);
   if (!normalized) {
     return false;
@@ -55,7 +55,7 @@ export function saveRememberedLogin(credentials, storage) {
   }
 }
 
-export function clearRememberedLogin(storage) {
+export function clearRememberedLogin(storage = undefined) {
   const target = resolveStorage(storage);
   if (!target) {
     return false;
@@ -68,7 +68,7 @@ export function clearRememberedLogin(storage) {
   }
 }
 
-export function updateRememberedUserName(previousUserName, nextUserName, storage) {
+export function updateRememberedUserName(previousUserName, nextUserName, storage = undefined) {
   if (typeof nextUserName !== "string" || nextUserName.length === 0) {
     return false;
   }

@@ -1,4 +1,4 @@
-import i18n from "@/utils/i18n";
+import { t } from "@/i18n";
 
 export const notifyMethodKeys = [
   "notify.methods.custom",
@@ -14,5 +14,5 @@ export const notifyMethodKeys = [
 
 export default function notifyMethod(value) {
   const key = notifyMethodKeys[value];
-  return key ? i18n.global.t(key) : "--";
+  return key ? t(key) : "--";
 }

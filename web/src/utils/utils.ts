@@ -1,5 +1,5 @@
 // 日期格式化
-export function parseTime(time, pattern) {
+export function parseTime(time, pattern = undefined) {
   if (arguments.length === 0 || !time) {
     return null;
   }
@@ -64,8 +64,8 @@ export function parseTime(time, pattern) {
 export function formatDuration(seconds, t) {
   let remaining = Math.floor(Number(seconds));
   if (!Number.isFinite(remaining) || remaining <= 0) return `0${t("time.second")}`;
-  const parts = [];
-  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60], ["second", 1]]) {
+  const parts: string[] = [];
+  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60], ["second", 1]] as Array<[string, number]>) {
     const value = Math.floor(remaining / size);
     if (value) parts.push(`${value}${t(`time.${unit}`)}`);
     remaining %= size;

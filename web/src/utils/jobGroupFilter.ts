@@ -2,7 +2,7 @@ export const JOB_GROUP_ALL = "all";
 export const JOB_GROUP_UNGROUPED = "ungrouped";
 export const JOB_GROUP_STORAGE_KEY = "taosync.home.selectedGroup";
 
-function resolveStorage(storage) {
+function resolveStorage(storage = undefined) {
   if (storage !== undefined) {
     return storage;
   }
@@ -27,7 +27,7 @@ export function normalizeSelectedJobGroup(value) {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : JOB_GROUP_ALL;
 }
 
-export function loadSelectedJobGroup(storage) {
+export function loadSelectedJobGroup(storage = undefined) {
   const target = resolveStorage(storage);
   if (!target) {
     return JOB_GROUP_ALL;
@@ -39,7 +39,7 @@ export function loadSelectedJobGroup(storage) {
   }
 }
 
-export function saveSelectedJobGroup(value, storage) {
+export function saveSelectedJobGroup(value, storage = undefined) {
   const normalized = normalizeSelectedJobGroup(value);
   const target = resolveStorage(storage);
   if (!target) {

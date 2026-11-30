@@ -1,0 +1,250 @@
+import { Fragment, useRef, useState, type ReactNode } from "react";
+
+import { Button, Empty, cx } from "./base";
+
+/* ---------------- table ---------------- */
+
+export interface Column<T> {
+  key: string;
+  title: ReactNode;
+  render: (row: T) => ReactNode;
+  className?: string;
+  align?: "left" | "center" | "right";
+}
+
+export interface TableProps<T> {
+  columns: Column<T>[];
+  data: T[];
+  rowKey: (row: T) => string | number;
+  empty?: ReactNode;
+  expandable?: (row: T) => boolean;
+  expandedRender?: (row: T) => ReactNode;
+  expandedKeys?: Set<string | number>;
+  onToggleExpand?: (key: string | number) => void;
+  caption?: string;
+}
+
+export function Table<T>({
+  columns,
+  data,
+  rowKey,
+  empty,
+  expandable,
+  expandedRender,
+  expandedKeys,
+  onToggleExpand,
+  caption,
+}: TableProps<T>) {
+  if (!data.length) {
+    return <Empty>{empty}</Empty>;
+  }
+  return (
+    <div className="ui-table-wrap">
+      <table className="ui-table">
+        {caption ? <caption className="ui-visually-hidden">{caption}</caption> : null}
+        <thead>
+          <tr>
+            {expandable ? <th scope="col" className="ui-table__expand" /> : null}
+            {columns.map((column) => (
+              <th key={column.key} scope="col" style={{ textAlign: column.align ?? "left" }}>
+                {column.title}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((row) => {
+            const key = rowKey(row);
+            const canExpand = Boolean(expandable?.(row) && expandedRender);
+            const expanded = Boolean(expandedKeys?.has(key));
+            return (
+              <Fragment key={key}>
+                <tr>
+                  {expandable ? (
+                    <td className="ui-table__expand">
+                      {canExpand ? (
+                        <button
+                          type="button"
+                          className={cx("ui-expand-toggle", expanded && "is-expanded")}
+                          aria-expanded={expanded}
+                          aria-label={expanded ? "收起" : "展开"}
+                          onClick={() => onToggleExpand?.(key)}
+                        >
+                          ▸
+                        </button>
+                      ) : null}
+                    </td>
+                  ) : null}
+                  {columns.map((column) => (
+                    <td key={column.key} style={{ textAlign: column.align ?? "left" }} className={column.className}>
+                      {column.render(row)}
+                    </td>
+                  ))}
+                </tr>
+                {canExpand && expanded ? (
+                  <tr className="ui-table__expanded">
+                    <td colSpan={columns.length + 1}>{expandedRender?.(row)}</td>
+                  </tr>
+                ) : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---------------- pagination ---------------- */
+
+export function Pagination({
+  page,
+  pageSize,
+  total,
+  pageSizes,
+  onChange,
+  onPageSizeChange,
+  label,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  pageSizes?: number[];
+  onChange: (page: number) => void;
+  onPageSizeChange?: (size: number) => void;
+  label?: string;
+}) {
+  const pages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+  const current = Math.min(Math.max(1, page), pages);
+  return (
+    <div className="ui-pagination" aria-label={label}>
+      <span className="ui-pagination__total">{total}</span>
+      <Button size="small" disabled={current <= 1} onClick={() => onChange(current - 1)} aria-label="上一页">
+        ‹
+      </Button>
+      <span className="ui-pagination__pages">
+        {current} / {pages}
+      </span>
+      <Button size="small" disabled={current >= pages} onClick={() => onChange(current + 1)} aria-label="下一页">
+        ›
+      </Button>
+      {pageSizes && onPageSizeChange ? (
+        <select
+          className="ui-input ui-input--small ui-select"
+          aria-label="每页条数"
+          value={pageSize}
+          onChange={(event) => onPageSizeChange(Number(event.target.value))}
+        >
+          {pageSizes.map((size) => (
+            <option key={size} value={size}>
+              {size} / 页
+            </option>
+          ))}
+        </select>
+      ) : null}
+    </div>
+  );
+}
+
+/* ---------------- tabs ---------------- */
+
+export function Tabs({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: string;
+  options: Array<{ label: ReactNode; value: string; disabled?: boolean }>;
+  onChange: (value: string) => void;
+  label: string;
+}) {
+  return (
+    <div className="ui-tabs" role="tablist" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="tab"
+          aria-selected={option.value === value}
+          disabled={option.disabled}
+          className={cx("ui-tab", option.value === value && "is-active")}
+          onClick={() => onChange(option.value)}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* ---------------- upload ---------------- */
+
+export function Upload({
+  accept,
+  onFile,
+  label,
+  hint,
+  disabled,
+}: {
+  accept?: string;
+  onFile: (file: File) => void;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [fileName, setFileName] = useState("");
+
+  const pick = (file?: File | null) => {
+    if (!file) return;
+    setFileName(file.name);
+    onFile(file);
+  };
+
+  return (
+    <div
+      className={cx("ui-upload", dragging && "is-dragging", disabled && "is-disabled")}
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!disabled) setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragging(false);
+        if (!disabled) pick(event.dataTransfer.files?.[0]);
+      }}
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        className="ui-upload__input"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={(event) => {
+          pick(event.target.files?.[0]);
+          event.target.value = "";
+        }}
+      />
+      <Button disabled={disabled} onClick={() => inputRef.current?.click()}>
+        {label}
+      </Button>
+      <span className="ui-upload__hint">{fileName || hint}</span>
+    </div>
+  );
+}
+
+/* ---------------- loading mask ---------------- */
+
+export function LoadingMask({ visible, label }: { visible: boolean; label?: string }) {
+  if (!visible) return null;
+  return (
+    <div className="ui-loading" role="status" aria-live="polite">
+      <span className="ui-spinner ui-spinner--lg" aria-hidden="true" />
+      <span className="ui-visually-hidden">{label ?? "加载中"}</span>
+    </div>
+  );
+}
