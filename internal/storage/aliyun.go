@@ -19,10 +19,24 @@ import (
 
 // Aliyun defaults from the frozen driver.
 const (
-	AliyunAPIURL        = "https://openapi.alipan.com"
-	aliyunListLimit     = 100
-	aliyunMaxSinglePart = 10 << 30
+	AliyunAPIURL    = "https://openapi.alipan.com"
+	aliyunListLimit = 100
+	// AliyunPartSize and AliyunMaxParts are the frozen multipart bounds: a file
+	// is split into 20 MiB parts unless that would exceed 10000 parts.
+	AliyunPartSize = 20 << 20
+	AliyunMaxParts = 10000
+	// AliyunAttempts is the frozen retry budget (attempt 0..3).
+	AliyunAttempts  = 4
+	AliyunRetryBase = time.Second
+	// AliyunPartAttempts bounds one part's upload attempts.
+	AliyunPartAttempts = 3
+	// AliyunUploadURLTTL is how long a part URL list stays usable.
+	AliyunUploadURLTTL = 45 * time.Minute
 )
+
+// ErrAliyunUnavailable reports a transient Aliyun failure that outlived every
+// retry attempt, so the caller can distinguish it from a definitive 4xx.
+var ErrAliyunUnavailable = errors.New("aliyun api unavailable")
 
 // AliyunSession is the token pair a caller persists after a refresh. The storage
 // layer never writes configuration itself.
@@ -45,6 +59,8 @@ type AliyunAPIError struct {
 	Code    string
 	Message string
 	Status  int
+	// RetryAfter is the server's Retry-After hint for a transient failure.
+	RetryAfter time.Duration
 }
 
 func (e *AliyunAPIError) Error() string {
@@ -56,7 +72,7 @@ func (e *AliyunAPIError) Error() string {
 
 type pendingUpload struct {
 	uploadID string
-	url      string
+	urls     map[int]string
 }
 
 // AliyunDriver addresses one Aliyun Drive folder through the open API.
@@ -71,6 +87,17 @@ type AliyunDriver struct {
 	http         *http.Client
 	store        AliyunTokenStore
 	refresher    AliyunRefresher
+
+	// partSize and maxParts mirror the frozen multipart bounds; tests lower
+	// them so the boundaries are exercised without huge files.
+	partSize             int64
+	maxParts             int64
+	rapidUpload          bool
+	rapidUploadMinBytes  int64
+	spoolDir             string
+	maxAttempts          int
+	retryBase            time.Duration
+	sleep                func(ctx context.Context, delay time.Duration) error
 
 	mutex        sync.Mutex
 	accessToken  string
@@ -108,6 +135,20 @@ func NewAliyunDriver(config Config, store AliyunTokenStore) (*AliyunDriver, erro
 		refreshToken: config.String("refresh_token"),
 		folders:      map[string]string{"/": root},
 		uploads:      map[string]*pendingUpload{},
+		partSize:     config.Int64(AliyunPartSize, "part_size"),
+		maxParts:     config.Int64(AliyunMaxParts, "max_parts"),
+		rapidUpload:  config.Bool("rapid_upload"),
+		rapidUploadMinBytes: config.Int64(0, "rapid_upload_min_bytes"),
+		spoolDir:     config.String("spool_dir"),
+		maxAttempts:  config.PositiveInt(AliyunAttempts, "retry_attempts"),
+		retryBase:    time.Duration(config.PositiveInt(int(AliyunRetryBase/time.Millisecond), "retry_base_ms")) * time.Millisecond,
+		sleep:        sleepContext,
+	}
+	if driver.partSize <= 0 {
+		driver.partSize = AliyunPartSize
+	}
+	if driver.maxParts <= 0 {
+		driver.maxParts = AliyunMaxParts
 	}
 	if driver.driveType == "" {
 		driver.driveType = "resource"
@@ -132,7 +173,8 @@ func (d *AliyunDriver) Capabilities() Capabilities {
 	return Capabilities{SupportsRandomRead: true, NativeRelocate: true}
 }
 
-func (d *AliyunDriver) request(ctx context.Context, endpoint string, payload map[string]any, target any) error {
+// requestOnce issues one attempt; request adds the frozen retry policy.
+func (d *AliyunDriver) requestOnce(ctx context.Context, endpoint string, payload map[string]any, target any) error {
 	if err := CheckCancel(ctx); err != nil {
 		return err
 	}
@@ -146,9 +188,13 @@ func (d *AliyunDriver) request(ctx context.Context, endpoint string, payload map
 	}
 	response, err := d.post(ctx, endpoint, body, token)
 	if err != nil {
-		return err
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return &AliyunAPIError{Code: aliyunTransportCode, Message: err.Error()}
 	}
 	defer response.Body.Close()
+	retryAfter := parseRetryAfter(response.Header.Get("Retry-After"))
 	raw, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
 	if err != nil {
 		return err
@@ -160,10 +206,15 @@ func (d *AliyunDriver) request(ctx context.Context, endpoint string, payload map
 		if refreshErr := d.refresh(ctx, token); refreshErr != nil {
 			return refreshErr
 		}
-		return d.request(ctx, endpoint, payload, target)
+		return d.requestOnce(ctx, endpoint, payload, target)
 	}
 	if response.StatusCode >= 400 || code != "" {
-		return &AliyunAPIError{Code: code, Message: errorMessage(envelope, raw), Status: response.StatusCode}
+		return &AliyunAPIError{
+			Code:       code,
+			Message:    errorMessage(envelope, raw),
+			Status:     response.StatusCode,
+			RetryAfter: retryAfter,
+		}
 	}
 	if target == nil {
 		return nil
@@ -516,7 +567,7 @@ func (d *AliyunDriver) Mkdir(ctx context.Context, value string) error {
 			d.mutex.Unlock()
 			continue
 		}
-		created, err := d.create(ctx, parentID, part, "folder", 0)
+		created, _, err := d.create(ctx, parentID, part, "folder", 0, 0, nil)
 		if err != nil {
 			return err
 		}
@@ -529,10 +580,12 @@ func (d *AliyunDriver) Mkdir(ctx context.Context, value string) error {
 	return nil
 }
 
-func (d *AliyunDriver) create(ctx context.Context, parentID, name, kind string, size int64) (string, error) {
+// create registers one folder or file. partCount > 0 requests upload URLs for
+// that many parts; preHash carries the optional rapid-upload proof.
+func (d *AliyunDriver) create(ctx context.Context, parentID, name, kind string, size int64, partCount int, preHash map[string]any) (string, bool, error) {
 	driveID, err := d.drive(ctx)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	payload := map[string]any{
 		"drive_id":        driveID,
@@ -543,39 +596,49 @@ func (d *AliyunDriver) create(ctx context.Context, parentID, name, kind string, 
 	}
 	if kind != "folder" {
 		payload["size"] = size
-		payload["part_info_list"] = []map[string]any{{"part_number": 1}}
+		parts := make([]map[string]any, 0, partCount)
+		for index := 1; index <= partCount; index++ {
+			parts = append(parts, map[string]any{"part_number": index})
+		}
+		payload["part_info_list"] = parts
 	}
 	var created struct {
 		FileID       string `json:"file_id"`
 		UploadID     string `json:"upload_id"`
+		RapidUpload  bool   `json:"rapid_upload"`
 		PartInfoList []struct {
 			PartNumber int    `json:"part_number"`
 			UploadURL  string `json:"upload_url"`
 		} `json:"part_info_list"`
+	}
+	for key, value := range preHash {
+		payload[key] = value
 	}
 	if err := d.request(ctx, "/adrive/v1.0/openFile/create", payload, &created); err != nil {
 		var apiErr *AliyunAPIError
 		if errors.As(err, &apiErr) && isExistsError(apiErr.Code) {
 			existing, findErr := d.findNamed(ctx, parentID, name)
 			if findErr != nil {
-				return "", findErr
+				return "", false, findErr
 			}
 			if existing != nil {
-				return existing.FileID, nil
+				return existing.FileID, false, nil
 			}
 		}
-		return "", err
+		return "", false, err
 	}
 	if created.UploadID != "" {
-		upload := &pendingUpload{uploadID: created.UploadID}
-		if len(created.PartInfoList) > 0 {
-			upload.url = created.PartInfoList[0].UploadURL
+		upload := &pendingUpload{uploadID: created.UploadID, urls: map[int]string{}}
+		for _, part := range created.PartInfoList {
+			if part.UploadURL != "" {
+				upload.urls[part.PartNumber] = part.UploadURL
+			}
 		}
 		d.mutex.Lock()
 		d.uploads[created.FileID] = upload
 		d.mutex.Unlock()
 	}
-	return created.FileID, nil
+	return created.FileID, created.RapidUpload, nil
 }
 
 // Delete moves one entry to the recycle bin.
@@ -705,95 +768,6 @@ func (d *AliyunDriver) ReadRange(ctx context.Context, value string, offset, leng
 		return nil, errors.New("aliyun range download returned a short body")
 	}
 	return buffer, CheckCancel(ctx)
-}
-
-// Upload publishes one file. Rapid upload (hash proof) is not implemented, so a
-// cloud-side hit is never claimed.
-func (d *AliyunDriver) Upload(ctx context.Context, value string, source io.Reader, size *int64, progress Progress) (bool, error) {
-	normalized, err := NormalizePath(value, false)
-	if err != nil {
-		return false, err
-	}
-	if size != nil && *size > aliyunMaxSinglePart {
-		return false, errorf("%w: aliyun single-part uploads are limited to 10 GiB", ErrNotImplemented)
-	}
-	parent, name := SplitPath(normalized)
-	if err := d.Mkdir(ctx, parent); err != nil {
-		return false, err
-	}
-	parentID, err := d.folderID(ctx, parent)
-	if err != nil {
-		return false, err
-	}
-	driveID, err := d.drive(ctx)
-	if err != nil {
-		return false, err
-	}
-	total := int64(0)
-	if size != nil {
-		total = *size
-	}
-	existing, err := d.findNamed(ctx, parentID, name)
-	if err != nil {
-		return false, err
-	}
-	if existing != nil {
-		if existing.Type == "folder" {
-			return false, ErrIsDir
-		}
-		if err := d.request(ctx, "/adrive/v1.0/openFile/recyclebin/trash", map[string]any{
-			"drive_id": driveID,
-			"file_id":  existing.FileID,
-		}, nil); err != nil {
-			return false, err
-		}
-	}
-	fileID, err := d.create(ctx, parentID, name, "file", total)
-	if err != nil {
-		return false, err
-	}
-	d.mutex.Lock()
-	upload := d.uploads[fileID]
-	d.mutex.Unlock()
-	if upload == nil || upload.url == "" || upload.uploadID == "" {
-		return false, errors.New("Aliyun did not return an upload URL")
-	}
-	body, err := io.ReadAll(io.LimitReader(source, aliyunMaxSinglePart+1))
-	if err != nil {
-		return false, err
-	}
-	if size != nil && int64(len(body)) != *size {
-		return false, errors.New("source stream ended before the expected file size")
-	}
-	if err := CheckCancel(ctx); err != nil {
-		return false, err
-	}
-	put, err := http.NewRequestWithContext(ctx, http.MethodPut, upload.url, bytes.NewReader(body))
-	if err != nil {
-		return false, err
-	}
-	put.ContentLength = int64(len(body))
-	put.Header.Set("Content-Type", "application/octet-stream")
-	putResponse, err := d.http.Do(put)
-	if err != nil {
-		return false, err
-	}
-	putResponse.Body.Close()
-	if putResponse.StatusCode >= 400 {
-		return false, errorf("aliyun upload part failed with status %d", putResponse.StatusCode)
-	}
-	progress.report(int64(len(body)), total)
-	if err := d.request(ctx, "/adrive/v1.0/openFile/complete", map[string]any{
-		"drive_id":  driveID,
-		"file_id":   fileID,
-		"upload_id": upload.uploadID,
-	}, nil); err != nil {
-		return false, err
-	}
-	d.mutex.Lock()
-	delete(d.uploads, fileID)
-	d.mutex.Unlock()
-	return false, nil
 }
 
 // FileMetadata describes one file.
