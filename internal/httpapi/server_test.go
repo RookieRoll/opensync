@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 
 	"taosync/internal/auth"
 	"taosync/internal/config"
+	"taosync/internal/programupdate"
 	"taosync/internal/repository"
 	"taosync/internal/settings"
 	"taosync/internal/webfs"
@@ -27,6 +30,7 @@ type fixture struct {
 	server *Server
 	store  *repository.Store
 	config *config.Config
+	update *programupdate.Service
 	http   *httptest.Server
 }
 
@@ -73,6 +77,12 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { _ = os.Chdir(previous) })
 
 	languages := settings.NewLanguageStore(catalogue)
+	// The update engine never reaches the network in a test: every trust document
+	// is answered by the fixture, and the default answer is "unreachable".
+	updateService := programupdate.New(programupdate.Options{Version: "1.0.0", Target: "linux-amd64"})
+	updateService.SetFetch(func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("no trust origin")
+	})
 	server := New(Deps{
 		Config:    cfg,
 		Store:     store,
@@ -80,10 +90,11 @@ func newFixture(t *testing.T) *fixture {
 		Logger:    log.New(io.Discard, "", 0),
 		HTTPS:     NewHTTPSListener(filepath.Join(dir, "data", "https.pem"), cfg.Port(), 8025, nil),
 		Static:    webfs.Handler(),
+		Update:    updateService,
 	})
 	httpServer := httptest.NewServer(server.Handler())
 	t.Cleanup(httpServer.Close)
-	return &fixture{server: server, store: store, config: cfg, http: httpServer}
+	return &fixture{server: server, store: store, config: cfg, update: updateService, http: httpServer}
 }
 
 // call performs one API request.
@@ -447,13 +458,7 @@ func TestUnimplementedEndpointsAreExplicit(t *testing.T) {
 	}{
 		{http.MethodPost, "/svr/job", map[string]any{}},
 		{http.MethodPut, "/svr/job", map[string]any{"pause": true, "id": 1}},
-		{http.MethodGet, "/svr/alist", nil},
-		{http.MethodGet, "/svr/storage?engineId=1", nil},
-		{http.MethodPost, "/svr/notify", map[string]any{"notify": map[string]any{}}},
-		{http.MethodGet, "/svr/settings/update/check", nil},
-		{http.MethodGet, "/svr/settings/update/releases", nil},
-		{http.MethodPost, "/svr/settings/update/online", map[string]any{}},
-		{http.MethodPost, "/svr/settings/update/upload", map[string]any{}},
+		{http.MethodGet, "/svr/settings/update/online/install", nil},
 	}
 	for _, attempt := range attempts {
 		resp, envelope := f.call(t, attempt.method, attempt.path, attempt.body, cookieHeader(cookie))

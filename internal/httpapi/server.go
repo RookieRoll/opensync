@@ -1,11 +1,16 @@
 package httpapi
 
 import (
+	"errors"
 	"log"
 	"net/http"
+	"os"
 
 	"taosync/internal/auth"
 	"taosync/internal/config"
+	"taosync/internal/engines"
+	"taosync/internal/notify"
+	"taosync/internal/programupdate"
 	"taosync/internal/repository"
 	"taosync/internal/settings"
 )
@@ -21,6 +26,9 @@ type Server struct {
 	logger    *log.Logger
 	https     HTTPSController
 	static    http.Handler
+	engines   *engines.Service
+	notifySvc *notify.Service
+	update    *programupdate.Service
 	mux       *http.ServeMux
 }
 
@@ -34,12 +42,34 @@ type Deps struct {
 	HTTPS HTTPSController
 	// Static serves the embedded SPA.
 	Static http.Handler
+	// Engines, Notify and Update are optional overrides; tests use them to
+	// point the use-case layer at a synthetic HTTP peer.
+	Engines *engines.Service
+	Notify  *notify.Service
+	Update  *programupdate.Service
 }
 
 // New builds the server. Routes are registered on a Go 1.22 pattern mux, which
 // keeps the frozen route list in one readable block.
 func New(deps Deps) *Server {
 	users := auth.NewUserStore(deps.Store.DB())
+	engineService := deps.Engines
+	if engineService == nil {
+		engineService = engines.New(deps.Store, deps.Config.Secret())
+		engineService.SetAuthServer(deps.Config.Str(config.ConfigKeyAliyunAuthServer))
+	}
+	notifyService := deps.Notify
+	if notifyService == nil {
+		notifyService = notify.New(deps.Store, nil)
+	}
+	updateService := deps.Update
+	if updateService == nil {
+		updateService = programupdate.New(programupdate.Options{
+			Version:    buildVersion,
+			UpdateDir:  os.Getenv("TAO_UPDATE_DIR"),
+			ChannelDir: os.Getenv("TAO_UPDATE_CHANNEL"),
+		})
+	}
 	s := &Server{
 		cfg:       deps.Config,
 		store:     deps.Store,
@@ -49,6 +79,9 @@ func New(deps Deps) *Server {
 		logger:    deps.Logger,
 		https:     deps.HTTPS,
 		static:    deps.Static,
+		engines:   engineService,
+		notifySvc: notifyService,
+		update:    updateService,
 		sessions: &auth.Sessions{
 			Users:     users,
 			Secret:    deps.Config.Secret(),
@@ -83,7 +116,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/svr/settings/update/upload", s.handle(s.programUpload, sessionRoute))
 	s.mux.HandleFunc("/svr/language", s.handle(s.language, sessionRoute))
 	s.mux.HandleFunc("/svr/alist", s.handle(s.engine, sessionRoute))
-	s.mux.HandleFunc("/svr/storage", s.handle(s.storage, sessionRoute))
+	s.mux.HandleFunc("/svr/storage", s.handle(s.storageHandler, sessionRoute))
 	s.mux.HandleFunc("/svr/job", s.handle(s.job, jobRoute))
 	s.mux.HandleFunc("/svr/job/groups", s.handle(s.jobGroups, sessionRoute))
 	s.mux.HandleFunc("/svr/job/links", s.handle(s.jobLinks, sessionRoute))
@@ -158,6 +191,9 @@ func (s *Server) handle(fn handlerFunc, mode routeMode) http.HandlerFunc {
 
 		data, err := fn(w, r, ctx)
 		if err != nil {
+			if IsHandled(err) {
+				return
+			}
 			WriteFailure(w, s.errorText(ctx, err))
 			return
 		}
@@ -216,7 +252,12 @@ func (s *Server) writeSessionExpired(w http.ResponseWriter, r *http.Request, ctx
 
 // errorText renders an error for the response body.
 func (s *Server) errorText(ctx *Context, err error) string {
-	if business, ok := err.(*BusinessError); ok {
+	var keyed interface{ LocaleKey() string }
+	if errors.As(err, &keyed) {
+		return ctx.Text(keyed.LocaleKey())
+	}
+	var business *BusinessError
+	if errors.As(err, &business) {
 		if business.Text != "" {
 			return business.Text
 		}
@@ -229,6 +270,12 @@ func (s *Server) errorText(ctx *Context, err error) string {
 		s.logger.Printf("internal error: %v", err)
 	}
 	return err.Error()
+}
+
+// IsHandled reports an error whose HTTP response the handler already wrote.
+func IsHandled(err error) bool {
+	var marker handledError
+	return errors.As(err, &marker)
 }
 
 // NotImplemented reports an action this build has not implemented yet. The text

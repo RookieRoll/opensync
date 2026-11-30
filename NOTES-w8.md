@@ -1,0 +1,140 @@
+# W8 — /svr/alist、/svr/storage、/svr/notify、更新类动作
+
+分支 jusda-cd-d-qinhao/ts-controllers，基线集成树 3535fe5。冻结实现取 git show 4c5c658b:<path>。
+
+## 新增/改动的包
+
+| 位置 | 职责 |
+|---|---|
+| internal/engines | 引擎（OpenList 客户端）行、存储挂载行、驱动装配、目录浏览与云盘操作、阿里云扫码授权会话、Fernet 封装 |
+| internal/notify | 通知提供方校验 + 九种投递方式 |
+| internal/programupdate | 更新目录/选择/摘要校验/安装、上传包解包 |
+| internal/httpapi | 把 not-implemented 的 engine/storage/notify/update* 换成真实实现 |
+
+没有改 web/**、internal/sync|jobs|scheduler/**、internal/storage|openlist|engine/cryptfmt 的实现、
+internal/auth|config|settings、go.mod（无新依赖）。
+
+## 动作对照表
+
+### /svr/alist（controller/jobController.Alist）
+
+| 动作 | 冻结 | Go | 测试 | 结论 |
+|---|---|---|---|---|
+| GET 无参数 | getClientList | engines.List | TestAlistCRUD | 冻结一致（displayName、directoryCount、token 不返回、order by protected desc, createTime asc, id asc） |
+| GET alistId+path | getChildPath -> filePathList | engines.ChildPath | TestAlistCRUD | 冻结一致 |
+| POST action=mkdir | createDirectory | engines.CreateDirectory | 无自动化用例 | 冻结一致（绝对父路径、根目录禁建、directory_name_exists、返回 path+"/"） |
+| POST | addClient | engines.Add | TestAlistCRUD、curl | 冻结一致（/api/me 探测后才落库，userName 取探测结果，URL 去尾斜杠） |
+| PUT | updateClient | engines.Update | TestAlistCRUD、curl | 冻结一致（builtin_engine_protected、without_token、只改并发量、连接变更清源快照+失效客户端） |
+| DELETE | removeClient | engines.Remove | TestAlistCRUD、curl | 冻结一致（delete where id=? and protected=0） |
+
+持久字段 alist_list、alistId、engineType（默认 alist）、taosync://internal、protected 全部照旧；
+Go 内部类型/函数/文案用 OpenList。
+
+### /svr/storage（controller/jobController.Storage）
+
+GET 分派（顺序同冻结）：action=localBrowse -> engines.LocalBrowse；action=smbDiscover -> engines.SMBDiscover；
+其它非空 action -> 文本 "unknown storage action"；types 存在 -> engines.SupportedDrivers；默认 -> engines.MountList。
+
+| POST action | 冻结 | Go | 结论 |
+|---|---|---|---|
+| aliyunAuthStart | aliyunAuth.start | engines.AliyunAuthStart | 冻结一致（HTTPS/回环校验、expiresIn 30-1800、pollInterval 1-10、X-Authorization-Session） |
+| aliyunAuthPoll | aliyunAuth.poll | engines.AliyunAuthPoll | 冻结一致（pending/error/authorized、claim 后返回 auth_mode=service 配置） |
+| sftpTest | driver.probe() | engines.SFTPProbe（列 "/"） | 有意偏离：W4 的 SFTP 驱动没有 probe()，用列目录替代，返回 {entries} |
+| sftpBrowse | driver.browse | engines.SFTPBrowse | 冻结一致（{directories:[{name,path}]}） |
+| aliyunBrowse / aliyunMkdir | 按 parentId 文件夹 id 列 _list_id | engines.AliyunBrowse | 有意偏离：Go 驱动按路径寻址。parentId 接受 root、/ 或 "/" 前缀路径，返回的 id 就是子目录路径，可原样回传，一次会话内自洽；不再返回 authorization 令牌块 |
+| remoteBrowse / remoteMkdir | remoteFolder | engines.RemoteFolder | 冻结一致（picker_mount_type_mismatch、picker_invalid_parent、directory_name_exists） |
+| fileList/fileMove/fileRename/fileTask/fileCancel | cloudFileOperation | engines.CloudFileOperation | 有意偏离：fileList 用驱动 List 返回 {name,isDir,size}（冻结返回 _entries 原始行）；fileMove/fileRename 走驱动 Relocator，taskId 为 move:<path>/rename:<path> 而非 OpenList 任务号；fileTask/fileCancel 仍走引擎任务 API |
+| smbShares | list_smb_shares | 校验后明确失败 | 有意偏离：W4 的 SMB 驱动只连一个已知 share，没有 NetShareEnum。先做与冻结相同的 _networkRequestConfig 校验，再返回“本构建不支持枚举，请直接填写共享名” |
+| 无 action | addMount | engines.AddMount | 见下 |
+| PUT | updateMount | engines.UpdateMount | 见下 |
+| DELETE | removeMount | engines.RemoveMount | 冻结一致（被 crypt 引用时 remove the referencing crypt mount first） |
+
+挂载 CRUD 保留的冻结规则：_requireTaoSync；_cleanName（invalid storage directory name）；_cacheDays
+（directory_cache_days_invalid）；_validateUniqueName（大小写不敏感）；checkDriverFields；cryptConfig；
+_prepareSftpConfig（换 host/port/user/auth_type 必须重填密码或私钥）；_prepareAliyunConfig；
+_networkRequestConfig（含 ipc$ 拒绝）；_sanitized（密钥置空 + secretState）；copyConcurrency 1-100；
+名称与驱动类型不可改；configVersion 乐观校验；cacheDays=0 清缓存；_invalidateEngine（清源快照 + 失效客户端）。
+
+crypt 口令用 Fernet 封装成 fernet:v1:<token>，密钥 = HMAC-SHA256(server.passwdStr,
+"TaoSync/mount-encryption-key/v1")，与冻结跨版本可互读（internal/engines/seal_test.go）。
+
+有意偏离（代码里留了 shortcut: 注释）：冻结在云盘 token 轮换时递增 authVersion 并合并 token、按 drive_id
+钉住目标；本构建不改 authVersion，改为每次存储变更递增 configVersion 并清目录缓存。理由：W4 的驱动每次
+请求自行刷新并用内存态，没有“把轮换后的 token 写回行”的入口。
+
+有意偏离：_validateCryptTarget 保留了“同引擎、已启用、非 crypt、目标目录逐级存在”的校验，但不再做
+client.resolve 的 backingLocation/authVersion 二次指纹比对（同上）。
+
+### /svr/notify（controller/notifyController.Notify）
+
+| 动作 | 冻结 | Go | 结论 |
+|---|---|---|---|
+| GET | getNotifyList（无 ORDER BY） | notify.Service.List | 冻结一致 |
+| POST 有 enable | addNewNotify | Add | 冻结一致（onlyFailed 默认 0、remark 空白转 null） |
+| POST 无 enable | testNotify | Test | 冻结一致（真发到接收端） |
+| PUT 有 notifyId | 只改 enable | SetEnabled | 冻结一致 |
+| PUT | editNotify（只写客户端给的字段） | Edit | 冻结一致 |
+| DELETE | deleteNotify | Delete | 冻结一致 |
+
+投递方式 0-8 全部实现：自定义 webhook（GET/POST/PUT + json/form）、ServerChan、钉钉、企业微信应用消息、
+Lark 卡片、模板化自定义请求（$title/$content 与 url/header/body 插值）、Bark、pushPlus、PushDeer。
+校验逐条对应 validateNotify + custom.validate：onlyFailed 属于 {0,1}；remark 必须是文本；httpUrl；
+方法与 Content-Type 白名单；头部不得含 CR/LF；body 必须是文本且能解析。
+
+有意偏离：editNotify 在客户端一个可写字段都没给时是空操作（冻结会拼出语法错误的 SQL）。
+有意偏离：自定义 webhook 表单里数字的格式化用 Go 最短表示，个别整值浮点可能与 Python str() 不同。
+重试：冻结没有重试，本实现同样只发一次；TestCustomWebhookDoesNotRetry 断言接收端只被命中一次。
+
+### 更新类动作
+
+| 动作 | 冻结 | Go | 结论 |
+|---|---|---|---|
+| GET /svr/settings/update | programUpdate.info() | Service.Info | 冻结一致（target 是字符串如 windows-amd64、maxBytes 256MiB、container、result） |
+| GET .../update/check | check_latest_version | Service.Check | 冻结一致（拉不到可信源时 checked:false、latestVersion:null） |
+| GET .../update/releases | get_online_releases | Service.Releases | 冻结一致（失败 -> HTTP 503 + code 503 + update_trust_unavailable） |
+| GET/POST/DELETE .../update/online | OnlineUpdate | StartOnline/OnlineSnapshot/CancelOnline | 有意偏离：快照字段名与冻结一致（id/phase/mode/requestedVersion/version/channel/requestedSource/source/latencyMs/downloadedBytes/totalBytes/installStatus/installDetail/packageReady/packageFilename/message），阶段值只用 idle/downloading/ready_to_install/failed；不实现延迟重启与监督进程唤起（需要打包后的发布物） |
+| GET .../update/online/package | 只有 Android 才发 APK | HTTP 409 + update_unsupported | 冻结一致（v0.2 退役 Android） |
+| POST .../update/upload | ProgramUpload | Server.programUpload | 冻结一致（405/401/403/409/413/507 与消息键、X-TaoSync-Update: 1、application/octet-stream、解包只取唯一 taoSync/taoSync.exe、update_archive_program/update_archive_limit/update_zip_unsupported、成功后 {id}） |
+| .../update/online/install | Android 专用 | 明确 update_unsupported | 冻结一致（退役） |
+
+摘要校验（verify_digest）与失败恢复：
+
+- 只认 latest.json（外加 auth.json / auth-dev.json）里的 version/arch/sha256 行；命中本机 target 才放行。
+- 失败码逐条保留：update_wrong_arch（摘要属于别的架构）、update_version_mismatch（属于别的版本）、
+  update_not_trusted（查无此行）、update_trust_unavailable（有文档拉不到）。判定顺序与冻结一致：
+  先 arch、再 version、最后 incomplete。
+- InstallVerified 先 chmod 0700 再原子替换到更新槽，写 request 标记失败时删除槽内文件；
+  PreparePayload 解包失败时删除临时文件、保留原始上传件；Download 失败时删除临时文件。
+- 有意偏离：supported() 以 TAO_UPDATE_DIR 与 TAO_UPDATE_CHANNEL 同时存在为准（Go 二进制没有 sys.frozen）。
+- 有意偏离：两个可信源从“竞速取第一个有效”改成“并发请求、按配置顺序取第一个有效”，结果相同、可重复。
+- 有意偏离：更新槽文件名固定为 taoSync / taoSync.exe（冻结用 updateLauncher.slot 按摘要生成槽名）。
+
+#### update 路径里与 trust 相关的点 -> 保留/移除 -> 依据
+
+| 点 | 结论 | 依据 |
+|---|---|---|
+| 拉取 TRUST_ORIGINS 上的 latest.json（含 entries[].version/arch/sha256） | 保留 | 冻结 fetch_first_latest 只读发布出去的静态文件；TestCheckReportsUpdateFromLatestJSON、TestUpdateCheckAndReleasesUseLatestJSON 用合成响应覆盖 |
+| 用 auth.json / auth-dev.json 补查摘要 | 保留 | 同样是静态发布文件，不是 /v1/trust/manifest；TestVerifyDigestRequiresThisTargetAndThisDigest |
+| update_trust_unavailable / update_not_trusted 语义 | 保留 | 语义来自“拉不到/行不匹配”，与端点无关；三条失败路径各有断言 |
+| 向 API 注册/查询授信（/v1/trust/manifest、trust.db） | 移除 | 冻结 programUpdate.py 只 import trust_manifest 的纯解析/版本工具（parse_latest_details、compare_versions、artifact_filename、render_download_url、DEFAULT_DOWNLOAD_SOURCES），updateController 只用 LABEL 常量。Go 侧同样只复用 internal/trustmanifest 的解析与版本函数，没有引用任何授信端点或 trust.db |
+| 每条校验都只需 latest.json 即可判定 | 确认 | 没有发现只能从 manifest 端点拿到的信息 |
+
+## 未完成 / 未覆盖
+
+- POST /svr/alist {"action":"mkdir"} 没有自动化用例（OpenList 双替身不实现 /api/fs/mkdir），curl 走查也未覆盖。
+- smbShares、aliyunBrowse/aliyunMkdir、fileList/fileMove/fileRename/fileTask/fileCancel、
+  aliyunAuthStart/Poll 没有自动化用例（需要云盘/授权服务替身）。
+- /svr/job 仍是 not-implemented（属另一切片）。
+
+## 验证命令与结果
+
+    go build ./...     # 通过
+    go vet ./...       # 通过
+    go test ./internal/... -count=1   # 全部 ok，180 个用例
+
+各包全绿：apisession apisrv auth config cryptfmt engine engines httpapi notify openlist
+programupdate repository settings statscounter storage trustmanifest。
+
+internal/httpapi/testdata/w8-demo.sh 起真实 cmd/taosync + 回环替身（internal/httpapi/testdata/peers）逐条 curl；
+internal/httpapi/testdata/w8-compat.sh 用 testdata/legacy-250608.db 启动，确认既有 alist_list / storage_mount /
+notify 行不被破坏且可继续增删。
