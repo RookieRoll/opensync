@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { jobDeleteTask, jobGetJob, jobGetTask, jobGetTaskCurrent, jobPut } from "@/api/job";
+import { SpeedSparkline } from "@/components/SpeedSparkline";
 import { averageSyncSpeed } from "@/utils/syncSpeed";
 import { formatDuration, parseSize, parseTime } from "@/utils/utils";
 import { TASK_CURRENT_PAGE_SIZES, TASK_PAGE_SIZES, loadTaskCurrentPageSize, loadTaskPageSize, saveTaskCurrentPageSize, saveTaskPageSize } from "@/utils/jobPagination";
@@ -64,6 +65,7 @@ export default function CurrentTaskPage() {
   const [itemPage, setItemPage] = useState(1);
   const [itemPageSize, setItemPageSize] = useState(() => loadTaskCurrentPageSize());
   const [fetchedItems, setFetchedItems] = useState<CurrentTaskRow[]>([]);
+  const [speedSamples, setSpeedSamples] = useState<number[]>([]);
   const [expanded, setExpanded] = useState<Set<string | number>>(new Set());
   const [busy, setBusy] = useState(false);
   const pollTimer = useRef<number | null>(null);
@@ -76,7 +78,7 @@ export default function CurrentTaskPage() {
   });
 
   useEffect(() => {
-    if (jobId) return;
+    // Loaded even with a jobId so the picker can show which job is on screen.
     const controller = new AbortController();
     jobGetJob({ pageNum: 1, pageSize: 100 }, controller.signal)
       .then((res) => setJobs((res.data?.dataList as Array<{ id: number; remark: string }>) ?? []))
@@ -131,6 +133,8 @@ export default function CurrentTaskPage() {
     if (statusTab === 1) {
       setFetchedItems(next.doingTask ?? []);
     }
+    const sample = Math.max(0, Number(speedAvg) || 0);
+    setSpeedSamples((current) => [...current, sample].slice(-60));
   }, [statusTab]);
 
   const poll = useCallback(async () => {
@@ -363,6 +367,7 @@ export default function CurrentTaskPage() {
               </div>
             </div>
             <Progress percent={Number(current.allProgress ?? 0)} label={`${Math.round(Number(current.allProgress ?? 0))}%`} />
+            <SpeedSparkline samples={speedSamples} />
             <div className="small muted">
               {t("current.duration")}: {current.durationText} · {t("current.speedTip")}
             </div>

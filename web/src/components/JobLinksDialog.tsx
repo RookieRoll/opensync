@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { addJobLink, deleteJobLinkData, getJobLinks, updateJobLink } from "@/api/job";
 import { buildJobLinkGraph } from "@/utils/jobLinkGraph";
-import { Button, Checkbox, Dialog, Empty, Form, FormItem, Input, Select, message } from "@/ui";
+import { parseTime } from "@/utils/utils";
+import { Button, Checkbox, Dialog, Empty, Form, FormItem, Input, Pagination, Select, Table, message, type Column } from "@/ui";
 import { confirm } from "@/ui";
 import { t } from "@/i18n";
 
@@ -28,6 +29,11 @@ export function JobLinksDialog({ open, onClose }: { open: boolean; onClose: () =
   const [editing, setEditing] = useState(false);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [busy, setBusy] = useState(false);
+  const [logRule, setLogRule] = useState<LinkRule | null>(null);
+  const [logRows, setLogRows] = useState<Array<Record<string, any>>>([]);
+  const [logCount, setLogCount] = useState(0);
+  const [logPage, setLogPage] = useState(1);
+  const [logLoading, setLogLoading] = useState(false);
 
   const load = () => {
     const controller = new AbortController();
@@ -49,6 +55,63 @@ export function JobLinksDialog({ open, onClose }: { open: boolean; onClose: () =
   }, [open]);
 
   const graph = useMemo(() => buildJobLinkGraph(rules, jobs), [rules, jobs]);
+
+  const loadLogs = useCallback(
+    async (rule: LinkRule, page: number) => {
+      if (!rule.id) return;
+      setLogLoading(true);
+      try {
+        const res = await getJobLinks({ id: rule.id, page });
+        setLogRows((res.data?.rows as Array<Record<string, any>>) ?? []);
+        setLogCount(Number(res.data?.count ?? 0));
+        setLogPage(page);
+      } catch {
+        /* reported globally */
+      } finally {
+        setLogLoading(false);
+      }
+    },
+    []
+  );
+
+  const openLogs = (rule: LinkRule) => {
+    setLogRule(rule);
+    setLogRows([]);
+    setLogCount(0);
+    setLogPage(1);
+    void loadLogs(rule, 1);
+  };
+
+  const clearLogs = async (scope: "one" | "all") => {
+    if (scope === "one" && !logRule?.id) return;
+    const ok = await confirm({
+      title: t("jobLinks.confirmTitle"),
+      message: scope === "one" ? t("jobLinks.confirmClear") : t("jobLinks.confirmClearAll"),
+      danger: true,
+      confirmText: t("common.delete"),
+      cancelText: t("common.cancel"),
+    });
+    if (!ok) return;
+    try {
+      await deleteJobLinkData(scope === "one" ? { action: "clearLogs", id: logRule?.id } : { action: "clearAllLogs" });
+      message.success(t("jobLinks.cleared"));
+      if (scope === "one" && logRule) await loadLogs(logRule, 1);
+    } catch {
+      /* reported globally */
+    }
+  };
+
+  const logColumns: Column<Record<string, any>>[] = [
+    { key: "runTime", title: t("jobLinks.dispatchedAt"), render: (row) => (row.runTime ? parseTime(row.runTime) : "--") },
+    { key: "target", title: t("jobLinks.target"), render: (row) => (row.target != null ? jobLabel(Number(row.target)) : "--") },
+    {
+      key: "result",
+      title: t("jobLinks.result"),
+      render: (row) =>
+        row.result === "executed" ? t("jobLinks.executed") : row.result === "skipped" ? t("jobLinks.skipped") : t("jobLinks.failed"),
+    },
+    { key: "detail", title: t("home.detail"), render: (row) => String(row.detail || "—") },
+  ];
 
   const jobLabel = (id: number) => jobs.find((job) => job.id === id)?.remark || `#${id}`;
 
@@ -112,9 +175,14 @@ export function JobLinksDialog({ open, onClose }: { open: boolean; onClose: () =
     <Dialog open={open} title={t("jobLinks.title")} onClose={onClose} size="xl" footer={<Button onClick={onClose}>{t("common.close")}</Button>}>
       <div className="row row--between" style={{ marginBottom: 10 }}>
         <span className="muted small">{t("jobLinks.overviewHint")}</span>
-        <Button variant="primary" size="small" onClick={startCreate} disabled={!jobs.length}>
-          {t("jobLinks.add")}
-        </Button>
+        <div className="row">
+          <Button size="small" variant="danger" onClick={() => clearLogs("all")}>
+            {t("jobLinks.clearAll")}
+          </Button>
+          <Button variant="primary" size="small" onClick={startCreate} disabled={!jobs.length}>
+            {t("jobLinks.add")}
+          </Button>
+        </div>
       </div>
 
       {graph.nodes.length === 0 ? (
@@ -238,6 +306,9 @@ export function JobLinksDialog({ open, onClose }: { open: boolean; onClose: () =
                 </td>
                 <td>
                   <div className="row">
+                    <Button size="small" onClick={() => openLogs(rule)}>
+                      {t("jobLinks.logs")}
+                    </Button>
                     <Button size="small" onClick={() => startEdit(rule)}>
                       {t("jobLinks.edit")}
                     </Button>
@@ -251,6 +322,30 @@ export function JobLinksDialog({ open, onClose }: { open: boolean; onClose: () =
           </tbody>
         </table>
       ) : null}
+
+      <Dialog
+        open={logRule !== null}
+        title={t("jobLinks.logs")}
+        onClose={() => setLogRule(null)}
+        size="lg"
+        footer={
+          <>
+            <Button variant="danger" onClick={() => clearLogs("one")}>
+              {t("jobLinks.clear")}
+            </Button>
+            <Button onClick={() => setLogRule(null)}>{t("common.close")}</Button>
+          </>
+        }
+      >
+        {logLoading ? <p className="muted small">{t("loading")}</p> : null}
+        <Table columns={logColumns} data={logRows} rowKey={(row) => String(row.id)} empty={t("jobLinks.emptyLog")} />
+        <Pagination
+          page={logPage}
+          pageSize={20}
+          total={logCount}
+          onChange={(page) => logRule && loadLogs(logRule, page)}
+        />
+      </Dialog>
     </Dialog>
   );
 }

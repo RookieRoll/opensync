@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { getJobGroups, jobDelete, jobGetJob, jobPost, jobPut, openListGet } from "@/api/job";
 import { FileSizeRange, validateFileSizeRange } from "@/components/FileSizeRange";
 import { JobGroupsDialog, type JobGroup } from "@/components/JobGroupsDialog";
+import { JobLastRun, type LastTask } from "@/components/JobLastRun";
 import { JobLinksDialog } from "@/components/JobLinksDialog";
 import { PathPicker } from "@/components/PathPicker";
 import {
@@ -49,6 +50,7 @@ export interface Job {
   maxFileSize: number | null;
   groupId: number | null;
   groupName?: string;
+  lastTask?: LastTask | null;
   [key: string]: unknown;
 }
 
@@ -442,6 +444,12 @@ export default function JobListPage() {
       <Detail label={t("home.excludeRules")} value={row.exclude || t("home.noLimit")} />
       <Detail label={t("home.fileSizeFilter")} value={sizeText(row)} />
       <Detail label={t("common.createdAt")} value={row.createTime ? parseTime(row.createTime as number) : "--"} />
+      <div style={{ gridColumn: "1 / -1" }}>
+        <div className="small muted" style={{ marginBottom: 4 }}>
+          {t("home.lastRun")}
+        </div>
+        <JobLastRun task={row.lastTask} />
+      </div>
     </div>
   );
 
@@ -463,7 +471,7 @@ export default function JobListPage() {
               {t("home.disableAll")}
             </Button>
             <Button size="small" onClick={() => navigate("/home/task")}>
-              {t("menu.home")} · {t("task.jobDetail")}
+              {t("task.records")}
             </Button>
           </div>
           <div className="row">

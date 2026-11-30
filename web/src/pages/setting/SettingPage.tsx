@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { marked } from "marked";
+
+import guideEn from "@/content/api-key.en.md?raw";
+import guideZh from "@/content/api-key.zh-CN.md?raw";
+import { useLocale } from "@/i18n";
 
 import { applyHttps, changeApiKey, clearHttpsCertificate, getApiKeyStatus, getHttpsStatus, getSettings, updateSettings } from "@/api/settings";
 import { putUser } from "@/api/user";
@@ -131,7 +136,9 @@ export default function SettingPage() {
   const [account, setAccount] = useState({ userName: "", oldPasswd: "", passwd: "", passwd2: "" });
   const [accountErrors, setAccountErrors] = useState<Record<string, string | undefined>>({});
   const [passwordDialog, setPasswordDialog] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const locale = useLocale();
 
   const loadSettings = useCallback(async () => {
     try {
@@ -428,8 +435,26 @@ export default function SettingPage() {
         )}
       </div>
 
-      <ApiKeyRow scope="general" title={t("apiKey.title")} />
-      <ApiKeyRow scope="exec" title={t("apiKey.executeTitle")} />
+      <div className="card">
+        <div className="row row--between" style={{ marginBottom: 10 }}>
+          <h2 className="card__title" style={{ margin: 0 }}>
+            {t("apiKey.groupTitle")}
+          </h2>
+          <Button size="small" onClick={() => setGuideOpen(true)}>
+            {t("apiKey.help")}
+          </Button>
+        </div>
+        <ApiKeyRow scope="general" title={t("apiKey.title")} />
+        <ApiKeyRow scope="exec" title={t("apiKey.executeTitle")} />
+      </div>
+
+      <Dialog open={guideOpen} title={t("apiKey.helpTitle")} onClose={() => setGuideOpen(false)} size="lg" footer={<Button onClick={() => setGuideOpen(false)}>{t("apiKey.close")}</Button>}>
+        <div
+          className="markdown-body"
+          // Static guide shipped with the bundle, not user input.
+          dangerouslySetInnerHTML={{ __html: marked.parse(locale === "en" ? guideEn : guideZh) as string }}
+        />
+      </Dialog>
 
       <ProgramUpdate />
 
