@@ -51,16 +51,14 @@ func TestAlistMkdir(t *testing.T) {
 	// 3. An existing child name is refused. The engine lists bare names, so the
 	//    comparison must be against the name, not against the resolved path.
 	//
-	//    Known gap: engines.CreateDirectory compares the bare names returned by
-	//    FilePathList (/photos -> ["photos"]) against the resolved child path
-	//    ("/photos/photos"), so the guard never fires and the engine is asked to
-	//    create the directory again. The frozen custom.createDirectory compares the
-	//    bare name. Recorded in NOTES-w8.md; the fix is out of scope for a
-	//    test-only slice.
-	t.Run("duplicate name is refused", func(t *testing.T) {
-		t.Skip("known gap: duplicate-name guard compares a resolved path against bare engine names; " +
-			"see NOTES-w8.md \"alist mkdir 重名守卫失效\"")
-	})
+	//    FilePathList reports bare child names (/photos -> ["photos"]), so the
+	//    guard has to compare the requested name, not the resolved child path.
+	if body := mkdir("/photos", "photos"); body["code"] != float64(500) || body["msg"] == "" {
+		t.Fatalf("duplicate name must be refused: %v", body)
+	}
+	if *mkdirBody != "" {
+		t.Fatalf("a refused duplicate must not reach the engine: %q", *mkdirBody)
+	}
 
 	// 4. A fresh name is created through the engine and returned with a trailing
 	//    slash, which is what the frozen client echoes back into the picker.

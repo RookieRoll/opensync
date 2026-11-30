@@ -312,8 +312,11 @@ func (s *Service) CreateDirectory(ctx context.Context, id int64, parent, name st
 	if err != nil {
 		return "", err
 	}
+	// FilePathList reports bare child names, so the guard compares the requested
+	// name against them; comparing the resolved child path would never match and
+	// would let the same directory be created twice.
 	for _, entry := range entries {
-		if strings.TrimSuffix(entry.Path, "/") == strings.TrimSuffix(path, "/") {
+		if strings.TrimSuffix(entry.Path, "/") == name {
 			return "", fail("directory_name_exists")
 		}
 	}

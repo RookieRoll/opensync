@@ -121,13 +121,19 @@ Lark 卡片、模板化自定义请求（$title/$content 与 url/header/body 插
 
 ## 未完成 / 未覆盖
 
-- **alist mkdir 重名守卫失效（本轮测试暴露的缺陷，未修）**：TestAlistMkdir 的另外三条
-  （相对父路径拒绝、"/" 禁建、新建返回 path+"/" 并真的调用 /api/fs/mkdir）通过；但重名不拒绝。
-  原因：engines.CreateDirectory 拿 client.FilePathList 返回的**裸名字**（/photos -> ["photos"]）
-  去和**解析后的子路径**（"/photos/photos"）比较，永远不相等，于是又让引擎建了一次。
-  冻结的 custom.createDirectory 比的是裸 name。修法：把比较改成
-  path.Base(childPath) 与 entry.Path（去掉尾斜杠）比，或直接比 name 与 entry.Path。
-  该子用例目前是 t.Skip 并指到本节，避免在只加测试的切片里改变行为。
+- **alist mkdir 重名守卫：发现 -> 修复 -> 用例守护（已闭环）**
+  - 发现：TestAlistMkdir 补上第四条断言后暴露——同名子目录被重复创建并返回 code 200，
+    而冻结的 custom.createDirectory 会拒绝。根因是 engines.CreateDirectory 拿
+    client.FilePathList 返回的**裸名字**（/photos -> ["photos"]）去和**解析后的子路径**
+    （"/photos/photos"）比较，永远不相等，守卫从不触发。
+  - 修复：只改那一处比较口径，改成 strings.TrimSuffix(entry.Path, "/") == name。
+    调用链、错误消息、返回的 "path + '/'" 都没动。
+  - 修前：parent=/photos, name=photos -> code 200，data "/photos/photos/"，引擎收到 mkdir 请求。
+    修后：同一次请求 -> code 500 + directory_name_exists，且断言引擎一次都没被调用。
+  - 同类检查：grep 了 entry.Path / entry.Name == name / 各驱动 Mkdir 守卫，其余四处
+    （browse.go 的 folderListing 与 aliyun 建目录、mounts.go 的 crypt 目标逐级存在、
+    storage/driver.go 的 EntryKind 经由 SplitPath 取裸名）都是裸名对裸名，无同类缺陷。
+  - 守护：TestAlistMkdir 四条断言全部真跑，不再有 t.Skip。
 - aliyunAuthStart / aliyunAuthPoll 已补 6 个用例（pending->authorized、error 传播并丢弃会话、
   未知状态、授权服务 4xx/5xx 传播、HTTPS/未配置校验、过期清理与跨引擎句柄），实现与断言一致，
   无偏离。
