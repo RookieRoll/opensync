@@ -8,6 +8,8 @@ common:
   edit: Edit
   delete: Delete
   cancel: Cancel
+  close: Close
+  refresh: Refresh
   confirm: Confirm
   operate: Actions
   back: Back
@@ -45,6 +47,7 @@ login:
   userNameRule: Please enter username
   passwd: Please enter password
   passwdRule: Please enter password
+  passwdLabel: Password
   rememberPassword: Remember password
   forgot: Forgot password?
   resetTitle: Reset Password
@@ -291,6 +294,7 @@ task:
   mobileHistory: Task History
   mobileRecord: Task
   noTask: No tasks
+  records: History
   serial: No.
   status: Status
   progress: Task progress (see legend below, count)
@@ -394,6 +398,7 @@ engine:
   addDirectory: Add Directory
   editDirectory: Edit Directory
   directoryEmpty: No directories yet. Add the first one.
+  select: Select
   mountName: Directory Name
   mountNamePlaceholder: Top-level directory name used in job paths
   driverType: Storage Type
@@ -634,6 +639,7 @@ apiKey:
   copied: Copied
   close: Close
 https:
+  setting: HTTPS certificate
   enable: Enable HTTPS
   port: HTTPS port
   invalidPort: Choose a port from 1 to 65535 other than the HTTP port or 8024.
@@ -713,6 +719,11 @@ programUpdate:
   arch: Processor architecture
   currentVersion: Current version
   upToDateTag: Up to date
+  version: 'Current version: {version}'
+  check: Check for updates
+  latest: Latest version
+  releases: Load available versions
+  noVersion: Select a version to install first
   latestVersionTag: "Latest: {version}"
   onlineTitle: Online update
   manualTitle: Manual update
@@ -774,3 +785,10 @@ programUpdate:
   complete: Update complete. The new page has loaded.
   stopWait: Stop waiting
   reload: Reload now
+
+a11y:
+  language: Language
+  theme: Toggle light and dark theme
+  expandAside: Expand sidebar
+  collapseAside: Collapse sidebar
+  notImplemented: Not implemented; unavailable in this version
