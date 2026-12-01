@@ -36,8 +36,12 @@ data/
   trust.db               # 已停用，保留不删
 ```
 
-- 缺少任何一个文件都**启动失败**（宁可起不来，也不返回半份清单）。
-- 上线前的更新流程：把 `auth` 分支上的三份文件同步到 `release-metadata/` 再重启服务。
+- 这个目录是**可选**的，内容由发布链生成（`publish-auth.yml` → `scripts/publish-release-meta.sh`
+  写入 `auth` 分支 → `auth-pages.yml` 部署）。全新部署不必先拷任何文件：目录不存在或缺少某个
+  文件时，服务照常启动，缺的那一路返回冻结语义的空清单（`entries: []`、`versions: []`），
+  启动日志按文件记一条 `level=WARN ... serving an empty manifest`。
+- 文件存在但内容损坏（JSON 无法解析、字段非法）仍然**启动失败**——那是部署故障，不能当空清单。
+- 上线新版本时的可选流程：把 `auth` 分支上的三份文件同步到 `release-metadata/` 再重启服务。
 
 ## 3. 旧 `trust.db`
 

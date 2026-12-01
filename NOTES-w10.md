@@ -86,6 +86,29 @@ GET  /logo.ico -> 200
 `grant_type=refresh_token`）；回调模式（二维码创建失败时 `mode=callback` → `/v1/aliyun/callback`
 200 → 状态 `authorized` → 领取成功 → 二次领取 404）。
 
+### 首次启动：空数据目录（不阻塞部署）
+
+`data/release-metadata/` 不存在时进程照常起来，逐文件记 warning：
+
+```
+level=WARN msg="Release metadata not published yet; serving an empty manifest" file=auth.json directory=.../release-metadata
+level=WARN msg="Release metadata not published yet; serving an empty manifest" file=auth-dev.json directory=.../release-metadata
+level=WARN msg="Release metadata not published yet; serving an empty manifest" file=latest.json directory=.../release-metadata
+level=INFO msg="TaoSync API service listening" address=127.0.0.1:8031 release_metadata=.../release-metadata ...
+```
+
+同一实例上 `/auth.json`、`/auth-dev.json`、`/latest.json`、`/health`、`/v1/stats` 全部 200，
+三份清单都是冻结语义的空结构（`"entries": []` / `"versions": []`，仍带默认 `downloadSources`）。
+
+文件存在但内容损坏时**启动失败**（实测）：
+
+```
+ERROR taosync-api stopped error="auth.json is not a valid release manifest: invalid manifest"   exit=1
+```
+
+对应用例：`TestEmptyMetadataDirectoryStartsWithEmptyManifests`、
+`TestMalformedMetadataFailsLoudly`（`internal/apisrv/metadata_test.go`）。
+
 ## 5. 旧 `trust.db`
 
 服务启动并跑完上述全部请求后，样本文件 sha256 前后一致：
@@ -103,24 +126,22 @@ GET  /logo.ico -> 200
 `TRUST_ORIGINS` 与 `platform_target`，判定逻辑未改）：
 
 ```
-latest.json rows: [('v0.5.13','darwin-arm64',…), ('v0.5.13','linux-amd64',…), ('v0.5.13','windows-amd64',…)]
-auth.json rows  : 同上
-auth-dev.json rows: [('v0.5.14-dev-build1','linux-amd64',0x5ab8…)]
+served sha for linux-amd64: 0bf8819361476dd9645ba6c9d7eabcdb04de0cb9ae391ff15f4ee52035ad0d4b
 correct digest                             -> accept
-correct digest, explicit version           -> accept
-digest only in auth.json                   -> accept          # latest 未含该 arch，回退 auth.json 命中
-digest only in auth-dev.json               -> accept          # 第二跳未命中，第三跳 auth-dev.json 命中
+digest only in auth.json                   -> accept
+digest only in auth-dev.json               -> accept
 wrong architecture                         -> update_arch_mismatch
 wrong digest                               -> update_not_trusted
 wrong expected version                     -> update_version_mismatch
 all sources unreachable                    -> update_trust_unavailable
-all sources wrong digest                   -> update_trust_unavailable
 ```
 
-两处回退是真跑出来的，不是推断：`digest only in auth.json` 用 `latest.json` 不含的 arch（
-`darwin-arm64` 只出现在 auth.json 的构造场景）；`digest only in auth-dev.json` 用 dev 行的
-`5ab88246…`，先确认它不在 latest/auth 的 sha 集合里再校验。结论：客户端校验仍然只依赖三份
-静态元数据，没有任何一条校验只能从退役的推送端点取得。
+两处回退是真跑出来的：`digest only in auth.json` 用只出现在 `auth.json` 的 `darwin-arm64` 行，
+`digest only in auth-dev.json` 用 dev 行的 `5ab88246…`（脚本先断言它不在 latest/auth 的 sha
+集合里）。三条失败路径（错 arch / 错 sha / 缺行）分别落到 `update_arch_mismatch` /
+`update_not_trusted` / `update_trust_unavailable`，与冻结语义一致，且连跑三次结果相同。
+
+结论：客户端校验仍然只依赖三份静态元数据，没有任何一条校验只能从退役的推送端点取得。
 
 ## 7. 发布链实测
 
@@ -135,8 +156,10 @@ all sources wrong digest                   -> update_trust_unavailable
 ## 8. 主观取舍
 
 1. **元数据从数据库改为文件**：为了不再需要 `trust.db`，服务改成启动时读
-   `data/release-metadata/`。代价是运维要同步一次文件；好处是彻底去掉写路径和 SQLite 依赖面。
-   缺文件即启动失败，避免“起了但老清单”的静默降级。
+   `data/release-metadata/`，彻底去掉写路径与 SQLite 依赖面。该目录**可选**：缺失时不是启动
+   失败，而是按冻结语义对外提供空清单（`entries: []` / `versions: []`）+ 启动日志 warning，
+   这样全新部署或还没拷元数据的实例照常起来；只有文件存在但 JSON/字段非法才拒绝启动，避免
+   把真实故障当空清单。
 2. **`New()` 多了 metadata 参数**：没有塞进 `Config`，因为它是启动时加载的内容而不是配置。
    测试传入 nil 时 `/latest.json` 等返回 500，不会误 404。
 3. **首页保留但清空语义**：`/` 与 `/index.html` 保留为极简说明页（列出三份元数据链接），
@@ -147,39 +170,52 @@ all sources wrong digest                   -> update_trust_unavailable
 
 ## 9. 复现命令
 
+都可以从已入库的内容重跑；第 2、3 步需要一个放好三份元数据的服务实例。
+
 ```sh
-# 1. 库与端点
+# 1. 库与端点（已入库的用例即覆盖 404、元数据原样返回、旧库不被打开）
 go build ./... && go vet ./...
 go test ./internal/releasemeta ./internal/apisrv
+bash scripts/run-backend-tests.sh          # 全量 17 个包，CI 同一入口
 
-# 2. 端点 404 与其余能力（需要 .w10-tmp/run/config.yaml 与本轮生成的 release-metadata/）
-go build -o .w10-tmp/taosync-api.exe ./cmd/taosync-api
+# 2. 起一个本地实例：把 auth 分支的三份文件放进 data/release-metadata/ 再启动
+go build -o /tmp/taosync-api ./cmd/taosync-api
+/tmp/taosync-api -config data/config.yaml
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
-  --data '{"entries":[]}' http://127.0.0.1:8099/v1/trust/manifest   # 404
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8099/v1/trust/manifest  # 404
-curl -s http://127.0.0.1:8099/v1/stats                              # 旧 sync-stats.db 的累计值
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8099/latest.json
+  --data '{"entries":[]}' http://127.0.0.1:8030/v1/trust/manifest   # 404
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8030/v1/trust/manifest  # 404
+curl -s http://127.0.0.1:8030/v1/stats                              # 旧 sync-stats.db 的累计值
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8030/latest.json
 
-# 3. 客户端判定顺序（冻结 programUpdate.verify_digest）
-python .w10-tmp/verify-order.py http://127.0.0.1:8095 http://127.0.0.1:8099
-python .w10-tmp/verify-dev.py http://127.0.0.1:8095
+# 3. 客户端判定顺序（冻结 service/system/programUpdate.py，需把 origin 指向上面的实例）
+python - <<'PY'
+import asyncio, sys
+sys.path.insert(0, '.')
+from service.system import programUpdate as update
+update.TRUST_ORIGINS = ('http://127.0.0.1:8030',)
+update.platform_target = lambda: 'linux-amd64'
+try:
+    asyncio.run(update.verify_digest('<served sha256>'))
+    print('accept')
+except Exception as exc:
+    print(type(exc).__name__, exc)
+PY
 
-# 4. 发布链
+# 4. 发布链（静态）
 bash -n scripts/publish-release-meta.sh
-python -c "import yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in ['publish-auth.yml','auth-pages.yml']]"
-bash .w10-tmp/rehearse.sh      # 临时裸仓库：快进 / 幂等 / 并发冲突重试
-
-# 5. 全量后端
-bash scripts/run-backend-tests.sh
+python -c "import yaml; [yaml.safe_load(open(p, encoding='utf-8')) for p in ['.github/workflows/publish-auth.yml','.github/workflows/auth-pages.yml']]"
+git grep -n 'v1/trust/manifest\|TRUST_API_KEY\|publish-trust' -- .github scripts   # 空
 ```
 
-`.w10-tmp/` 是本轮验证用的临时工作目录（合成资产、生成器、假上游、临时仓库），**不入库**。
+发布链的临时裸仓库演练（合成资产 → 生成三份文件 → 首跑/复跑/并发冲突后推送）用一次性脚本完成，
+未入库；其结论就是第 7 节列出的三件事，脚本逻辑与 `scripts/publish-release-meta.sh` 本身无关
+（演练里只把它当被测对象，用 stub 顶替 `cmd/taosync-release split`）。
 
 ## 10. 未完成 / 转交
 
-- `cmd/taosync-release split` 目前仍是三输出的 CLI（W6 拥有），本轮的
-  `scripts/publish-release-meta.sh` 已按“只取其中三份、路径固定”的形态调用。若 W6 改成只输出
-  `latest.json`，需要同步调整该脚本的 `split` 调用与 `mktree` 内容（脚本内注释已标出位置）。
+- ~~`cmd/taosync-release split` 三输出待改单输出~~：**已定不改**。业主确认三份元数据都必须发布
+  （客户端在 `latest.json` 未覆盖目标 arch 时会回退读 `auth.json` / `auth-dev.json`），
+  `scripts/publish-release-meta.sh` 现有的三输出调用与 `mktree` 三件内容就是最终形态。
 - `publish-r2.py`、`release-checksums.py`、`controller/updateController.py`、
   `service/system/programUpdate.py` 仍 `import apiServer.trust_manifest`（冻结参照保留，本轮不动）。
   它们属于 Python 侧基线，Go 端 `internal/releasemeta` 与它们语义一致。

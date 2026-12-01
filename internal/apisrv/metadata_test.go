@@ -198,13 +198,74 @@ func TestRetiredRegistryLeavesLegacyDatabaseAlone(t *testing.T) {
 	}
 }
 
-// TestMetadataMissingFailsLoudly keeps a broken deployment a start-up error.
-func TestMetadataMissingFailsLoudly(t *testing.T) {
-	if _, err := LoadReleaseMetadata(t.TempDir()); err == nil {
-		t.Fatal("an empty metadata directory must not start")
+// TestEmptyMetadataDirectoryStartsWithEmptyManifests covers a fresh deployment: no
+// directory, no copy step, and the three endpoints still answer 200 with the frozen empty
+// documents (an empty entries list, not an error).
+func TestEmptyMetadataDirectoryStartsWithEmptyManifests(t *testing.T) {
+	fake := newFakeAliyun(t)
+	config := testConfig(t, fake)
+	// The directory does not exist at all: the service must still start.
+	config.ReleaseMetadataPath = filepath.Join(t.TempDir(), "absent")
+	_, httpServer := newTestServer(t, config)
+	client := httpServer.Client()
+
+	metadata, err := LoadReleaseMetadata(config.ReleaseMetadataPath)
+	if err != nil {
+		t.Fatalf("an unpublished metadata directory must not block start-up: %v", err)
 	}
-	partial := releaseMetadataDir(t, "{\"entries\":[]}", "", "")
-	if _, err := LoadReleaseMetadata(partial); err == nil {
-		t.Fatal("a missing channel must not start")
+	if len(metadata.Warnings()) != 3 {
+		t.Fatalf("warnings = %v, want one per channel", metadata.Warnings())
+	}
+
+	for target, kind := range map[string]string{
+		"/auth.json":     "stable",
+		"/auth-dev.json": "dev",
+		"/latest.json":   "latest",
+	} {
+		response := do(t, client, http.MethodGet, httpServer.URL+target, "", nil)
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d, want 200 with an empty manifest", target, response.StatusCode)
+		}
+		body := readBody(t, response)
+		raw, err := metadata.Channel(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != string(raw) {
+			t.Fatalf("%s is not the frozen empty manifest", target)
+		}
+		if kind == "latest" {
+			version, rows, downloads, err := releasemeta.ParseLatestDetails([]byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if version != "" || len(rows) != 0 || len(downloads.Versions) != 0 {
+				t.Fatalf("empty latest = %q %d %d", version, len(rows), len(downloads.Versions))
+			}
+			continue
+		}
+		rows, err := releasemeta.ParseBuilds([]byte(body))
+		if err != nil {
+			t.Fatalf("%s is not a valid manifest: %v", target, err)
+		}
+		if len(rows) != 0 {
+			t.Fatalf("%s rows = %+v, want none", target, rows)
+		}
+	}
+}
+
+// TestMalformedMetadataFailsLoudly keeps a broken deployment a start-up error: a document
+// that exists but does not decode is never silently replaced by an empty one.
+func TestMalformedMetadataFailsLoudly(t *testing.T) {
+	stable, dev, latest := publishedMetadata(t)
+	for name, channels := range map[string][3]string{
+		"not json":   {"not-json", dev, latest},
+		"not object": {"[]", dev, latest},
+		"bad entry":  {stable, dev, "{\"entries\":[null]}"},
+		"bad latest": {stable, dev, "{\"downloads\":true}"},
+	} {
+		if _, err := LoadReleaseMetadata(releaseMetadataDir(t, channels[0], channels[1], channels[2])); err == nil {
+			t.Fatalf("%s: malformed metadata was accepted", name)
+		}
 	}
 }

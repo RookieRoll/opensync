@@ -46,8 +46,10 @@ docker run --rm -it --platform linux/386 --security-opt seccomp=unconfined <镜�
 - 构建上下文是**仓库根目录**（Go 阶段需要 `go.mod`、`cmd/taosync-api`、`internal/**`）。
 - `golang:1.27` 阶段 `CGO_ENABLED=0` 编译 `cmd/taosync-api`；运行阶段只留 `/app/taosync-api`。
 - `logo.ico` 已由 `go:embed` 打进二进制，镜像内不再拷贝该文件。
-- 三份更新元数据（`latest.json`、`auth.json`、`auth-dev.json`）由发布链生成，服务启动时从
-  配置目录下的 `release-metadata/` 只读加载；缺失即启动失败，不会回退到任何数据库。
+- 三份更新元数据（`latest.json`、`auth.json`、`auth-dev.json`）由发布链生成（`auth` 分支 →
+  Pages，同时是客户端读取的地址），服务启动时从配置目录下的 `release-metadata/` 只读加载。
+  该目录**可选**：没有拷进来时服务照常启动，三个端点返回空清单（`entries: []`）并在启动日志
+  记一条 warning；只有文件存在但内容损坏才会启动失败。
 - 旧 `data/trust.db`（构建授信登记库）不再被读取或写入：文件保留在原处，可手工归档。
 - 端口 `8030`，数据目录 `/app/data`，配置 `data/config.yaml`。
 

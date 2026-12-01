@@ -57,8 +57,9 @@ func (s *Server) logo(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(logoICO)
 }
 
-// manifest serves one published channel. A missing file is a deployment fault, not a
-// request fault, so it stays a 500 like the frozen snapshot failures did.
+// manifest serves one published channel. A channel without a published document is
+// already replaced by the frozen empty manifest at start-up, so only an unconfigured
+// server (nil metadata, tests only) can fail here.
 func (s *Server) manifest(kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var raw []byte
