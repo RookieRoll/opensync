@@ -1,0 +1,76 @@
+{
+  "schema": "taosync-candidate-evidence/1",
+  "generatedAt": "2026-11-30T06:17:22Z",
+  "candidate": {"sha": "237876cecda3ecdb09196bfde55160ca110f6b82", "branch": "jusda-cd-d-qinhao/ts-candidate", "version": "v0.5.3-dev-test-build6", "trackedFilesDirty": false, "trackedFilesDirtyCount": 0},
+  "host": {"os": "MINGW64_NT-10.0-22631 3.6.10-5a1665c8.x86_64 x86_64", "name": "CD-VDI-G1704050", "cpus": 6},
+  "toolchain": {"go": "go1.27.4", "node": "v26.10.0", "npm": "12.2.2"},
+  "evidenceScript": {"path": "scripts/candidate-evidence.sh", "sha256Prefix16": "7ef181d5898c4ce2"},
+  "artifacts": [
+    {"kind":"main","target":"darwin-amd64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-darwin-amd64","bytes":12331088,"sha256":"a6f5bb5c37ec753da2ebe51841d8400fd12ab7e50a2253e46d58cef07318c335"},
+    {"kind":"main","target":"darwin-arm64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-darwin-arm64","bytes":11671026,"sha256":"373d130160e392bd359103e02625c7aa13149c1b11e20fb71099ffc4a24d0041"},
+    {"kind":"main","target":"linux-386","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-linux-386","bytes":11833504,"sha256":"cbdeba3fba6d4af8f9e23e6f7c967f0479dfc34b01630f1ac711910032c1b79a"},
+    {"kind":"main","target":"linux-amd64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-linux-amd64","bytes":12267680,"sha256":"c8cfaaf3a578833a0ef3fc43ec528a8ee44879172260a65da658a0c05f4e0503"},
+    {"kind":"main","target":"linux-arm-v6","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-linux-arm-v6","bytes":12255392,"sha256":"12cdddb2fa9feff3a7fd33cbf612f732f89a21027a40d4d714d057b68f7d5837"},
+    {"kind":"main","target":"linux-arm-v7","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-linux-arm-v7","bytes":12124320,"sha256":"7b30495efbc20d161095c5a8c08158d34127c6efebcbe9096e23d58324ded5f1"},
+    {"kind":"main","target":"linux-arm64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-linux-arm64","bytes":11600032,"sha256":"f352b2a27bf189311e2e0daed8c262b9de3bd3901afbd79a38e9ca39911a4331"},
+    {"kind":"main","target":"linux-ppc64le","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-linux-ppc64le","bytes":12124320,"sha256":"0caf00c22f8591db0ff2eb26453e35107f785b9f5977ec3745e35c78cb431742"},
+    {"kind":"main","target":"linux-s390x","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-linux-s390x","bytes":12910752,"sha256":"8aab9a986374adcfc53ce556b1aee58131a7e58c7fb00e4ad735eac7173aacf1"},
+    {"kind":"main","target":"windows-amd64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-windows-amd64.exe","bytes":12364800,"sha256":"6f5fca1bd12a294b05e4a744e6bfa8bae2ef2013ac390277997959d7c2bb2779"},
+    {"kind":"main","target":"windows-arm64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-v0.5.3-dev-test-build6-windows-arm64.exe","bytes":11458048,"sha256":"7aa0c346b601a35085805889edb22ceb347c1425e9ef8279bba960644f680fed"},
+    {"kind":"api","target":"linux/amd64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-api-linux-amd64","bytes":12521632,"sha256":"7c11e644ebf8ba0f2810ed1e5721eb4bb85feb26e7ecd3a09084376d226b8192"},
+    {"kind":"api","target":"windows/amd64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-api-windows-amd64.exe","bytes":12627456,"sha256":"3149979d4115fd8cd5a4e34519a975de8aae2736b74d26b2c147d47c66ee3584"},
+    {"kind":"api","target":"darwin/arm64","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-api-darwin-arm64","bytes":11901634,"sha256":"7a88145d201f4ad9b3f2ce5c9ac09571b5fa81c32a529187867474e44e998a0a"},
+    {"kind":"web-dist","target":"whole-dist","path":"web/dist","bytes":1121468,"sha256":"22a01636278e26bd20f3e0441a5e20da6ddc29743ef20f3cf0c9f695939715c7"},
+    {"kind":"main-placeholder","target":"host","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-plain.exe","bytes":12364800,"sha256":"ce80c350fd774f270e53c55b2deea14e8cd5f0e72be71432f7755a2d44e59eaf"},
+    {"kind":"main-embedded","target":"host","path":"/tmp/candidate-evidence.vAT2KY/bin/taosync-embedded.exe","bytes":13473280,"sha256":"4bf84aa1f379e00cb26ad01ad33bc23998e99258b45fa71a1378f2b0702618a0"}
+  ],
+  "webDist": {
+    "files": 17,
+    "bytes": 1121468,
+    "digest": "22a01636278e26bd20f3e0441a5e20da6ddc29743ef20f3cf0c9f695939715c7",
+    "entries": [
+      {"path":"alist.svg","bytes":2676,"sha256":"1e999861f7eb17b364033e13744f5d67d3c9714c55c73339eac423d77505c2ac"},
+      {"path":"assets/DigitalNumbers-het9gY3E.ttf","bytes":20984,"sha256":"de9e0cfb83bc10ac6fad876f35d8f381a3ff07f5ca9925919e9d32f980bc9d49"},
+      {"path":"assets/index-7Fyy3eHI.css","bytes":19541,"sha256":"e9b2bbcc37d394c60bea30e0c6a2489893e65b749d76998bc4dffd630cf093cd"},
+      {"path":"assets/index-B-QwMTQa.js","bytes":537357,"sha256":"d698c30cd6e1d4d65e0b7beec4e35adf2d6f20ea106e4d3e078d5f709a6d485c"},
+      {"path":"assets/login-bg-CjOYTmMU.jpg","bytes":388988,"sha256":"c0f5dd29a404ad372c46d31536c1f928678291eac1c033c86ea64501d4a1dc52"},
+      {"path":"index.html","bytes":425,"sha256":"8f247d587c14efd00bd5e07cc75e2841f155a5f7d366827baa4103a9d5ca923b"},
+      {"path":"logo-128-128.png","bytes":13786,"sha256":"7a5277a3eeeaa8cacd42cef28ef36ada79b279c391505e2e843dec62c23288db"},
+      {"path":"logo.png","bytes":13786,"sha256":"7a5277a3eeeaa8cacd42cef28ef36ada79b279c391505e2e843dec62c23288db"},
+      {"path":"notify/0.png","bytes":8686,"sha256":"0d0be6a8b4c063084c31248325151bd65710194ae6f9c546720241d42bf45dbb"},
+      {"path":"notify/1.png","bytes":1168,"sha256":"87199d16d8ec1b4c1dfb76a89d87d12ca844c9b8c949e0d0babccfcb9215514c"},
+      {"path":"notify/2.png","bytes":8578,"sha256":"33a5090246849b817626e218af81eb5fb95cb0174568cbcdb1b27214ee6ff087"},
+      {"path":"notify/3.png","bytes":45201,"sha256":"368da975b6f74628ad284b11a52b145eacef88da2fb2e424e08359245d4b926f"},
+      {"path":"notify/4.png","bytes":24156,"sha256":"65fcb1387d60eece872d774fbc2ecabd8b9efecef8a210df11cea0913ee3a034"},
+      {"path":"notify/6.png","bytes":7260,"sha256":"c214e2797f5fb9724df25598b752401c6d443d8fb13942d46b6fed5523899e50"},
+      {"path":"notify/7.png","bytes":17502,"sha256":"4edcf76730f6e6e6f13831779ac0e2718fa2e8a4241c6e2e136187c30713e906"},
+      {"path":"notify/8.png","bytes":10930,"sha256":"1b701a98542166bac89a7bcbc5ac5106541e27b975920ebf2d52852e097651bd"},
+      {"path":"notify/sources.json","bytes":444,"sha256":"6678821f74961a4d6745e3d8dad27e13e8305e839ec5e08230ae196657cecf0e"}
+    ]
+  },
+  "tests": [
+    {"suite":"go","packagesOk":13,"packagesFailed":0,"cases":135,"failed":0,"skipped":3,"elapsedSeconds":33,"result":"pass"},
+    {"suite":"npm","packagesOk":10,"packagesFailed":0,"cases":41,"failed":0,"skipped":0,"elapsedSeconds":0,"result":"pass"}
+  ],
+  "smokes": [
+    {"entry":"web","check":"GET /","expected":"200 + no-store","actual":"000000 + none","result":"fail","note":"embedded dist"},
+    {"entry":"web","check":"GET /index.html","expected":"200 + no-store","actual":"000000 + none","result":"fail","note":""},
+    {"entry":"web","check":"GET /assets/index-B-QwMTQa.js","expected":"200","actual":"000000","result":"fail","note":"real dist asset"},
+    {"entry":"web","check":"GET /assets/missing-candidate-probe.js","expected":"404, no SPA fallback","actual":"000000","result":"fail","note":""},
+    {"entry":"desktop","check":"GET / (product boots)","expected":"200","actual":"000000","result":"fail","note":"windows/amd64 product"},
+    {"entry":"desktop","check":"POST /svr/noAuth/login","expected":"code 200","actual":"code none","result":"fail","note":"admin / temp password"},
+    {"entry":"apiServer","check":"GET /health","expected":"200 status=ok","actual":"000000 ","result":"fail","note":""},
+    {"entry":"apiServer","check":"GET /v1/stats","expected":"200 JSON totals","actual":"000000 ","result":"fail","note":""},
+    {"entry":"apiServer","check":"GET /latest.json","expected":"200 manifest JSON","actual":"000000","result":"fail","note":"empty registry on a fresh data dir"},
+    {"entry":"docker","check":"docker build / container","expected":"n/a","actual":"not run","result":"excluded","note":"排除，见业主决定：远程 docker 引擎、容器端口本机不可达"}
+  ],
+  "verification": {
+    "buildMatrixTargets": 11,
+    "smokesPassed": 0
+0,
+    "smokesChecked": 9,
+    "trackedFilesUnchanged": true,
+    "docker": "excluded-by-owner-decision",
+    "failures": ["web: GET / was 000000 cache-control 'none'", "web: GET /index.html was 000000 cache-control 'none'", "web: real asset /assets/index-B-QwMTQa.js was 000000", "web: missing asset returned 000000, expected 404", "desktop: login returned code none", "apiServer: /health was 000000 ''", "apiServer: /v1/stats was 000000 ''", "apiServer: /latest.json was 000000"]
+  }
+}

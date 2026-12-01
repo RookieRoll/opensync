@@ -1,5 +1,8 @@
 .idea/
 .vscode/
+# Local agent/tool state; never part of the product.
+.pi/
+.openidea/
 
 tst-*.py
 
