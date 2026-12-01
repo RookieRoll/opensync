@@ -29,8 +29,13 @@ func TempName(suffix string) string {
 // destination observing the internal stop, and a destination that returned
 // successfully has committed.
 func StreamTransfer(ctx context.Context, source Driver, sourcePath string, destination Driver, destinationPath string, size *int64, progress Progress) error {
+	_, err := streamCopy(ctx, source, sourcePath, destination, destinationPath, size, progress)
+	return err
+}
+
+func streamCopy(ctx context.Context, source Driver, sourcePath string, destination Driver, destinationPath string, size *int64, progress Progress) (bool, error) {
 	if err := CheckCancel(ctx); err != nil {
-		return err
+		return false, err
 	}
 	transferCtx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -43,7 +48,7 @@ func StreamTransfer(ctx context.Context, source Driver, sourcePath string, desti
 		sourceErr <- err
 	}()
 
-	_, destinationErr := destination.Upload(transferCtx, destinationPath, reader, size, progress)
+	rapid, destinationErr := destination.Upload(transferCtx, destinationPath, reader, size, progress)
 	if destinationErr != nil {
 		stop()
 	}
@@ -52,31 +57,45 @@ func StreamTransfer(ctx context.Context, source Driver, sourcePath string, desti
 	stop()
 
 	if ctx.Err() != nil {
-		return ErrCancelled
+		return false, ErrCancelled
 	}
 	if destinationErr == nil {
 		if sourceFailure == nil || errors.Is(sourceFailure, ErrCancelled) {
-			return nil
+			return rapid, nil
 		}
-		return sourceFailure
+		return false, sourceFailure
 	}
 	if errors.Is(destinationErr, ErrCancelled) {
 		if sourceFailure != nil && !errors.Is(sourceFailure, ErrCancelled) {
-			return sourceFailure
+			return false, sourceFailure
 		}
-		return ErrCancelled
+		return false, ErrCancelled
 	}
-	return destinationErr
+	return false, destinationErr
 }
 
 // Copy uses a native copy when the source offers one and falls back to a stream.
 func Copy(ctx context.Context, source Driver, sourcePath string, destination Driver, destinationPath string, size *int64, progress Progress) error {
+	_, err := CopyResult(ctx, source, sourcePath, destination, destinationPath, size, progress)
+	return err
+}
+
+// CopyResult also reports a confirmed rapid-upload hit.
+func CopyResult(ctx context.Context, source Driver, sourcePath string, destination Driver, destinationPath string, size *int64, progress Progress) (bool, error) {
+	if src, ok := source.(*AliyunDriver); ok {
+		if dst, ok := destination.(*AliyunDriver); ok && src.apiURL == dst.apiURL {
+			handled, err := src.copyWithinDrive(ctx, sourcePath, dst, destinationPath, progress)
+			if handled || err != nil {
+				return false, err
+			}
+		}
+	}
 	if copier, ok := source.(interface {
 		CopyTo(ctx context.Context, destination Driver, sourcePath, destinationPath string, size *int64, progress Progress) error
 	}); ok && source == destination {
-		return copier.CopyTo(ctx, destination, sourcePath, destinationPath, size, progress)
+		return false, copier.CopyTo(ctx, destination, sourcePath, destinationPath, size, progress)
 	}
-	return StreamTransfer(ctx, source, sourcePath, destination, destinationPath, size, progress)
+	return streamCopy(ctx, source, sourcePath, destination, destinationPath, size, progress)
 }
 
 // Move relocates a file, preferring a native backend move and otherwise copying

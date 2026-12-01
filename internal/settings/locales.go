@@ -1,20 +1,21 @@
 // Package settings holds TaoSync's runtime language state and message catalogue,
 // replacing common/locales.py + common/LNG.py.
 //
-// The catalogue is read from ./locales/*.yaml at start-up, exactly like the
-// frozen implementation (it does not embed the baseline YAML files, so there is
-// one source of truth for translations). Missing files are a start-up error.
+// The release executable carries the bundled catalogue and supports local overrides.
 package settings
 
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+
+	"taosync/locales"
 )
 
 const (
@@ -82,7 +83,12 @@ func LoadCatalogue(dir string) (*Catalogue, error) {
 	if dir == "" {
 		dir = "locales"
 	}
-	entries, err := os.ReadDir(dir)
+	var files fs.FS = os.DirFS(dir)
+	entries, err := fs.ReadDir(files, ".")
+	if errors.Is(err, fs.ErrNotExist) && filepath.Clean(dir) == "locales" {
+		files = locales.Files
+		entries, err = fs.ReadDir(files, ".")
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read locales: %w", err)
 	}
@@ -95,7 +101,7 @@ func LoadCatalogue(dir string) (*Catalogue, error) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		content, readErr := os.ReadFile(filepath.Join(dir, name))
+		content, readErr := fs.ReadFile(files, name)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -172,6 +178,22 @@ func (c *Catalogue) Text(lang, key string) string {
 		return notImplemented[DefaultLang]
 	}
 	return key
+}
+
+// TaskStatus resolves an entry in the ordered task_status locale list.
+func (c *Catalogue) TaskStatus(lang string, status int64) string {
+	lang = c.Normalize(lang)
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, key := range []string{lang, DefaultLang} {
+		values, _ := c.byLang[key]["task_status"].([]any)
+		if status >= 0 && status < int64(len(values)) {
+			if s, ok := values[status].(string); ok {
+				return s
+			}
+		}
+	}
+	return strconv.FormatInt(status, 10)
 }
 
 // Format resolves a key and applies Python-style str.format placeholders: "{}"

@@ -221,13 +221,6 @@ func (r *run) compare(ctx context.Context, srcDir, dstDir, dstRoot, base string,
 		}
 	}
 	target := indexEntries(dstFiles)
-	if r.runner.Job.Method == MethodFullSync && r.runner.Job.UseCacheT && r.internalClient() && hasExtra(srcFiles, dstFiles) {
-		// A cached target may predate an external deletion: re-read it before
-		// deleting anything the source still has.
-		if fresh, err := r.listDir(ctx, listOptions{Path: dstDir, Root: dstRoot, Base: base, Fresh: true}); err == nil {
-			target = indexEntries(fresh)
-		}
-	}
 	for _, entry := range srcFiles {
 		if r.stopped() {
 			return nil
@@ -268,12 +261,13 @@ func (r *run) compare(ctx context.Context, srcDir, dstDir, dstRoot, base string,
 			continue
 		}
 		if !r.needCopy(entry, targetEntry, exists, movePending) {
+			r.checkpoint(entry, dstDir)
 			if r.runner.Job.Method == MethodMove {
 				r.record(r.item(srcDir, dstDir, entry.Name(), entry, TypeMove))
 			}
 			continue
 		}
-		r.queue(entry, srcDir, dstDir, entry.Name())
+		r.queue(entry, srcDir, dstDir, entry.Name(), !exists || entry.SizeOrZero() != targetEntry.SizeOrZero())
 	}
 	return nil
 }
@@ -433,7 +427,7 @@ func (r *run) copyAll(ctx context.Context, srcDir, dstDir, dstRoot, base string,
 			continue
 		}
 		if r.runner.Job.FileSizeAllowed(entry.SizeOrZero()) {
-			r.queue(entry, srcDir, dstDir, entry.Name())
+			r.queue(entry, srcDir, dstDir, entry.Name(), true)
 		}
 	}
 	return nil
@@ -538,7 +532,7 @@ func (r *run) planFromSnapshot(ctx context.Context, stored []Entry, dstRoots []s
 				if err := r.verifyTargetCopies(ctx, []string{dst}, name, entry); err == nil {
 					r.record(r.item(src, dst, name, entry, TypeMove))
 				} else {
-					r.queue(entry, src, dst, name)
+					r.queue(entry, src, dst, name, false)
 				}
 			}
 		}
@@ -570,7 +564,8 @@ func (r *run) planFromSnapshot(ctx context.Context, stored []Entry, dstRoots []s
 			}
 			src, name := EntryLocation(srcRoot, entry.Path)
 			dst, _ := EntryLocation(dstRoot, entry.Path)
-			r.queue(entry, src, dst, name)
+			prior, exists := r.previous[entry.Path]
+			r.queue(entry, src, dst, name, !exists || prior.IsDir || prior.SizeOrZero() != entry.SizeOrZero())
 		}
 	}
 	return nil

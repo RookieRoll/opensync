@@ -10,10 +10,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A published digest must be a full SHA-256, so the fixtures use real ones.
@@ -237,10 +241,71 @@ func TestInstallVerifiedRollsBackWhenTheMarkerCannotBeWritten(t *testing.T) {
 	if err := os.WriteFile(staged, []byte("x"), 0o600); err != nil {
 		t.Fatalf("write staged: %v", err)
 	}
-	if err := service.InstallVerified(staged, "abc", "attempt"); keyOf(err) != "update_write_failed" {
+	if err := service.InstallVerified(staged, goodDigest, "attempt"); keyOf(err) != "update_write_failed" {
 		t.Fatalf("error = %v", keyOf(err))
 	}
-	if _, err := os.Stat(filepath.Join(updateDir, programName())); !os.IsNotExist(err) {
+	name, _ := slotName(goodDigest)
+	if _, err := os.Stat(filepath.Join(updateDir, name)); !os.IsNotExist(err) {
 		t.Fatal("a failed install must not leave an executable behind")
+	}
+}
+func TestOnlineTrustUsesOnlySelectedChannel(t *testing.T) {
+	for _, tc := range []struct{ version, manifest string }{
+		{"v2.0.0", ""}, {"v1.5.0", "/auth.json"}, {"v2.1.0-dev-build1", "/auth-dev.json"},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			service := New(Options{Target: "linux-amd64"})
+			service.SetFetch(func(_ context.Context, url string) ([]byte, error) {
+				if strings.HasSuffix(url, "/latest.json") {
+					return []byte(latestJSON("v2.0.0", [][3]string{{"v2.0.0", "linux-amd64", otherDigest}})), nil
+				}
+				if tc.manifest == "" || !strings.HasSuffix(url, tc.manifest) {
+					t.Errorf("unexpected request %s", url)
+				}
+				return []byte(latestJSON(tc.version, [][3]string{{tc.version, "linux-amd64", goodDigest}})), nil
+			})
+			err := service.VerifyDigest(context.Background(), goodDigest, &tc.version)
+			if tc.manifest == "" {
+				if keyOf(err) != "update_not_trusted" {
+					t.Fatalf("latest digest: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestAutoMirrorRequiresAPackageByte(t *testing.T) {
+	slowCanceled := make(chan struct{})
+	slowStarted := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "bytes=0-0" {
+			t.Error("probe must request a single byte")
+		}
+		switch r.URL.Path {
+		case "/slow":
+			close(slowStarted)
+			<-r.Context().Done()
+			close(slowCanceled)
+		case "/html":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, "<html>")
+		case "/ok":
+			<-slowStarted
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte{1})
+		}
+	}))
+	defer server.Close()
+	svc := New(Options{Client: server.Client()})
+	winner, latency, err := svc.fastestSource(context.Background(), []map[string]any{{"url": server.URL + "/slow"}, {"url": server.URL + "/html"}, {"url": server.URL + "/ok"}})
+	if err != nil || winner["url"] != server.URL+"/ok" || latency < 1 {
+		t.Fatalf("winner=%v latency=%d err=%v", winner, latency, err)
+	}
+	select {
+	case <-slowCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("unused probe still running")
 	}
 }

@@ -19,7 +19,7 @@ func NewTasks(store *repository.Store, registry Scheduler) *Tasks {
 
 // List returns one page of a job's task history with the frozen counters and file
 // statistics folded in.
-func (t *Tasks) List(params map[string]any) (any, error) {
+func (t *Tasks) List(params map[string]any, languages ...string) (any, error) {
 	query := map[string]any{}
 	for key, value := range params {
 		query[key] = value
@@ -69,7 +69,7 @@ func (t *Tasks) List(params map[string]any) (any, error) {
 	// does not stay stale forever.
 	backfill := map[int64]string{}
 	for _, row := range rows {
-		RenderReason(row)
+		RenderReason(row, languages...)
 		taskID := asInt64(row["id"])
 		var taskNum map[string]any
 		if raw, ok := row["taskNum"].(string); ok && raw != "" {
@@ -126,7 +126,7 @@ func (t *Tasks) List(params map[string]any) (any, error) {
 
 // Details returns one page of task items with the retried-run information attached
 // (jobService.getTaskDetails).
-func (t *Tasks) Details(params map[string]any) (any, error) {
+func (t *Tasks) Details(params map[string]any, languages ...string) (any, error) {
 	query := map[string]any{}
 	for key, value := range params {
 		query[key] = value
@@ -146,7 +146,7 @@ func (t *Tasks) Details(params map[string]any) (any, error) {
 		result = []map[string]any{}
 	}
 	for _, row := range result {
-		RenderReason(row)
+		RenderReason(row, languages...)
 	}
 	retryIDs := make([]int64, 0, len(result))
 	for _, row := range result {
@@ -182,7 +182,7 @@ func (t *Tasks) Details(params map[string]any) (any, error) {
 				retry["retryReason"] = row["lastRetryReason"]
 			} else if asInt64(run["status"]) < repository.TaskStatusSuccess {
 				// A retry that is still running reports its live queue state below.
-				if live, ok := t.liveRetry(retryID, asInt64(row["id"])); ok {
+				if live, ok := t.Registry.LiveRetry(retryID, asInt64(row["id"])); ok {
 					for key, value := range live {
 						retry[key] = value
 					}
@@ -190,7 +190,7 @@ func (t *Tasks) Details(params map[string]any) (any, error) {
 					retry["retryReason"] = nil
 				}
 			}
-			row["retry"] = RenderReason(retry)
+			row["retry"] = RenderReason(retry, languages...)
 		}
 	}
 	if _, paged := query["pageSize"]; paged {
@@ -200,10 +200,6 @@ func (t *Tasks) Details(params map[string]any) (any, error) {
 	}
 	return result, nil
 }
-
-// liveRetry reports the queue position of a retry that is still running. The retry
-// body is a later slice, so this build reports nothing rather than a guess.
-func (t *Tasks) liveRetry(retryID, itemID int64) (map[string]any, bool) { return nil, false }
 
 // Remove deletes the items of a finished task (taskService.removeTask).
 func (t *Tasks) Remove(taskID int64) error {
@@ -226,36 +222,10 @@ type RetryRequest struct {
 
 // RetryFiles starts a file-level retry of the failed items of a task
 // (jobService.retryFiles).
-//
-// The retry task body is a later slice: this claims the eligible items and creates
-// the run row, then reports the frozen not-implemented error so the caller learns
-// the claim happened but nothing was transferred. The run row is marked failed with
-// that reason instead of staying "running", so no task can look stuck.
 func (t *Tasks) RetryFiles(req RetryRequest) (map[string]any, error) {
 	source, err := t.Store.TaskByID(req.TaskID)
 	if err != nil {
 		return nil, err
 	}
-	if t.Registry != nil {
-		status, ok := t.Registry.Lookup(source.JobID)
-		if !ok || status.Job().Enable != 1 {
-			return nil, ErrDisabledJob
-		}
-	}
-	retryID, items, err := t.Store.ClaimFileRetries(req.TaskID, source.JobID, req.ItemID, nil)
-	if err != nil {
-		return nil, err
-	}
-	if len(items) == 0 {
-		return map[string]any{"id": nil, "count": 0}, nil
-	}
-	reason := "sync_not_implemented"
-	if retryID != nil {
-		_ = t.Store.SetTaskStatus(*retryID, repository.TaskStatusFailed, &reason, nil)
-	}
-	result := map[string]any{"id": nil, "count": len(items), "notImplemented": true}
-	if retryID != nil {
-		result["id"] = *retryID
-	}
-	return result, ErrSyncNotImplemented
+	return t.Registry.RetryFiles(source.JobID, req)
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
+	"time"
 
 	"taosync/internal/repository"
 )
@@ -406,11 +408,8 @@ func defaultInt(value any) int64 {
 	return asInt64(value)
 }
 
-// Current returns the live progress of the run in progress, if any
-// (jobService.getJobCurrent). The run body is not implemented yet, so the payload
-// only reports what this build can observe: the task id and the items recorded so
-// far. It is an explicit gap, documented in NOTES-w1.md.
-func (s *Service) Current(jobID int64) (map[string]any, error) {
+// Current returns the active task summary or its items for one status tab.
+func (s *Service) Current(jobID int64, filter *int64, languages ...string) (any, error) {
 	status, ok := s.Registry.Lookup(jobID)
 	if !ok {
 		return nil, repository.ErrJobNotFound
@@ -422,11 +421,74 @@ func (s *Service) Current(jobID int64) (map[string]any, error) {
 	if !ok {
 		return nil, nil
 	}
+	queuedRetries := s.Registry.QueuedRetries(jobID, taskID)
+	active := status.ActiveItems(taskID)
 	items, _, err := s.Store.TaskItems(map[string]any{"taskId": taskID})
 	if err != nil {
 		return nil, err
 	}
-	byStatus := map[string]any{
+	for _, item := range items {
+		RenderReason(item, languages...)
+	}
+	if len(active) > 0 || len(queuedRetries) > 0 {
+		seen := make(map[ItemKey]bool, len(items))
+		for _, row := range items {
+			src, _ := row["srcPath"].(string)
+			dst, _ := row["dstPath"].(string)
+			name, _ := row["fileName"].(string)
+			seen[ItemKey{src, dst, name, asInt64(row["type"])}] = true
+		}
+		sort.Slice(active, func(i, j int) bool {
+			a, b := active[i], active[j]
+			if a.SrcPath != b.SrcPath {
+				return a.SrcPath < b.SrcPath
+			}
+			if a.DstPath != b.DstPath {
+				return a.DstPath < b.DstPath
+			}
+			return a.FileName < b.FileName
+		})
+		for _, item := range active {
+			if seen[item.Key()] {
+				continue
+			}
+			row := map[string]any{"taskId": taskID, "srcPath": item.SrcPath, "dstPath": item.DstPath, "fileName": item.FileName, "type": item.Type, "status": item.Status, "isPath": item.IsPath, "alistTaskId": item.AlistTaskID, "progress": item.Progress}
+			if item.FileSize != nil {
+				row["fileSize"] = *item.FileSize
+			}
+			items = append(items, row)
+			seen[item.Key()] = true
+		}
+		for _, row := range queuedRetries {
+			src, _ := row["srcPath"].(string)
+			dst, _ := row["dstPath"].(string)
+			name, _ := row["fileName"].(string)
+			if !seen[ItemKey{src, dst, name, asInt64(row["type"])}] {
+				items = append(items, row)
+			}
+		}
+	}
+	if filter != nil {
+		return currentStatusItems(items, *filter), nil
+	}
+	task, err := s.Store.TaskByID(taskID)
+	if err != nil {
+		return nil, err
+	}
+	summary := currentSummary(task, items)
+	scanFinished, fileRetry, firstSync := status.RunFlags(taskID)
+	summary["scanFinish"], summary["fileRetry"] = scanFinished, fileRetry
+	summary["firstSync"] = nil
+	summary["syncDuration"] = int64(0)
+	if firstSync != 0 {
+		summary["firstSync"] = firstSync
+		summary["syncDuration"] = max(int64(0), time.Now().Unix()-firstSync)
+	}
+	return summary, nil
+}
+
+func currentSummary(task repository.TaskRow, items []map[string]any) map[string]any {
+	byStatus := map[string][]map[string]any{
 		"wait":    []map[string]any{},
 		"running": []map[string]any{},
 		"success": []map[string]any{},
@@ -439,18 +501,42 @@ func (s *Service) Current(jobID int64) (map[string]any, error) {
 		repository.ItemStatusSuccess: "success",
 		repository.ItemStatusFailed:  "fail",
 	}
+	sizes := map[string]int64{"wait": 0, "running": 0, "success": 0, "fail": 0, "other": 0}
+	counts := map[string]int{"wait": 0, "running": 0, "success": 0, "fail": 0, "other": 0}
+	var rapidBytes int64
 	for _, item := range items {
 		bucket := buckets[asInt64(item["status"])]
 		if bucket == "" {
 			bucket = "other"
 		}
-		list, _ := byStatus[bucket].([]map[string]any)
-		byStatus[bucket] = append(list, item)
+		if bucket == "success" && asInt64(item["rapidUpload"]) != 0 {
+			rapidBytes += asInt64(item["fileSize"])
+		}
+		byStatus[bucket] = append(byStatus[bucket], item)
+		counts[bucket]++
+		if asInt64(item["type"]) != 1 {
+			sizes[bucket] += asInt64(item["fileSize"])
+		}
 	}
 	return map[string]any{
-		"taskId": taskID,
-		"tasks":  byStatus,
-		"fileRetry": false,
-		"scanFinish": false,
-	}, nil
+		"taskId":           task.ID,
+		"tasks":            byStatus,
+		"num":              counts,
+		"size":             sizes,
+		"doingTask":        byStatus["running"],
+		"rapidUploadBytes": rapidBytes,
+		"createTime":       task.CreateTime,
+		"duration":         max(int64(0), time.Now().Unix()-task.CreateTime),
+	}
+}
+
+func currentStatusItems(items []map[string]any, status int64) []map[string]any {
+	filtered := make([]map[string]any, 0)
+	for _, item := range items {
+		value := asInt64(item["status"])
+		if value == status || (status == -1 && value >= 3 && value <= 9 && value != repository.ItemStatusFailed) {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered
 }

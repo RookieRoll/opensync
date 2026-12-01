@@ -45,11 +45,11 @@ func (r *Registry) StartRun(ctx context.Context, jobID int64, job repository.Job
 	if err != nil {
 		return RunOutcome{}, err
 	}
-	return r.execute(ctx, job, taskID), nil
+	return r.execute(ctx, job, taskID, nil), nil
 }
 
 // execute performs one run and commits its terminal transition.
-func (r *Registry) execute(parent context.Context, job repository.Job, taskID int64) RunOutcome {
+func (r *Registry) execute(parent context.Context, job repository.Job, taskID int64, retry *retryQueue) RunOutcome {
 	// A cancel *cause* is kept so the terminal status can distinguish an operator
 	// abort (status 7) from a process shutdown (status 4).
 	ctx, cancel := context.WithCancelCause(parent)
@@ -62,7 +62,37 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 	r.TrackRun(job.ID, taskID, cancel)
 	defer r.FinishRun(job.ID)
 
+	state, _ := r.Status(job.ID)
+	if state == nil {
+		cancel(ErrAbortedByOperator)
+	}
 	ticket := jobs.Ticket{
+		Progress: func(item jobs.Item) {
+			if state != nil {
+				state.mu.Lock()
+				if state.taskID == taskID {
+					if state.firstSync == 0 && item.Status == repository.ItemStatusRunning {
+						state.firstSync = r.Now()
+					}
+					state.items[item.Key()] = item
+				}
+				state.mu.Unlock()
+			}
+			if retry != nil && item.Progress != nil {
+				r.retryMu.Lock()
+				retry.progress = *item.Progress
+				r.retryMu.Unlock()
+			}
+		},
+		ScanFinished: func() {
+			if s := state; s != nil {
+				s.mu.Lock()
+				if s.taskID == taskID {
+					s.scanFinished = true
+				}
+				s.mu.Unlock()
+			}
+		},
 		Job:      job,
 		TaskID:   taskID,
 		Identity: jobs.IdentityOf(job),
@@ -79,11 +109,36 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 			// than the file in flight. No transaction spans the transfer itself. The
 			// write is an upsert, so the final commit below can safely re-send the same
 			// items without duplicating rows.
-			return r.store.UpsertTaskItems([]map[string]any{itemRow(item, taskID)})
+			err := r.store.UpsertTaskItems([]map[string]any{itemRow(item, taskID)})
+			if state != nil && err == nil {
+				state.mu.Lock()
+				delete(state.items, item.Key())
+				state.mu.Unlock()
+			}
+			return err
 		},
 	}
 
+	if retry != nil {
+		if state != nil {
+			state.mu.Lock()
+			state.fileRetry = true
+			state.scanFinished = true
+			state.mu.Unlock()
+		}
+		ticket.NextRetry = func() map[string]any { return r.nextRetry(ctx, retry) }
+		ticket.FinishRetry = func(id, status int64, message, reason *string) error {
+			return r.store.SaveFileRetryResult(taskID, id, status, message, reason)
+		}
+		retry.ctx = ctx
+		close(retry.ready)
+	}
 	result, runErr := r.runner.Run(ctx, ticket)
+	if retry != nil {
+		r.retryMu.Lock()
+		retry.closed = true
+		r.retryMu.Unlock()
+	}
 
 	outcome := RunOutcome{TaskID: taskID, Items: result.Items}
 	// The cause tells the three cancellation shapes apart: a process shutdown is the
@@ -106,6 +161,8 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 	case runErr != nil:
 		outcome.Status = repository.TaskStatusFailed
 		outcome.ErrMsg = stringPtr(runErr.Error())
+	case result.Status != 0:
+		outcome.Status = result.Status
 	default:
 		// A run whose items all succeeded is a success; any failed item makes it a
 		// partial failure (status 3), which is what the frozen exit rules record.
@@ -118,7 +175,7 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 		}
 	}
 
-	if err := r.commitOutcome(taskID, result, outcome); err != nil {
+	if err := r.commitOutcome(job, taskID, result, outcome, retry == nil); err != nil {
 		// A task whose terminal state could not be persisted must never be reported as
 		// a success: the run is surfaced as a failure with the persistence error, and the
 		// stored row stays "running" so the next start repairs it (status 4).
@@ -132,7 +189,7 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 }
 
 // commitOutcome records the items, the terminal status and the counters.
-func (r *Registry) commitOutcome(taskID int64, result jobs.Result, outcome RunOutcome) error {
+func (r *Registry) commitOutcome(job repository.Job, taskID int64, result jobs.Result, outcome RunOutcome, normalRun bool) error {
 	// Items first, then the terminal status: if the item write fails, the task must
 	// still be "running" so the next start repairs it. Writing the status first would
 	// leave a task that claims success with no items behind it.
@@ -142,14 +199,29 @@ func (r *Registry) commitOutcome(taskID int64, result jobs.Result, outcome RunOu
 	if err := r.store.UpsertTaskItems(taskItemRows(taskID, result.Items)); err != nil {
 		return err
 	}
-	if err := r.store.SetTaskStatus(taskID, outcome.Status, outcome.ErrMsg, nil); err != nil {
+	if result.SourceScanComplete && outcome.Status == repository.TaskStatusSuccess {
+		if err := r.store.SaveSourceView(job, result.SourceEntries, true, result.FullScan, r.clock.Now().Unix()); err != nil {
+			msg := err.Error()
+			if setErr := r.store.SetTaskStatus(taskID, repository.TaskStatusFailed, &msg, nil); setErr != nil {
+				return errors.Join(err, setErr)
+			}
+			return err
+		}
+	}
+	finished := r.clock.Now().Unix()
+	var terminalErr error
+	if normalRun {
+		_, terminalErr = r.store.FinishAndEnqueueTask(taskID, outcome.Status, outcome.ErrMsg, finished)
+	} else {
+		terminalErr = r.store.SetTaskStatus(taskID, outcome.Status, outcome.ErrMsg, nil)
+	}
+	if err := terminalErr; err != nil {
 		return err
 	}
 	counts, err := r.store.TaskItemCounts(taskID)
 	if err != nil {
 		return err
 	}
-	finished := r.clock.Now().Unix()
 	payload := map[string]any{
 		"waitNum":    counts["waitNum"],
 		"runningNum": counts["runningNum"],
@@ -165,7 +237,13 @@ func (r *Registry) commitOutcome(taskID int64, result jobs.Result, outcome RunOu
 	if sum, err := r.store.TaskSuccessBytes(taskID); err == nil {
 		payload["sumSize"] = sum
 	}
-	return r.store.StoreTaskNum(taskID, payload)
+	if err := r.store.StoreTaskNum(taskID, payload); err != nil {
+		return err
+	}
+	if normalRun && r.completed != nil {
+		r.completed(job, outcome, counts, payload)
+	}
+	return nil
 }
 
 func stringPtr(value string) *string { return &value }
@@ -183,7 +261,7 @@ func itemRow(item jobs.Item, taskID int64) map[string]any {
 		"alistTaskId": item.AlistTaskID,
 		"status":      item.Status,
 		"errMsg":      item.ErrMsg,
-		"retryReason": nil,
+		"retryReason": item.RetryReason,
 		"rapidUpload": item.RapidUpload,
 	}
 }

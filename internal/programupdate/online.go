@@ -5,28 +5,32 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 // OnlineState is the frozen updateController._initial_online_state payload.
 type OnlineState struct {
-	ID               any     `json:"id"`
-	Phase            string  `json:"phase"`
-	Mode             any     `json:"mode"`
-	RequestedVersion any     `json:"requestedVersion"`
-	Version          any     `json:"version"`
-	Channel          any     `json:"channel"`
-	RequestedSource  any     `json:"requestedSource"`
-	Source           any     `json:"source"`
-	LatencyMs        any     `json:"latencyMs"`
-	DownloadedBytes  int64   `json:"downloadedBytes"`
-	TotalBytes       any     `json:"totalBytes"`
-	InstallStatus    any     `json:"installStatus"`
-	InstallDetail    any     `json:"installDetail"`
-	PackageReady     bool    `json:"packageReady"`
-	PackageFilename  any     `json:"packageFilename"`
-	ErrorKey         string  `json:"-"`
+	ID               any    `json:"id"`
+	Phase            string `json:"phase"`
+	Mode             any    `json:"mode"`
+	RequestedVersion any    `json:"requestedVersion"`
+	Version          any    `json:"version"`
+	Channel          any    `json:"channel"`
+	RequestedSource  any    `json:"requestedSource"`
+	Source           any    `json:"source"`
+	LatencyMs        any    `json:"latencyMs"`
+	DownloadedBytes  int64  `json:"downloadedBytes"`
+	TotalBytes       any    `json:"totalBytes"`
+	InstallStatus    any    `json:"installStatus"`
+	InstallDetail    any    `json:"installDetail"`
+	PackageReady     bool   `json:"packageReady"`
+	PackageFilename  any    `json:"packageFilename"`
+	ErrorKey         string `json:"-"`
 }
 
 func (s OnlineState) snapshot() map[string]any {
@@ -92,7 +96,7 @@ func (s *Service) StartOnline(catalog map[string]any, versionChoice, sourceChoic
 	state := OnlineState{
 		ID:               id,
 		Phase:            phase,
-		Mode:             "manual",
+		Mode:             map[bool]string{true: "auto", false: "manual"}[isAuto],
 		RequestedVersion: versionChoice,
 		Version:          selected["version"],
 		Channel:          selected["channel"],
@@ -103,20 +107,19 @@ func (s *Service) StartOnline(catalog map[string]any, versionChoice, sourceChoic
 	s.state = &state
 	ctx, cancel := context.WithCancel(context.Background())
 	s.attemptCancel = cancel
+	snapshot := state.snapshot()
 	s.mutex.Unlock()
 
 	go s.runOnline(ctx, id, selected, sources)
-	return state.snapshot(), nil
+	return snapshot, nil
 }
 
 // CancelOnline stops the running attempt, keeping the last snapshot.
 func (s *Service) CancelOnline() map[string]any {
 	s.mutex.Lock()
 	cancel := s.attemptCancel
-	if s.state != nil {
-		s.state.Phase = "idle"
-		s.state.ErrorKey = ""
-	}
+	idle := idleState()
+	s.state = &idle
 	snapshot := s.state.snapshot()
 	s.mutex.Unlock()
 	if cancel != nil {
@@ -133,7 +136,24 @@ func (s *Service) runOnline(ctx context.Context, id string, selected map[string]
 		s.mutex.Unlock()
 	}()
 	directory := s.options.UpdateDir
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		s.fail(id, "update_stage_failed")
+		return
+	}
 	staged := filepath.Join(directory, "update-"+id)
+	if len(sources) > 1 {
+		source, latency, err := s.fastestSource(ctx, sources)
+		if err != nil {
+			s.fail(id, keyOf(err))
+			return
+		}
+		sources = []map[string]any{source}
+		s.mutex.Lock()
+		if s.state != nil && s.state.ID == id {
+			s.state.LatencyMs = latency
+		}
+		s.mutex.Unlock()
+	}
 	digest := ""
 	var failure string
 	for _, source := range sources {
@@ -142,8 +162,13 @@ func (s *Service) runOnline(ctx context.Context, id string, selected map[string]
 			continue
 		}
 		s.setPhase(id, "downloading", nil)
-		computed, err := s.Download(ctx, endpoint, staged, MaxBytes, func(fraction float64) {
-			s.setProgress(id, fraction)
+		s.mutex.Lock()
+		if s.state != nil && s.state.ID == id {
+			s.state.Source = source
+		}
+		s.mutex.Unlock()
+		computed, err := s.download(ctx, endpoint, staged, MaxBytes, func(loaded, total int64) {
+			s.setProgress(id, loaded, total)
 		})
 		if err != nil {
 			failure = keyOf(err)
@@ -152,7 +177,7 @@ func (s *Service) runOnline(ctx context.Context, id string, selected map[string]
 		digest = computed
 		failure = ""
 		s.mutex.Lock()
-		if s.state != nil {
+		if s.state != nil && s.state.ID == id {
 			s.state.Source = source
 		}
 		s.mutex.Unlock()
@@ -163,29 +188,34 @@ func (s *Service) runOnline(ctx context.Context, id string, selected map[string]
 		s.fail(id, failure)
 		return
 	}
+	s.setPhase(id, "verifying", nil)
 	prepared, err := PreparePayload(staged, digest, MaxBytes)
 	if err != nil {
 		_ = os.Remove(staged)
 		s.fail(id, keyOf(err))
 		return
 	}
-	if err := s.VerifyDigest(ctx, prepared, nil); err != nil {
-		_ = os.Remove(staged)
-		s.fail(id, keyOf(err))
-		return
-	}
-	if err := s.InstallVerified(staged, prepared, id); err != nil {
+	version := stringOf(selected["version"])
+	if err := s.VerifyDigest(ctx, prepared, &version); err != nil {
 		_ = os.Remove(staged)
 		s.fail(id, keyOf(err))
 		return
 	}
 	s.mutex.Lock()
-	if s.state != nil {
-		s.state.Phase = "ready_to_install"
-		s.state.PackageReady = true
-		s.state.InstallStatus = "accepted"
+	defer s.mutex.Unlock()
+	if s.state == nil || s.state.ID != id || ctx.Err() != nil {
+		_ = os.Remove(staged)
+		return
 	}
-	s.mutex.Unlock()
+	if err := s.InstallVerified(staged, prepared, id); err != nil {
+		_ = os.Remove(staged)
+		s.state.Phase = "failed"
+		s.state.ErrorKey = keyOf(err)
+		return
+	}
+	s.state.Phase = "restarting"
+	s.state.PackageReady = true
+	s.state.InstallStatus = "accepted"
 }
 
 func (s *Service) setPhase(id, phase string, err error) {
@@ -200,14 +230,68 @@ func (s *Service) setPhase(id, phase string, err error) {
 	}
 }
 
-func (s *Service) setProgress(id string, fraction float64) {
+// fastestSource probes the first byte concurrently, cancelling outstanding reads
+// once a mirror returns actual package data.
+func (s *Service) fastestSource(parent context.Context, sources []map[string]any) (map[string]any, int64, error) {
+	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+	defer cancel()
+	type result struct {
+		source       map[string]any
+		milliseconds int64
+	}
+	responses := make(chan result, len(sources))
+	for _, source := range sources {
+		go func() {
+			start := time.Now()
+			available := false
+			defer func() {
+				var r result
+				if available {
+					r = result{source, max(int64(1), time.Since(start).Milliseconds())}
+				}
+				responses <- r
+			}()
+			request, err := http.NewRequestWithContext(ctx, http.MethodGet, stringOf(source["url"]), nil)
+			if err != nil {
+				return
+			}
+			request.Header.Set("Range", "bytes=0-0")
+			request.Header.Set("Accept-Encoding", "identity")
+			response, err := s.client().Do(request)
+			if err != nil {
+				return
+			}
+			defer response.Body.Close()
+			if (response.StatusCode != 200 && response.StatusCode != 206) || response.ContentLength > MaxBytes || strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "text/html") {
+				return
+			}
+			var b [1]byte
+			_, err = io.ReadFull(response.Body, b[:])
+			available = err == nil
+		}()
+	}
+	for range sources {
+		select {
+		case <-ctx.Done():
+			return nil, 0, fail("update_source_unreachable")
+		case r := <-responses:
+			if r.source != nil {
+				return r.source, r.milliseconds, nil
+			}
+		}
+	}
+	return nil, 0, fail("update_source_unreachable")
+}
+
+func (s *Service) setProgress(id string, loaded, total int64) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	if s.state == nil || s.state.ID != id || s.state.TotalBytes == nil {
+	if s.state == nil || s.state.ID != id {
 		return
 	}
-	if total, ok := s.state.TotalBytes.(int64); ok && total > 0 {
-		s.state.DownloadedBytes = int64(fraction * float64(total))
+	s.state.DownloadedBytes = loaded
+	if total > 0 {
+		s.state.TotalBytes = total
 	}
 }
 

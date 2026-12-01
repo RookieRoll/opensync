@@ -50,7 +50,11 @@ func StoredReason(err any) (*string, *string) {
 // RenderReason replaces a stored reason with its translated text, exactly like
 // common/fileRetryReason.renderReason. It mutates the row so callers can return it
 // directly.
-func RenderReason(row map[string]any) map[string]any {
+func RenderReason(row map[string]any, languages ...string) map[string]any {
+	lang := settings.DefaultLang
+	if len(languages) > 0 && languages[0] != "" {
+		lang = languages[0]
+	}
 	reason, ok := row["retryReason"]
 	delete(row, "retryReason")
 	if !ok || reason == nil {
@@ -69,7 +73,7 @@ func RenderReason(row map[string]any) map[string]any {
 		return row
 	}
 	arguments := params[1:]
-	row["errMsg"] = settings.DefaultCatalogue().FormatPositional(settings.DefaultLang, key, arguments...)
+	row["errMsg"] = settings.DefaultCatalogue().FormatPositional(lang, key, arguments...)
 	return row
 }
 

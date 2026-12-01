@@ -38,7 +38,15 @@ func (s *Server) jobGet(r *http.Request, ctx *Context) (any, error) {
 			return nil, err
 		}
 		if ctx.Request.Has("current") {
-			return s.jobs.Current(jobID)
+			var status *int64
+			if ctx.Request.Has("status") {
+				value, err := ctx.Request.Get("status").Int()
+				if err != nil {
+					return nil, err
+				}
+				status = &value
+			}
+			return s.jobs.Current(jobID, status, ctx.Lang)
 		}
 		return s.taskList(ctx, jobID)
 	}
@@ -66,7 +74,7 @@ func (s *Server) taskList(ctx *Context, jobID int64) (any, error) {
 			params[key] = value
 		}
 	}
-	return s.tasks.List(params)
+	return s.tasks.List(params, ctx.Lang)
 }
 
 func (s *Server) taskDetails(ctx *Context) (any, error) {
@@ -77,7 +85,7 @@ func (s *Server) taskDetails(ctx *Context) (any, error) {
 		}
 		params[key] = value
 	}
-	return s.tasks.Details(params)
+	return s.tasks.Details(params, ctx.Lang)
 }
 
 func (s *Server) jobPost(ctx *Context) (any, error) {

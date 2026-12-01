@@ -39,6 +39,7 @@ type InternalClient struct {
 }
 
 type copyTask struct {
+	rapidUpload bool
 	id          string
 	name        string
 	source      string
@@ -489,10 +490,14 @@ func (c *InternalClient) run(ctx context.Context, task *copyTask, nativeOnly boo
 		value := entry.SizeOrZero()
 		size = &value
 	}
-	if err := storage.Copy(ctx, sourceDriver, sourceRelative, destinationDriver, destinationRelative, size, progress); err != nil {
+	rapid, err := storage.CopyResult(ctx, sourceDriver, sourceRelative, destinationDriver, destinationRelative, size, progress)
+	if err != nil {
 		task.fail(err)
 		return
 	}
+	task.mutex.Lock()
+	task.rapidUpload = rapid
+	task.mutex.Unlock()
 	if task.deleteAfter {
 		if err := sourceDriver.Delete(ctx, sourceRelative); err != nil {
 			task.fail(err)
@@ -506,12 +511,13 @@ func (t *copyTask) report() openlist.Task {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	return openlist.Task{
-		ID:       t.id,
-		Name:     t.name,
-		State:    t.state,
-		Status:   t.status,
-		Progress: t.progress,
-		Error:    t.err,
+		ID:          t.id,
+		Name:        t.name,
+		State:       t.state,
+		Status:      t.status,
+		Progress:    t.progress,
+		Error:       t.err,
+		RapidUpload: t.state == TaskSucceeded && t.rapidUpload,
 	}
 }
 

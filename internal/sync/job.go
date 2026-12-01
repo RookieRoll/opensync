@@ -142,3 +142,25 @@ func (j Job) validate() (Job, error) {
 	}
 	return j, nil
 }
+
+func (r *Runner) validatedJob() (Job, error) {
+	job, err := r.Job.validate()
+	if err != nil {
+		return job, err
+	}
+	client, ok := r.Client.(interface{ PathsOverlap(string, string) bool })
+	if !ok {
+		return job, nil
+	}
+	for i, dst := range job.DstPaths {
+		if client.PathsOverlap(job.SrcPath, dst) {
+			return job, Errorf(CodeSourceTargetOverlap)
+		}
+		for _, other := range job.DstPaths[:i] {
+			if client.PathsOverlap(other, dst) {
+				return job, Errorf(CodeDestinationPathsOverlap)
+			}
+		}
+	}
+	return job, nil
+}

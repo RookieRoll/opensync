@@ -83,6 +83,9 @@ func TestRunCopiesFilesThroughTheAdapter(t *testing.T) {
 	runner := NewRunner(Deps{Store: store, Engines: engines, Config: loadConfig(t)})
 
 	alistID := int64(1)
+	if _, err := store.Exec("insert into job(id,srcPath,dstPath,alistId,method,sourceMode) values(1,'/src','/dst',1,1,1)"); err != nil {
+		t.Fatal(err)
+	}
 	var reported []jobs.Item
 	result, err := runner.Run(context.Background(), jobs.Ticket{
 		Job: repository.Job{
@@ -135,5 +138,52 @@ func TestRunCopiesFilesThroughTheAdapter(t *testing.T) {
 	}
 	if !result.SourceScanComplete {
 		t.Fatal("a complete local scan must be reported as complete")
+	}
+}
+func TestRetryTransfersOnlyClaimedFile(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	for _, name := range []string{"claimed", "unclaimed"} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db := openStore(t)
+	runner := NewRunner(Deps{Store: db, Config: loadConfig(t), Engines: &localEngines{mounts: []engine.Mount{localMount(t, 1, "src", src), localMount(t, 2, "dst", dst)}}})
+	engineID := int64(1)
+	rows := []map[string]any{{"id": int64(22), "type": 0, "srcPath": "/src/", "dstPath": "/dst/", "fileName": "claimed", "fileSize": 7}}
+	var completed int64
+	var progress []int64
+	result, err := runner.Run(context.Background(), jobs.Ticket{
+		Job: repository.Job{ID: 1, AlistID: &engineID, SrcPath: "/src", DstPath: "/dst", Method: 1}, TaskID: 5,
+		Now: func() int64 { return 10 }, Report: func(jobs.Item) error { return nil },
+		Progress: func(item jobs.Item) { progress = append(progress, item.Status) },
+		NextRetry: func() map[string]any {
+			if len(rows) == 0 {
+				return nil
+			}
+			row := rows[0]
+			rows = rows[1:]
+			return row
+		},
+		FinishRetry: func(id, status int64, msg, reason *string) error {
+			if status != 2 || msg != nil || reason != nil {
+				t.Errorf("status=%d message=%v reason=%v", status, msg, reason)
+			}
+			completed = id
+			return nil
+		},
+	})
+	if err != nil || completed != 22 || result.Status != 2 {
+		t.Fatalf("result=%+v completed=%d err=%v", result, completed, err)
+	}
+	content, err := os.ReadFile(filepath.Join(dst, "claimed"))
+	if err != nil || string(content) != "claimed" {
+		t.Fatalf("copied %q: %v", content, err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "unclaimed")); !os.IsNotExist(err) {
+		t.Fatal("unclaimed file touched")
+	}
+	if len(progress) < 2 || progress[0] != repository.ItemStatusWaiting || progress[1] != repository.ItemStatusRunning {
+		t.Fatalf("progress %v", progress)
 	}
 }

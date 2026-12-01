@@ -356,11 +356,17 @@ export async function installMocks(page: Page, world: World) {
     }
 
     if (path === "/settings/update/releases") {
-      return answer(route, envelope({ releases: [{ version: "1.2.4", prerelease: false, assets: [] }] }));
+      return answer(route, envelope({
+        currentVersion: "1.2.3", latestVersion: "1.2.4", hasUpdate: true, latestAvailable: true,
+        versions: [
+          { version: "1.2.4", channel: "stable", isLatestStable: true, sources: [{ id: "esa", name: "ESA" }] },
+          { version: "1.3.0-dev-build1", channel: "dev", sources: [{ id: "cnb", name: "CNB" }] },
+        ],
+      }));
     }
 
     if (path === "/settings/update/check") {
-      return answer(route, envelope({ version: "1.2.4" }));
+      return answer(route, envelope({ currentVersion: "1.2.3", latestVersion: "1.2.4", hasUpdate: true, checked: true }));
     }
 
     return answer(route, envelope({}));

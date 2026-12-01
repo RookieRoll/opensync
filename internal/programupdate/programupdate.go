@@ -51,6 +51,9 @@ func fail(key string) error { return &Error{Key: key} }
 
 // Options configure the service.
 type Options struct {
+	BeginInstall  func() error
+	CancelInstall func()
+	Restart       func()
 	// Version is the running build's version (version.txt).
 	Version string
 	// Target overrides platform_target; empty means the build target.
@@ -221,12 +224,12 @@ func (s *Service) BuildCatalog(latestVersion string, latestRows []releasemeta.Bu
 				continue
 			}
 			versions = append(versions, map[string]any{
-				"version":       item.Version,
-				"channel":       item.Channel,
+				"version":        item.Version,
+				"channel":        item.Channel,
 				"isLatestStable": latestVersion != "" && item.Version == latestVersion && item.Channel == "stable",
-				"publishedAt":   nilIfBlank(item.PublishedAt),
-				"filename":      filename,
-				"sources":       sources,
+				"publishedAt":    nilIfBlank(item.PublishedAt),
+				"filename":       filename,
+				"sources":        sources,
 			})
 		}
 	default:
@@ -389,7 +392,18 @@ func (s *Service) VerifyDigest(ctx context.Context, digest string, expectedVersi
 		return nil
 	}
 	incomplete := false
-	for _, name := range []string{"auth.json", "auth-dev.json"} {
+	manifests := []string{"auth.json", "auth-dev.json"}
+	if expectedVersion != nil {
+		switch {
+		case *expectedVersion == doc.version:
+			manifests = nil
+		case releasemeta.IsStableVersion(*expectedVersion):
+			manifests = []string{"auth.json"}
+		default:
+			manifests = []string{"auth-dev.json"}
+		}
+	}
+	for _, name := range manifests {
 		raw, err := s.fetch(ctx, strings.TrimSuffix(doc.origin, "/")+"/"+name)
 		if err != nil {
 			incomplete = true
@@ -526,9 +540,24 @@ func (s *Service) InstallVerified(upload string, digest, requestID string) error
 	if !s.Supported() {
 		return fail("update_unsupported")
 	}
-	destination := filepath.Join(s.options.UpdateDir, programName())
+	name, err := slotName(digest)
+	if err != nil {
+		return err
+	}
+	destination := filepath.Join(s.options.UpdateDir, name)
 	if current, err := os.Executable(); err == nil && samePath(current, destination) {
 		return fail("update_already_running")
+	}
+	committed := false
+	if s.options.BeginInstall != nil {
+		if err := s.options.BeginInstall(); err != nil {
+			return fail("update_busy")
+		}
+		defer func() {
+			if !committed && s.options.CancelInstall != nil {
+				s.options.CancelInstall()
+			}
+		}()
 	}
 	if err := os.Chmod(upload, 0o700); err != nil {
 		return fail("update_write_failed")
@@ -537,24 +566,15 @@ func (s *Service) InstallVerified(upload string, digest, requestID string) error
 		return fail("update_write_failed")
 	}
 	marker := map[string]any{"id": requestID, "digest": digest}
-	encoded, err := json.Marshal(marker)
-	if err != nil {
+	if err := writeMarker(filepath.Join(s.options.ChannelDir, "request"), marker); err != nil {
 		_ = os.Remove(destination)
 		return fail("update_write_failed")
 	}
-	if err := os.WriteFile(filepath.Join(s.options.ChannelDir, "request"), encoded, 0o600); err != nil {
-		_ = os.Remove(destination)
-		return fail("update_write_failed")
+	committed = true
+	if s.options.Restart != nil {
+		s.options.Restart()
 	}
 	return nil
-}
-
-// programName is the executable name in the update slot.
-func programName() string {
-	if runtime.GOOS == "windows" {
-		return "taoSync.exe"
-	}
-	return "taoSync"
 }
 
 func samePath(left, right string) bool {

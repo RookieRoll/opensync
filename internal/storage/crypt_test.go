@@ -219,3 +219,44 @@ func TestCryptDeleteHonoursMissingAndBusy(t *testing.T) {
 		t.Fatalf("delete tree: %v", err)
 	}
 }
+
+func TestLongUnicodePathAfterReopen(t *testing.T) {
+	ctx := context.Background()
+	dir := "/" + strings.Repeat("文", 65)
+	name := strings.Repeat("a", 225) + ".bin"
+	file := dir + "/" + name
+	for _, mode := range []string{"local", "crypt", "crypt-directories"} {
+		t.Run(mode, func(t *testing.T) {
+			backing, _ := newTestLocal(t)
+			open := func() Driver {
+				if mode == "local" {
+					return backing
+				}
+				driver, err := NewCryptDriver(backing, "/vault", "test password", mode == "crypt-directories", "Test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return driver
+			}
+			driver := open()
+			size := int64(4)
+			if _, err := driver.Upload(ctx, file, strings.NewReader("keep"), &size, nil); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "local" {
+				if _, err := driver.Upload(ctx, file, strings.NewReader("x"), &size, nil); err == nil {
+					t.Fatal("short overwrite succeeded")
+				}
+			}
+			reopened := open()
+			list, err := reopened.List(ctx, dir, false)
+			if err != nil || len(list) != 1 || list[0].Name != name {
+				t.Fatalf("list=%v err=%v", list, err)
+			}
+			var data bytes.Buffer
+			if err := reopened.Download(ctx, file, &data, nil); err != nil || data.String() != "keep" {
+				t.Fatalf("read %q err=%v", data.String(), err)
+			}
+		})
+	}
+}

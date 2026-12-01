@@ -217,6 +217,14 @@ func (r *readBudget) Read(p []byte) (int, error) {
 // Download streams one release into uploadPath, enforcing the declared size and
 // returning the payload digest. A short or oversized body is a failure.
 func (s *Service) Download(ctx context.Context, endpoint, uploadPath string, limit int64, progress func(float64)) (string, error) {
+	return s.download(ctx, endpoint, uploadPath, limit, func(loaded, total int64) {
+		if progress != nil && total > 0 {
+			progress(float64(loaded) / float64(total))
+		}
+	})
+}
+
+func (s *Service) download(ctx context.Context, endpoint, uploadPath string, limit int64, progress func(int64, int64)) (string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return "", &Error{Key: "update_source_unreachable"}
@@ -254,8 +262,8 @@ func (s *Service) Download(ctx context.Context, endpoint, uploadPath string, lim
 				_ = target.Close()
 				return "", fail("update_write_failed")
 			}
-			if progress != nil && total > 0 {
-				progress(float64(downloaded) / float64(total))
+			if progress != nil {
+				progress(downloaded, total)
 			}
 		}
 		if errors.Is(readErr, io.EOF) {

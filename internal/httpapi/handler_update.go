@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strconv"
 	"strings"
 
 	"taosync/internal/programupdate"
@@ -55,7 +54,10 @@ func (s *Server) onlineUpdate(w http.ResponseWriter, r *http.Request, ctx *Conte
 		}
 		var body map[string]any
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err == nil && len(strings.TrimSpace(string(raw))) > 0 {
+		if err != nil {
+			return nil, err
+		}
+		if len(strings.TrimSpace(string(raw))) > 0 {
 			if err := json.Unmarshal(raw, &body); err != nil || body == nil {
 				return nil, statusError(w, http.StatusBadRequest, ctx.Text("lost_part"))
 			}
@@ -76,7 +78,7 @@ func (s *Server) onlineUpdate(w http.ResponseWriter, r *http.Request, ctx *Conte
 			}
 			sourceChoice = choice
 		}
-		if snapshot := s.update.OnlineSnapshot(); snapshot["phase"] != "idle" {
+		if snapshot := s.update.OnlineSnapshot(); snapshot["phase"] != "idle" && snapshot["phase"] != "failed" {
 			return nil, statusError(w, http.StatusConflict, ctx.Text("update_busy"))
 		}
 		catalog, err := s.update.Releases(r.Context())
@@ -117,9 +119,12 @@ func (s *Server) programUpload(w http.ResponseWriter, r *http.Request, ctx *Cont
 	if !s.update.Supported() {
 		return nil, statusError(w, http.StatusConflict, ctx.Text("update_unsupported"))
 	}
-	length, err := strconv.ParseInt(strings.TrimSpace(r.Header.Get("Content-Length")), 10, 64)
-	if err != nil || length <= 0 || length > MaxUploadBytes {
+	length := r.ContentLength
+	if length <= 0 || length > MaxUploadBytes {
 		return nil, statusError(w, http.StatusRequestEntityTooLarge, ctx.Text("update_size"))
+	}
+	if err := os.MkdirAll(s.update.UpdateDir(), 0700); err != nil {
+		return nil, statusError(w, http.StatusInsufficientStorage, ctx.Text("update_stage_failed"))
 	}
 	staged, err := os.CreateTemp(s.update.UpdateDir(), "upload-")
 	if err != nil {
@@ -130,7 +135,7 @@ func (s *Server) programUpload(w http.ResponseWriter, r *http.Request, ctx *Cont
 	hash := sha256.New()
 	written, err := io.Copy(io.MultiWriter(staged, hash), io.LimitReader(r.Body, MaxUploadBytes+1))
 	closeErr := staged.Close()
-	if err != nil || closeErr != nil || written > MaxUploadBytes {
+	if err != nil || closeErr != nil || written != length {
 		return nil, statusError(w, http.StatusInsufficientStorage, ctx.Text("update_write_failed"))
 	}
 	rawDigest := hex.EncodeToString(hash.Sum(nil))

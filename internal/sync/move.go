@@ -17,7 +17,7 @@ func (r *run) finalizeMove(ctx context.Context) {
 		return
 	}
 	r.mutex.Lock()
-	breakNow := r.breakNow
+	breakNow := r.breakNow || r.reportErr != nil
 	r.mutex.Unlock()
 	if breakNow {
 		return
@@ -223,6 +223,11 @@ func (r *run) removeMovedDirectories(ctx context.Context, movedPaths []string) {
 		}
 		r.invalidate(ctx, directory+name, "delete", nil)
 		removed[candidate] = struct{}{}
+		for key := range r.sourceSnapshot {
+			if key == candidate || strings.HasPrefix(key, candidate+"/") {
+				delete(r.sourceSnapshot, key)
+			}
+		}
 		r.record(Item{SrcPath: text(NormalizeRoot(directory) + name + "/"), IsPath: true, Type: TypeMove,
 			Status: StatusSuccess})
 	}

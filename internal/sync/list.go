@@ -60,11 +60,24 @@ func (r *run) listDir(ctx context.Context, options listOptions) ([]Entry, error)
 	}
 	if useCache {
 		if entries, ok := r.readCache(ctx, options); ok {
-			return entries, nil
+			return r.filterListing(entries), nil
+		}
+	}
+	spec := matcherOf(r.runner.Job.Exclude)
+	var token *ScanToken
+	var mount engine.Mount
+	var relative string
+	if resolver, ok := r.runner.Client.(mountResolver); ok && r.runner.Cache != nil {
+		var err error
+		mount, relative, err = resolver.Resolve(options.Path)
+		if err == nil {
+			token = r.runner.Cache.Scan(mount.ID, relative)
+			defer r.runner.Cache.Close(token)
+			spec = nil
 		}
 	}
 	details, err := r.runner.Client.FileListDetail(ctx, options.Path, boolInt(useCache), interval,
-		matcherOf(r.runner.Job.Exclude), options.Root)
+		spec, options.Root)
 	if err != nil {
 		return nil, r.recordListFailure(ctx, options, err)
 	}
@@ -86,8 +99,9 @@ func (r *run) listDir(ctx context.Context, options listOptions) ([]Entry, error)
 		}
 		entries = append(entries, entry)
 	}
-	if useCache {
-		r.recordCache(ctx, options, entries)
+	if token != nil {
+		r.recordCache(token, mount, relative, options, entries)
+		return r.filterListing(entries), nil
 	}
 	return entries, nil
 }
@@ -126,33 +140,23 @@ func (r *run) readCache(ctx context.Context, options listOptions) ([]Entry, bool
 
 // recordCache stores the listing a driver just produced. The cache only ever
 // repeats what a driver already returned.
-func (r *run) recordCache(ctx context.Context, options listOptions, entries []Entry) {
-	if r.runner.Cache == nil {
-		return
-	}
-	resolver, ok := r.runner.Client.(mountResolver)
-	if !ok {
-		return
-	}
-	mount, relative, err := resolver.Resolve(options.Path)
-	if err != nil {
-		return
-	}
+func (r *run) recordCache(token *ScanToken, mount engine.Mount, relative string, options listOptions, entries []Entry) {
 	local := make([]Entry, len(entries))
 	for index, entry := range entries {
 		local[index] = entry
 		local[index].Path = strings.TrimPrefix(strings.TrimPrefix(entry.Path, options.Base), "/")
 	}
-	token := r.runner.Cache.Scan(mount.ID, relative)
-	r.runner.Cache.Record(token, local, options.Strict, cloudIdentity(mount))
-	r.runner.Cache.Close(token)
+	r.runner.Cache.Record(token, local, options.Strict, cloudIdentity(mount, relative))
 }
 
 // cloudIdentity keeps the cloud folder id a listing was taken from so a sibling
 // mount can be mapped onto it later.
-func cloudIdentity(mount engine.Mount) *CacheFolder {
-	cloud := mount.Config.String("cloud", "driver_type", "driverType")
-	folder := mount.Config.String("root_folder_id")
+func cloudIdentity(mount engine.Mount, relative string) *CacheFolder {
+	driver, ok := mount.Driver.(*storage.AliyunDriver)
+	if !ok {
+		return nil
+	}
+	cloud, folder := driver.CachedFolderIdentity(relative)
 	if cloud == "" || folder == "" {
 		return nil
 	}
@@ -171,6 +175,18 @@ func (r *run) invalidate(ctx context.Context, path, kind string, size *int64) {
 	mount, relative, err := resolver.Resolve(path)
 	if err != nil {
 		return
+	}
+	if client, ok := r.runner.Client.(*engine.InternalClient); ok {
+		client.EachAlias(mount, relative, func(other engine.Mount, mapped string, unknown bool) {
+			if !unknown && mapped == "/" && mount.DriverType == "aliyun" && relative != "/" {
+				mapped = r.runner.Cache.AliasPath(mount.ID, relative, other.ID, other.Config.String("root_folder_id"), mount.Config.String("root_folder_id"))
+			}
+			change := kind
+			if unknown || mapped == "/" {
+				change = "unknown"
+			}
+			r.runner.Cache.Change(other.ID, mapped, change, size)
+		})
 	}
 	r.runner.Cache.Change(mount.ID, relative, kind, size)
 }
@@ -222,4 +238,18 @@ func matcherOf(exclude *Exclude) openlist.Matcher {
 		return nil
 	}
 	return exclude
+}
+
+func (r *run) filterListing(entries []Entry) []Entry {
+	spec := r.runner.Job.Exclude
+	if spec.Empty() {
+		return entries
+	}
+	kept := entries[:0]
+	for _, e := range entries {
+		if !spec.MatchFile(e.dirPath()) {
+			kept = append(kept, e)
+		}
+	}
+	return kept
 }

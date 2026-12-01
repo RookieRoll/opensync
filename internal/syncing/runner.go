@@ -9,6 +9,7 @@ package syncing
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"taosync/internal/config"
@@ -31,10 +32,15 @@ type EngineLookup interface {
 }
 
 // Runner implements jobs.SyncRunner on top of sync.Runner.
-type Runner struct{ deps Deps }
+type Runner struct {
+	deps  Deps
+	cache *sync.DirectoryCache
+}
 
 // NewRunner builds the production SyncRunner.
-func NewRunner(deps Deps) *Runner { return &Runner{deps: deps} }
+func NewRunner(deps Deps) *Runner {
+	return &Runner{deps: deps, cache: sync.NewDirectoryCache(sync.NewSQLCacheStore(deps.Store))}
+}
 
 // Run executes one job run. It opens no database write transaction: progress is
 // persisted only through ticket.Report, and the source snapshot is read through
@@ -69,15 +75,29 @@ func (r *Runner) Run(ctx context.Context, ticket jobs.Ticket) (jobs.Result, erro
 	runner := &sync.Runner{
 		Job:    job,
 		Client: client,
-		Cache:  sync.NewDirectoryCache(sync.NewSQLCacheStore(r.deps.Store)),
+		Cache:  r.cache,
 	}
 	task := sync.Task{
-		TaskID:      ticket.TaskID,
-		Concurrency: r.concurrency(*ticket.Job.AlistID),
-		Timeout:     time.Duration(r.deps.Config.Int(config.ConfigKeyTimeout)) * time.Hour,
-		Now:         func() time.Time { return time.Unix(ticket.Now(), 0) },
-		Report:      func(item sync.Item) error { return ticket.Report(toJobsItem(item)) },
-		Snapshot:    func() (sync.Snapshot, error) { return r.loadSnapshot(ticket.Job.ID) },
+		ScanFinished: ticket.ScanFinished,
+		TaskID:       ticket.TaskID,
+		Concurrency:  r.concurrency(*ticket.Job.AlistID),
+		Timeout:      time.Duration(r.deps.Config.Int(config.ConfigKeyTimeout)) * time.Hour,
+		Now:          func() time.Time { return time.Unix(ticket.Now(), 0) },
+		Report:       func(item sync.Item) error { return ticket.Report(toJobsItem(item)) },
+		Snapshot:     func() (sync.Snapshot, error) { return r.loadSnapshot(ticket.Job.ID) },
+	}
+	if ticket.Progress != nil {
+		task.Progress = func(item sync.Item) { ticket.Progress(toJobsItem(item)) }
+	}
+	task.Checkpoint = func(entries []sync.Entry) error {
+		rows := make([]repository.SourceEntry, 0, len(entries))
+		for _, entry := range entries {
+			rows = append(rows, repository.SourceEntry{Path: entry.Path, IsDir: entry.IsDir, Size: entry.Size, Fingerprint: emptyToNil(entry.Fingerprint)})
+		}
+		return r.deps.Store.SaveSourceView(ticket.Job, rows, false, false, ticket.Now())
+	}
+	if ticket.NextRetry != nil {
+		return runRetries(ctx, runner, task, ticket)
 	}
 	result, err := runner.Run(ctx, task)
 	return toJobsResult(result), err
@@ -146,6 +166,10 @@ func toJobsItem(item sync.Item) jobs.Item {
 		RapidUpload: item.RapidUpload,
 		ErrMsg:      item.ErrMsg,
 	}
+	if item.Reason != nil {
+		raw, _ := json.Marshal(append([]string{item.Reason.Code}, item.Reason.Params...))
+		out.RetryReason = emptyToNil(string(raw))
+	}
 	progress := item.Progress
 	out.Progress = &progress
 	return out
@@ -154,6 +178,7 @@ func toJobsItem(item sync.Item) jobs.Item {
 // toJobsResult maps the run result back to the job layer.
 func toJobsResult(result sync.Result) jobs.Result {
 	out := jobs.Result{
+		Status:             int64(result.Status),
 		SourceScanComplete: result.SourceScanComplete,
 		FullScan:           result.FullScan,
 		Moved:              result.Moved,
@@ -176,6 +201,54 @@ func toJobsResult(result sync.Result) jobs.Result {
 		}
 	}
 	return out
+}
+
+func runRetries(ctx context.Context, runner *sync.Runner, task sync.Task, ticket jobs.Ticket) (jobs.Result, error) {
+	total := jobs.Result{Status: sync.TaskSuccess}
+	for ctx.Err() == nil {
+		row := ticket.NextRetry()
+		if row == nil {
+			break
+		}
+		item := sync.Item{TaskID: toInt64(row["taskId"]), ID: toInt64(row["id"]), Type: int(toInt64(row["type"])), SrcPath: emptyToNil(toString(row["srcPath"])), DstPath: emptyToNil(toString(row["dstPath"])), FileName: emptyToNil(toString(row["fileName"]))}
+		if row["fileSize"] != nil {
+			size := toInt64(row["fileSize"])
+			item.FileSize = &size
+		}
+		result, err := runner.Retry(ctx, task, []sync.Item{item})
+		total.Items = append(total.Items, toJobsResult(result).Items...)
+		status := int64(result.Status)
+		var message, reason *string
+		for _, record := range result.Items {
+			if record.Status == sync.StatusSuccess {
+				continue
+			}
+			message = record.ErrMsg
+			if record.Reason != nil {
+				reason = toJobsItem(record).RetryReason
+			}
+			break
+		}
+		if err != nil {
+			status = sync.TaskFailed
+			message = emptyToNil(err.Error())
+		}
+		if ctx.Err() == context.DeadlineExceeded {
+			status = sync.TaskTimeout
+		} else if ctx.Err() != nil {
+			status = sync.TaskAborted
+		}
+		if saveErr := ticket.FinishRetry(item.ID, status, message, reason); saveErr != nil {
+			return total, saveErr
+		}
+		if err != nil {
+			return total, err
+		}
+		if status != sync.TaskSuccess {
+			total.Status = status
+		}
+	}
+	return total, ctx.Err()
 }
 
 func emptyToNil(value string) *string {

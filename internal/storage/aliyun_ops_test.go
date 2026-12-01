@@ -90,6 +90,32 @@ func opsDriver(t *testing.T, peer *opsPeer) *AliyunDriver {
 	return driver
 }
 
+func TestAliyunCopyAcrossMountsInOneDrive(t *testing.T) {
+	peer := &opsPeer{list: func(_ int, body map[string]any) ([]map[string]any, string) {
+		if body["parent_file_id"] == "root" {
+			return []map[string]any{entry("src-id", "sample", "file", 5)}, ""
+		}
+		return nil, ""
+	}, respond: func(endpoint string) (int, string) {
+		if strings.HasSuffix(endpoint, "/copy") {
+			return 200, `{"file_id":"copy-id"}`
+		}
+		return 0, ""
+	}}
+	src := opsDriver(t, peer)
+	dst, err := NewAliyunDriver(Config{"access_token": "second", "api_url": src.apiURL, "drive_id": "d1", "root_folder_id": "other-root"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Copy(context.Background(), src, "/sample", dst, "/sample", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	calls := peer.callsTo("/adrive/v1.0/openFile/copy")
+	if len(calls) != 1 || calls[0].Body["to_parent_file_id"] != "other-root" || calls[0].Body["file_id"] != "src-id" || calls[0].Body["auto_rename"] != false {
+		t.Fatalf("unexpected cloud copy: %v", calls)
+	}
+}
+
 // entry is one synthetic Alipan listing row.
 func entry(id, name, kind string, size int64) map[string]any {
 	row := map[string]any{"file_id": id, "name": name, "type": kind}

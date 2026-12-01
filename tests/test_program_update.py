@@ -158,7 +158,7 @@ class UploadTest(AsyncHTTPTestCase):
         self.mirrors.side_effect = ValueError('offline')
         res = self.upload(headers={**HEADERS, 'Accept-Language': 'en'})
         self.assertEqual(res.code, 400)
-        self.assertIn('Neither trust source', json.loads(res.body)['msg'])
+        self.assertIn('Neither official source returned a valid release manifest', json.loads(res.body)['msg'])
         self.assertEqual(self.mirrors.await_count, 2)
         self.assertEqual(list(self.directory.iterdir()), [])
         self.restart.assert_not_called()

@@ -19,9 +19,10 @@ import (
 // The type is directly usable behind the job layer SyncRunner seam: its adapter
 // maps that ticket onto Task and the Item/Result values back.
 type Runner struct {
-	Job    Job
-	Client engine.Client
-	Cache  *DirectoryCache
+	retryMoves map[retryMoveKey]bool
+	Job        Job
+	Client     engine.Client
+	Cache      *DirectoryCache
 }
 
 // Task is the caller-owned context of one run, the fields the job layer ticket
@@ -34,6 +35,9 @@ type Runner struct {
 // server.timeout (0 disables it), Now and Logf exist so a test can drive the clock
 // and the log.
 type Task struct {
+	Progress     func(Item)
+	Checkpoint   func([]Entry) error
+	ScanFinished func()
 	TaskID       int64
 	Concurrency  int
 	Timeout      time.Duration
@@ -60,11 +64,12 @@ type Result struct {
 
 // queued is one file waiting for a transfer slot.
 type queued struct {
-	entry Entry
-	src   string
-	dst   string
-	name  string
-	item  *Item
+	verifyAfterError bool
+	entry            Entry
+	src              string
+	dst              string
+	name             string
+	item             *Item
 }
 
 // run is the mutable state of one execution.
@@ -73,14 +78,16 @@ type run struct {
 	taskID int64
 	start  time.Time
 
-	mutex    gosync.Mutex
-	items    []*Item
-	pending  []queued
-	scanDone bool
-	task     Task
-	breakNow bool
-	retrying bool
-	timedOut bool
+	mutex     gosync.Mutex
+	items     []*Item
+	pending   []queued
+	delivered map[string]map[string]bool
+	reportErr error
+	scanDone  bool
+	task      Task
+	breakNow  bool
+	retrying  bool
+	timedOut  bool
 
 	fatal              *Error
 	targetRootFailures int
@@ -117,7 +124,7 @@ func (r *Runner) newRun(task Task) *run {
 // final task status. A cancelled context ends the run with the partial records
 // already reported, never with a half-applied source view.
 func (r *Runner) Run(ctx context.Context, task Task) (Result, error) {
-	job, err := r.Job.validate()
+	job, err := r.validatedJob()
 	if err != nil {
 		return Result{TaskID: task.TaskID, Status: TaskFailed}, err
 	}
@@ -126,10 +133,13 @@ func (r *Runner) Run(ctx context.Context, task Task) (Result, error) {
 	if err := state.plan(ctx); err != nil {
 		state.recordRootFailure(errorFor(CodeScanError, "src", err.Error()), true)
 	}
+	if task.ScanFinished != nil {
+		task.ScanFinished()
+	}
 	state.execute(ctx)
 	state.finalizeMove(ctx)
 	state.finish()
-	return state.result(), nil
+	return state.result(), state.reportErr
 }
 
 func (r *run) now() time.Time { return r.task.Now() }
@@ -179,12 +189,23 @@ func (r *run) record(item Item) {
 	r.report(item)
 }
 
+func (r *run) progress(item Item) {
+	if r.task.Progress != nil {
+		r.task.Progress(item)
+	}
+}
+
 // report passes one finished record to the caller callback.
 func (r *run) report(item Item) {
 	if r.task.Report == nil {
 		return
 	}
 	if err := r.task.Report(item); err != nil {
+		r.mutex.Lock()
+		if r.reportErr == nil {
+			r.reportErr = err
+		}
+		r.mutex.Unlock()
 		r.logf("sync: reporting %s failed: %v", item.Name(), err)
 	}
 }
@@ -197,7 +218,7 @@ func (r *run) item(srcDir, dstDir, name string, entry Entry, kind int) Item {
 }
 
 // queue adds one file to the transfer queue.
-func (r *run) queue(entry Entry, srcDir, dstDir, name string) {
+func (r *run) queue(entry Entry, srcDir, dstDir, name string, verifyAfterError bool) {
 	kind := TypeCopy
 	if r.runner.Job.Method == MethodMove {
 		kind = TypeMove
@@ -208,8 +229,9 @@ func (r *run) queue(entry Entry, srcDir, dstDir, name string) {
 	record.CreateTime = r.now().Unix()
 	r.mutex.Lock()
 	r.items = append(r.items, &record)
-	r.pending = append(r.pending, queued{entry: entry, src: NormalizeRoot(srcDir), dst: NormalizeRoot(dstDir), name: name, item: &record})
+	r.pending = append(r.pending, queued{verifyAfterError: verifyAfterError && kind == TypeCopy, entry: entry, src: NormalizeRoot(srcDir), dst: NormalizeRoot(dstDir), name: name, item: &record})
 	r.mutex.Unlock()
+	r.progress(record)
 }
 
 // recordRootFailure keeps the reason a whole source or target root failed; the
@@ -273,6 +295,7 @@ func (r *run) cancelled(job queued) {
 // transfer submits one copy and follows the engine task to its end.
 func (r *run) transfer(ctx context.Context, job queued) {
 	job.item.Status = StatusRunning
+	r.progress(*job.item)
 	alistID, err := r.runner.Client.CopyFile(ctx, job.src, job.dst, job.name)
 	if err != nil {
 		r.fail(job.item, err)
@@ -284,7 +307,7 @@ func (r *run) transfer(ctx context.Context, job queued) {
 	if alistID == "" {
 		// A backend that copies synchronously reports no task id.
 		job.item.Status = StatusSuccess
-		job.item.Progress = 1
+		job.item.Progress = 100
 		r.afterCopy(ctx, job)
 		return
 	}
@@ -312,10 +335,12 @@ func (r *run) follow(ctx context.Context, job queued, alistID string) {
 			return
 		}
 		job.item.Progress = info.Progress
+		r.progress(*job.item)
 		switch info.State {
 		case engine.TaskSucceeded:
+			job.item.RapidUpload = info.RapidUpload
 			job.item.Status = StatusSuccess
-			job.item.Progress = 1
+			job.item.Progress = 100
 			_ = r.runner.Client.CopyTaskDelete(context.WithoutCancel(ctx), alistID)
 			r.afterCopy(ctx, job)
 			return
@@ -327,6 +352,17 @@ func (r *run) follow(ctx context.Context, job queued, alistID string) {
 			message := info.Error
 			if message == "" {
 				message = info.Status
+			}
+			if job.verifyAfterError && !r.internalClient() && ctx.Err() == nil && !r.stopped() {
+				detail, verifyErr := r.freshFileDetail(ctx, job.dst, job.name)
+				if verifyErr == nil && detail != nil && !detail.IsDir && detail.Size != nil && job.entry.Size != nil && *detail.Size == *job.entry.Size && !hashesDiffer(job.entry.ContentHashes, detail.ContentHashes) {
+					job.item.Reason = Errorf("copy_verified_after_engine_error", message)
+					job.item.ErrMsg = text(message)
+					job.item.Status = StatusSuccess
+					job.item.Progress = 100
+					r.afterCopy(ctx, job)
+					return
+				}
 			}
 			r.fail(job.item, errors.New(message))
 			return
@@ -378,6 +414,7 @@ func (r *run) fail(item *Item, err error) {
 func (r *run) afterCopy(ctx context.Context, job queued) {
 	r.invalidate(ctx, job.dst+job.name, "file", job.entry.Size)
 	r.report(*job.item)
+	r.checkpoint(job.entry, job.dst)
 }
 
 // finish persists the records and the final status.

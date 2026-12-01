@@ -427,14 +427,11 @@ func TestLinkDeliveryOrderAndCondition(t *testing.T) {
 	}
 
 	// A success enqueues both targets at finished+5 minutes.
-	taskID, err := f.store.InsertTask(source.ID, 1700000000, repository.TaskStatusRunning, 0)
-	if err != nil {
-		t.Fatalf("insert task: %v", err)
+	outcome, err := f.registry.Trigger(context.Background(), source.ID)
+	if err != nil || outcome.Status != repository.TaskStatusSuccess {
+		t.Fatalf("source run: %+v %v", outcome, err)
 	}
-	enqueued, err := f.store.FinishAndEnqueueTask(taskID, repository.TaskStatusSuccess, nil, 1700000000)
-	if err != nil || !enqueued {
-		t.Fatalf("finish and enqueue = %v %v", enqueued, err)
-	}
+	taskID := outcome.TaskID
 	// Finishing twice must not enqueue twice.
 	again, err := f.store.FinishAndEnqueueTask(taskID, repository.TaskStatusSuccess, nil, 1700000000)
 	if err != nil || again {
@@ -475,8 +472,8 @@ func TestLinkDeliveryOrderAndCondition(t *testing.T) {
 	if seen[targetB.ID] != "executed" || seen[targetC.ID] != "executed" {
 		t.Fatalf("results = %v", seen)
 	}
-	if f.runner.Calls() != 2 {
-		t.Fatalf("runner calls = %d, want 2", f.runner.Calls())
+	if f.runner.Calls() != 3 {
+		t.Fatalf("runner calls = %d, want 3", f.runner.Calls())
 	}
 }
 

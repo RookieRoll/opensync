@@ -33,6 +33,9 @@ type Outcome struct {
 // Scheduler is everything the job use cases need from the scheduler: keeping the
 // in-memory schedule in sync with the stored jobs, and starting or cancelling runs.
 type Scheduler interface {
+	RetryFiles(jobID int64, req RetryRequest) (map[string]any, error)
+	QueuedRetries(jobID, taskID int64) []map[string]any
+	LiveRetry(retryID, itemID int64) (map[string]any, bool)
 	// Register adds a job to the schedule (it fails when its trigger cannot be
 	// built, e.g. a missing interval).
 	Register(job repository.Job) error
@@ -61,6 +64,8 @@ type Scheduled interface {
 	Running() bool
 	// RunningTaskID reports the task id of the run in progress.
 	RunningTaskID() (int64, bool)
+	ActiveItems(taskID int64) []Item
+	RunFlags(taskID int64) (scanFinished, fileRetry bool, firstSync int64)
 }
 
 // Admission and scheduling sentinel errors. They carry locale keys so the HTTP

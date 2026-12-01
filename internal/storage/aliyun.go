@@ -91,14 +91,14 @@ type AliyunDriver struct {
 
 	// partSize and maxParts mirror the frozen multipart bounds; tests lower
 	// them so the boundaries are exercised without huge files.
-	partSize             int64
-	maxParts             int64
-	rapidUpload          bool
-	rapidUploadMinBytes  int64
-	spoolDir             string
-	maxAttempts          int
-	retryBase            time.Duration
-	sleep                func(ctx context.Context, delay time.Duration) error
+	partSize            int64
+	maxParts            int64
+	rapidUpload         bool
+	rapidUploadMinBytes int64
+	spoolDir            string
+	maxAttempts         int
+	retryBase           time.Duration
+	sleep               func(ctx context.Context, delay time.Duration) error
 
 	mutex        sync.Mutex
 	accessToken  string
@@ -123,27 +123,27 @@ func NewAliyunDriver(config Config, store AliyunTokenStore) (*AliyunDriver, erro
 		root = "root"
 	}
 	driver := &AliyunDriver{
-		apiURL:       apiURL,
-		oauthURL:     oauthURL,
-		clientID:     config.String("client_id"),
-		clientSecret: config.String("client_secret"),
-		driveType:    config.String("drive_type"),
-		driveID:      config.String("drive_id"),
-		rootFolderID: root,
-		http:         &http.Client{Timeout: 120 * time.Second},
-		store:        store,
-		accessToken:  config.String("access_token"),
-		refreshToken: config.String("refresh_token"),
-		folders:      map[string]string{"/": root},
-		uploads:      map[string]*pendingUpload{},
-		partSize:     config.Int64(AliyunPartSize, "part_size"),
-		maxParts:     config.Int64(AliyunMaxParts, "max_parts"),
-		rapidUpload:  config.Bool("rapid_upload"),
+		apiURL:              apiURL,
+		oauthURL:            oauthURL,
+		clientID:            config.String("client_id"),
+		clientSecret:        config.String("client_secret"),
+		driveType:           config.String("drive_type"),
+		driveID:             config.String("drive_id"),
+		rootFolderID:        root,
+		http:                &http.Client{Timeout: 120 * time.Second},
+		store:               store,
+		accessToken:         config.String("access_token"),
+		refreshToken:        config.String("refresh_token"),
+		folders:             map[string]string{"/": root},
+		uploads:             map[string]*pendingUpload{},
+		partSize:            config.Int64(AliyunPartSize, "part_size"),
+		maxParts:            config.Int64(AliyunMaxParts, "max_parts"),
+		rapidUpload:         config.Bool("rapid_upload"),
 		rapidUploadMinBytes: config.Int64(0, "rapid_upload_min_bytes"),
-		spoolDir:     config.String("spool_dir"),
-		maxAttempts:  config.PositiveInt(AliyunAttempts, "retry_attempts"),
-		retryBase:    time.Duration(config.PositiveInt(int(AliyunRetryBase/time.Millisecond), "retry_base_ms")) * time.Millisecond,
-		sleep:        sleepContext,
+		spoolDir:            config.String("spool_dir"),
+		maxAttempts:         config.PositiveInt(AliyunAttempts, "retry_attempts"),
+		retryBase:           time.Duration(config.PositiveInt(int(AliyunRetryBase/time.Millisecond), "retry_base_ms")) * time.Millisecond,
+		sleep:               sleepContext,
 	}
 	if driver.partSize <= 0 {
 		driver.partSize = AliyunPartSize
@@ -494,6 +494,20 @@ func (d *AliyunDriver) itemByID(ctx context.Context, fileID string) (*aliyunItem
 	return &item, nil
 }
 
+// CachedFolderIdentity returns identity learned during a listing without I/O.
+func (d *AliyunDriver) CachedFolderIdentity(value string) (string, string) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	if d.driveID == "" {
+		return "", ""
+	}
+	folder := d.folders[path.Clean("/"+value)]
+	if path.Clean("/"+value) == "/" {
+		folder = d.rootFolderID
+	}
+	return d.apiURL + "|" + d.driveID, folder
+}
+
 // List returns one folder.
 func (d *AliyunDriver) List(ctx context.Context, value string, details bool) ([]Entry, error) {
 	item, err := d.resolve(ctx, value, true)
@@ -738,6 +752,7 @@ func (d *AliyunDriver) downloadRequest(ctx context.Context, fileID string, offse
 	if err != nil {
 		return nil, err
 	}
+	request.Header.Set("Accept-Encoding", "identity")
 	if length > 0 {
 		request.Header.Set("Range", "bytes="+strconv.FormatInt(offset, 10)+"-"+strconv.FormatInt(offset+length-1, 10))
 	}
@@ -762,7 +777,7 @@ func (d *AliyunDriver) ReadRange(ctx context.Context, value string, offset, leng
 		return nil, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode >= 400 {
+	if response.StatusCode != http.StatusPartialContent && !(offset == 0 && response.StatusCode == http.StatusOK) {
 		return nil, errorf("aliyun range download failed with status %d", response.StatusCode)
 	}
 	buffer := make([]byte, length)
@@ -801,6 +816,73 @@ func (d *AliyunDriver) EntryKind(ctx context.Context, value string) (Kind, error
 		return KindDir, nil
 	}
 	return KindFile, nil
+}
+
+// copyWithinDrive uses the cloud copy endpoint for a new, same-name file.
+// Other drives, renames and replacement uploads retain the stream path.
+func (d *AliyunDriver) copyWithinDrive(ctx context.Context, src string, dst *AliyunDriver, target string, progress Progress) (bool, error) {
+	src, err := NormalizePath(src, false)
+	if err != nil {
+		return false, err
+	}
+	target, err = NormalizePath(target, false)
+	if err != nil {
+		return false, err
+	}
+	_, sourceName := SplitPath(src)
+	parent, name := SplitPath(target)
+	sourceDrive, err := d.drive(ctx)
+	if err != nil {
+		return false, err
+	}
+	targetDrive, err := dst.drive(ctx)
+	if err != nil || sourceDrive != targetDrive || sourceName != name {
+		return false, err
+	}
+	source, err := d.resolve(ctx, src, false)
+	if err != nil {
+		return false, err
+	}
+	if source.Type == "folder" {
+		return false, ErrIsDir
+	}
+	if err := dst.Mkdir(ctx, parent); err != nil {
+		return false, err
+	}
+	parentID, err := dst.folderID(ctx, parent)
+	if err != nil {
+		return false, err
+	}
+	existing, err := dst.findNamed(ctx, parentID, name)
+	if err != nil {
+		return false, err
+	}
+	if existing != nil {
+		if existing.Type == "folder" {
+			return false, ErrIsDir
+		}
+		if existing.FileID != source.FileID {
+			return false, nil
+		}
+		if d != dst || src != target {
+			return false, errors.New("source and destination identify the same Aliyun file")
+		}
+	} else {
+		var copied aliyunItem
+		if err := d.request(ctx, "/adrive/v1.0/openFile/copy", map[string]any{
+			"drive_id": sourceDrive, "file_id": source.FileID,
+			"to_parent_file_id": parentID, "auto_rename": false,
+		}, &copied); err != nil {
+			return false, err
+		}
+		if copied.FileID == "" {
+			return false, errors.New("Aliyun did not return the copied file ID")
+		}
+	}
+	if progress != nil {
+		progress(1)
+	}
+	return true, nil
 }
 
 // Move relocates one file inside the same drive.

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { checkUpdate, getOnlineUpdateState, getReleases, getUpdateInfo, startOnlineUpdate, uploadProgram } from "@/api/update";
-import { buildVersionOptions, compareVersions, formatByteSize, formatSourceLabel, parseVersion } from "@/utils/programUpdate";
-import { Alert, Button, Form, FormItem, Select, Tag, Upload, confirm, message } from "@/ui";
-import { t } from "@/i18n";
+import { buildUpdateCheckFromReleases, buildSourceOptions, reconcileSelectedSource, resolveSelectedVersionEntry, buildVersionOptions, formatByteSize, formatSourceLabel, parseVersion } from "@/utils/programUpdate";
+import { Alert, Button, Form, FormItem, Select, Switch, Tag, Upload, confirm, message } from "@/ui";
+import { t, useLocale } from "@/i18n";
 
 interface UpdateInfo {
   architecture?: string;
@@ -18,73 +18,107 @@ interface UpdateInfo {
   result?: Record<string, any>;
 }
 
-interface Release {
-  version: string;
-  prerelease?: boolean;
-  assets?: Array<{ name: string; url: string; size?: number; digest?: string }>;
+interface ReleaseCatalog {
+  currentVersion?: string;
+  latestVersion?: string;
+  hasUpdate?: boolean;
+  versions?: Array<{ version: string; channel: string; sources?: Array<{ id: string; name: string }> }>;
 }
 
 export function ProgramUpdate() {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
-  const [releases, setReleases] = useState<Release[]>([]);
+  const [releases, setReleases] = useState<ReleaseCatalog | null>(null);
+  const locale = useLocale();
+  const [includeDev, setIncludeDev] = useState(false);
   const [selectedVersion, setSelectedVersion] = useState("latest");
-  const [selectedSource, setSelectedSource] = useState("");
+  const [selectedSource, setSelectedSource] = useState("auto");
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<Record<string, any> | null>(null);
   const [latest, setLatest] = useState<string>("");
   const pollTimer = useRef<number | null>(null);
 
-  const loadInfo = useCallback(async () => {
-    try {
-      const res = await getUpdateInfo();
-      setInfo((res.data as UpdateInfo) ?? null);
-    } catch {
-      /* reported globally */
-    }
-  }, []);
+  const pollController = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    void loadInfo();
-    return () => {
-      if (pollTimer.current) window.clearTimeout(pollTimer.current);
-    };
-  }, [loadInfo]);
-
-  const stopPolling = () => {
+  const poll = useCallback((id: string, restarting = false) => {
+    pollController.current?.abort();
     if (pollTimer.current) window.clearTimeout(pollTimer.current);
-    pollTimer.current = null;
-  };
-
-  const poll = useCallback(() => {
-    stopPolling();
+    const controller = new AbortController();
+    pollController.current = controller;
+    const deadline = Date.now() + 180000;
     const tick = async () => {
+      if (controller.signal.aborted) return;
       try {
-        const res = await getOnlineUpdateState();
-        const data = (res.data as Record<string, any>) ?? {};
-        setState(data);
-        if (data.phase && ["started", "rollback", "failed", "complete"].includes(String(data.phase))) {
-          return;
+        if (restarting) {
+          const { data } = await getUpdateInfo(controller.signal);
+          const receipt = (data as UpdateInfo)?.result;
+          if (receipt?.id === id && ["started", "rollback"].includes(receipt.status)) {
+            setState({ phase: receipt.status });
+            return;
+          }
+        } else {
+          const { data } = await getOnlineUpdateState(controller.signal);
+          const attempt = data as Record<string, any>;
+          if (attempt.id && attempt.id !== id) return;
+          if (attempt.phase === "failed") {
+            setState(attempt);
+            return;
+          }
+          restarting = attempt.phase === "idle" || attempt.phase === "restarting";
+          setState(restarting ? { phase: "restarting" } : attempt);
         }
       } catch {
-        /* reported globally */
+        // The HTTP server goes away briefly during a restart.
+      }
+      if (controller.signal.aborted) return;
+      if (Date.now() >= deadline) {
+        setState({ phase: "unknown" });
+        return;
       }
       pollTimer.current = window.setTimeout(tick, 2000);
     };
     pollTimer.current = window.setTimeout(tick, 1000);
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await getUpdateInfo(controller.signal);
+        const deployment = response.data as UpdateInfo;
+        setInfo(deployment);
+        if (deployment.onlineSupported) {
+          const response = await getReleases(controller.signal);
+          const catalog = response.data as ReleaseCatalog;
+          setReleases(catalog);
+          setLatest(buildUpdateCheckFromReleases(catalog, deployment.version)?.latestVersion ?? "");
+          const { data } = await getOnlineUpdateState(controller.signal);
+          const attempt = data as Record<string, any>;
+          setState(attempt);
+          if (attempt.id && !["idle", "failed"].includes(attempt.phase)) poll(attempt.id, attempt.phase === "restarting");
+        }
+      } catch {
+        /* reported globally */
+      }
+    }
+    void load();
+    return () => {
+      controller.abort();
+      pollController.current?.abort();
+      if (pollTimer.current) window.clearTimeout(pollTimer.current);
+    };
+  }, [poll]);
+
   const check = async () => {
     setChecking(true);
     try {
+      if (info?.onlineSupported) { await loadReleases(); return; }
       const res = await checkUpdate();
       const data = (res.data as Record<string, any>) ?? {};
-      setLatest(String(data.version ?? data.latest ?? ""));
-      const currentVersion = String(info?.version ?? "");
-      const comparison = Number(compareVersions(String(data.version ?? ""), currentVersion) ?? 0);
-      if (data.version && currentVersion && comparison > 0) {
-        message.success(t("setting.updateAvailableTitle", { latest: data.version }));
-      } else {
+      setLatest(String(data.latestVersion ?? ""));
+      if (data.hasUpdate && data.latestVersion) {
+        message.success(t("setting.updateAvailableTitle", { latest: data.latestVersion }));
+      } else if (!data.checked) {
         message.info(t("programUpdate.unknown"));
       }
     } catch {
@@ -98,10 +132,10 @@ export function ProgramUpdate() {
     setBusy(true);
     try {
       const res = await getReleases();
-      const list = ((res.data as any)?.releases ?? res.data ?? []) as Release[];
-      setReleases(list);
-      const sources = (list.find((item) => item.version === selectedVersion)?.assets ?? []).map((asset) => asset.url);
-      setSelectedSource(sources[0] ?? "");
+      const catalog = res.data as ReleaseCatalog;
+      setReleases(catalog);
+      const summary = buildUpdateCheckFromReleases(catalog, info?.version);
+      setLatest(summary?.latestVersion ?? "");
     } catch {
       /* reported globally */
     } finally {
@@ -110,7 +144,7 @@ export function ProgramUpdate() {
   };
 
   const startOnline = async () => {
-    if (!selectedVersion || selectedVersion === "latest") {
+    if (!resolveSelectedVersionEntry(releases, selectedVersion, info?.version, { includeDev })) {
       message.error(t("programUpdate.noVersion"));
       return;
     }
@@ -123,8 +157,10 @@ export function ProgramUpdate() {
     if (!ok) return;
     setBusy(true);
     try {
-      await startOnlineUpdate({ version: selectedVersion, source: selectedSource || undefined });
-      poll();
+      const { data } = await startOnlineUpdate({ version: selectedVersion, source: sourceChoice });
+      const attempt = data as Record<string, any>;
+      setState(attempt);
+      poll(attempt.id);
     } catch {
       /* reported globally */
     } finally {
@@ -146,8 +182,9 @@ export function ProgramUpdate() {
     if (!ok) return;
     setBusy(true);
     try {
-      await uploadProgram(file);
-      poll();
+      const { data } = await uploadProgram(file);
+      setState({ phase: "restarting" });
+      poll((data as { id: string }).id, true);
     } catch {
       /* reported globally */
     } finally {
@@ -155,17 +192,22 @@ export function ProgramUpdate() {
     }
   };
 
-  const versionOptions = releases.length
-    ? buildVersionOptions(releases as any, info?.version ?? "", {}).map((option: any) => ({
-        label: option.prerelease ? `${option.version} (DEV)` : option.version,
-        value: option.version,
-      }))
-    : [{ label: t("programUpdate.latestStable"), value: "latest" }];
-
-  const currentRelease = releases.find((release) => release.version === selectedVersion);
-  const sourceOptions = (currentRelease?.assets ?? []).map((asset) => ({
-    label: formatSourceLabel({ url: asset.url, name: asset.name }, "zh-CN"),
-    value: asset.url,
+  const options = { includeDev };
+  const downloading = state?.phase === "downloading";
+  const active = downloading || ["probing", "verifying", "restarting"].includes(state?.phase);
+  const downloadMessage = downloading ? t(state.totalBytes ? "programUpdate.downloadingTotal" : "programUpdate.downloading", {
+    source: formatSourceLabel(state.source, locale),
+    loaded: formatByteSize(state.downloadedBytes),
+    total: formatByteSize(state.totalBytes),
+  }) : "";
+  const versionOptions = buildVersionOptions(releases, info?.version, options).map(option => ({
+    label: option.isLatestOption ? t("programUpdate.latestStable") : option.version,
+    value: option.value,
+  }));
+  const sourceChoice = reconcileSelectedSource(releases, selectedVersion, selectedSource, info?.version, options);
+  const sourceOptions = buildSourceOptions(releases, selectedVersion, info?.version, options).map(source => ({
+    label: source.isAutoOption ? t("programUpdate.autoSource") : formatSourceLabel(source, locale),
+    value: source.value,
   }));
 
   return (
@@ -192,6 +234,9 @@ export function ProgramUpdate() {
 
       {info?.onlineSupported ? (
         <Form>
+          <FormItem label={t("programUpdate.previewChannel")} htmlFor="update-preview">
+            <Switch id="update-preview" checked={includeDev} label={t("programUpdate.previewChannel")} onChange={(next) => { setIncludeDev(next); setSelectedVersion("latest"); }} />
+          </FormItem>
           <FormItem label={t("programUpdate.versionLabel")} htmlFor="update-version">
             <Select
               id="update-version"
@@ -202,13 +247,16 @@ export function ProgramUpdate() {
           </FormItem>
           {sourceOptions.length > 1 ? (
             <FormItem label={t("programUpdate.sourceLabel")} htmlFor="update-source">
-              <Select id="update-source" value={selectedSource} onChange={(event) => setSelectedSource(event.target.value)} options={sourceOptions} />
+              <Select id="update-source" value={sourceChoice} onChange={(event) => setSelectedSource(event.target.value)} options={sourceOptions} />
             </FormItem>
           ) : null}
           <div className="row">
-            <Button variant="primary" loading={busy} onClick={startOnline}>
+            <Button variant="primary" loading={busy} disabled={active || versionOptions.length === 0} onClick={startOnline}>
               {t("programUpdate.install")}
             </Button>
+            {downloadMessage && <span role="status">{downloadMessage}</span>}
+            {state?.phase === "probing" && <span role="status">{t("programUpdate.probing")}</span>}
+            {state?.phase === "verifying" && <span role="status">{t("programUpdate.verifying")}</span>}
             {state?.message ? <span className="muted small">{String(state.message)}</span> : null}
           </div>
         </Form>
@@ -221,11 +269,13 @@ export function ProgramUpdate() {
             label={t("programUpdate.select")}
             hint={t("programUpdate.hint")}
             onFile={upload}
-            disabled={busy}
+            disabled={busy || active}
           />
         </div>
       ) : null}
 
+      {state?.phase === "restarting" ? <Alert variant="info">{t("programUpdate.restarting")}</Alert> : null}
+      {state?.phase === "unknown" ? <Alert variant="warning">{t("programUpdate.unknown")}</Alert> : null}
       {state?.phase === "started" ? (
         <Alert variant="success" title={t("programUpdate.started")}>
           <Button size="small" onClick={() => window.location.reload()}>

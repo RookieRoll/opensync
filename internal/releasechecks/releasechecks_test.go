@@ -165,7 +165,7 @@ func TestSplitMatchesTheFrozenMigrationSample(t *testing.T) {
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
-	sources, err := releasemeta.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources(filepath.Join(fixtures, "download_sources.json"))
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}
@@ -271,16 +271,16 @@ func TestResolveVersionSourcesUsesReceiptsAndProbes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if got := strings.Join(resolved["v0.5.2"], ","); got != "github,r2" {
-		t.Errorf("v0.5.2 sources = %q, want github,r2", got)
+	if got := strings.Join(resolved["v0.5.2"], ","); got != "cnb,esa,github,r2" {
+		t.Errorf("v0.5.2 sources = %q, want cnb,esa,github,r2", got)
 	}
 	// v0.5.1 was probed absent on both mirrors, so no source advertises it; the
 	// download catalog then keeps its stable GitHub fallback.
 	if got := strings.Join(resolved["v0.5.1"], ","); got != "" {
 		t.Errorf("v0.5.1 sources = %q, want none", got)
 	}
-	if got := strings.Join(resolved["v0.5.1-pre-build0"], ","); got != "r2" {
-		t.Errorf("dev sources = %q, want r2", got)
+	if got := strings.Join(resolved["v0.5.1-pre-build0"], ","); got != "esa,r2" {
+		t.Errorf("dev sources = %q, want esa,r2", got)
 	}
 
 	// An inconclusive probe keeps the legacy GitHub-only answer for stable

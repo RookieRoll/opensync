@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"taosync/internal/auth"
 	"taosync/internal/config"
@@ -288,22 +289,29 @@ func TestRetryActionsAreExplicit(t *testing.T) {
 		t.Fatalf("retry of an unknown task = %v", envelope)
 	}
 
-	// The real retry claims the failed item and then reports the missing body.
-	_, envelope = f.call(t, http.MethodPut, "/svr/job", map[string]any{"action": "retryFile", "taskId": taskID, "itemId": 1},
-		cookieHeader(cookie))
-	if envelope["code"] != float64(500) {
+	// A retry claims the item and returns its task id before the transfer finishes.
+	_, envelope = f.call(t, http.MethodPut, "/svr/job", map[string]any{"action": "retryFile", "taskId": taskID, "itemId": 1}, cookieHeader(cookie))
+	if envelope["code"] != float64(200) {
 		t.Fatalf("retryFile = %v", envelope)
 	}
-	msg, _ := envelope["msg"].(string)
-	if msg == "" {
-		t.Fatal("retryFile produced no message")
+	data := envelope["data"].(map[string]any)
+	if data["count"] != float64(1) {
+		t.Fatalf("retry count = %v", data)
 	}
-	// The run row must not be left "running" by the not-implemented body.
-	var stuck int
-	if err := f.store.DB().QueryRow("select count(*) from job_task where fileRetry=1 and status=1").Scan(&stuck); err != nil {
-		t.Fatalf("count retries: %v", err)
-	} else if stuck != 0 {
-		t.Fatalf("%d retry runs left running", stuck)
+	retryID := int64(data["id"].(float64))
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		task, err := f.store.TaskByID(retryID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Status > repository.TaskStatusRunning {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("retry did not finish")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

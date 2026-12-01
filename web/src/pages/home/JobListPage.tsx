@@ -437,9 +437,9 @@ export default function JobListPage() {
     <div className="form-box" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
       <Detail label={t("home.engine")} value={engines.find((engine) => engine.id === row.alistId)?.remark || row.alistId} />
       <Detail label={t("home.method")} value={methodText(Number(row.method))} />
-      <Detail label={t("home.sourceMode")} value={Number(row.sourceMode) === 1 ? t("home.sourceScan") : t("home.noCache")} />
-      <Detail label={t("home.targetScan")} value={`${Number(row.useCacheT) ? t("home.useCache") : t("home.noCache")} · ${row.scanIntervalT}`} />
-      <Detail label={t("home.sourceScan")} value={`${Number(row.useCacheS) ? t("home.useCache") : t("home.noCache")} · ${row.scanIntervalS}`} />
+      <Detail label={t("home.sourceMode")} value={Number(row.sourceMode) === 1 ? t("common.enabled") : t("common.disabled")} />
+      <Detail label={t("home.targetScan")} value={`${Number(row.useCacheT) ? t("home.useCache") : t("home.noCache")} · ${t("home.operateInterval", { seconds: row.scanIntervalT })}`} />
+      <Detail label={t("home.sourceScan")} value={`${Number(row.useCacheS) ? t("home.useCache") : t("home.noCache")} · ${t("home.operateInterval", { seconds: row.scanIntervalS })}`} />
       <Detail label={t("home.callType")} value={cronText(Number(row.isCron))} />
       <Detail label={t("home.excludeRules")} value={row.exclude || t("home.noLimit")} />
       <Detail label={t("home.fileSizeFilter")} value={sizeText(row)} />
@@ -616,12 +616,12 @@ export default function JobListPage() {
                 value={String(editor.sourceMode)}
                 onChange={(value) => setEditor({ ...editor, sourceMode: Number(value) })}
                 options={[
-                  { label: t("home.noCache"), value: "0" },
-                  { label: t("home.useCache"), value: "1" },
+                  { label: t("common.disabled"), value: "0" },
+                  { label: t("common.enabled"), value: "1" },
                 ]}
               />
             </FormItem>
-            <FormItem label={t("home.targetScan")} htmlFor={FIELD_IDS.scanIntervalT} error={errors.scanIntervalT}>
+            <FormItem label={t("home.targetInterval")} htmlFor={FIELD_IDS.scanIntervalT} error={errors.scanIntervalT}>
               <div className="row">
                 <Select
                   aria-label={t("home.targetCache")}
@@ -641,10 +641,10 @@ export default function JobListPage() {
                   value={editor.scanIntervalT}
                   onChange={(event) => setEditor({ ...editor, scanIntervalT: Number(event.target.value) })}
                 />
-                <span className="muted small">{t("time.minute")}</span>
+                <span className="muted small">{t("home.second")}</span>
               </div>
             </FormItem>
-            <FormItem label={t("home.sourceScan")} htmlFor={FIELD_IDS.scanIntervalS} error={errors.scanIntervalS}>
+            <FormItem label={t("home.sourceInterval")} htmlFor={FIELD_IDS.scanIntervalS} error={errors.scanIntervalS}>
               <div className="row">
                 <Select
                   aria-label={t("home.sourceCache")}
@@ -664,7 +664,7 @@ export default function JobListPage() {
                   value={editor.scanIntervalS}
                   onChange={(event) => setEditor({ ...editor, scanIntervalS: Number(event.target.value) })}
                 />
-                <span className="muted small">{t("time.minute")}</span>
+                <span className="muted small">{t("home.second")}</span>
               </div>
             </FormItem>
             <FormItem label={t("home.callType")}>

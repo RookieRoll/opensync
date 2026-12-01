@@ -46,11 +46,11 @@ var NoCacheDrivers = map[string]bool{"local": true}
 
 // Errors reported by this client. Callers branch with errors.Is.
 var (
-	ErrUnauthorized       = errors.New("openlist_un_auth")
-	ErrConnect            = errors.New("alist_connect_fail")
-	ErrAddressIncorrect   = errors.New("address_incorrect")
-	ErrIncompletePage     = errors.New("alist_incomplete_directory_page")
-	ErrDuplicatePage      = errors.New("alist_duplicate_directory_page")
+	ErrUnauthorized     = errors.New("openlist_un_auth")
+	ErrConnect          = errors.New("alist_connect_fail")
+	ErrAddressIncorrect = errors.New("address_incorrect")
+	ErrIncompletePage   = errors.New("alist_incomplete_directory_page")
+	ErrDuplicatePage    = errors.New("alist_duplicate_directory_page")
 )
 
 // CodeError is a non-200 business code returned by the server.
@@ -87,18 +87,19 @@ type PathRef struct {
 
 // Task is one copy/move task from the admin task API.
 type Task struct {
-	ID       string  `json:"id"`
-	Name     string  `json:"name"`
-	State    int     `json:"state"`
-	Status   string  `json:"status"`
-	Progress float64 `json:"progress"`
-	Error    string  `json:"error"`
+	RapidUpload bool    `json:"rapidUpload,omitempty"`
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	State       int     `json:"state"`
+	Status      string  `json:"status"`
+	Progress    float64 `json:"progress"`
+	Error       string  `json:"error"`
 }
 
 // IntervalGate spaces requests that share one top-level directory.
 type IntervalGate struct {
-	mutex  sync.Mutex
-	last   map[string]time.Time
+	mutex sync.Mutex
+	last  map[string]time.Time
 }
 
 // Wait blocks until the interval for key elapsed.
@@ -141,22 +142,22 @@ type Client struct {
 	http     *http.Client
 	waitGate IntervalGate
 
-	mutex        sync.Mutex
-	drivers      map[string]string
-	driversTime  time.Time
+	mutex       sync.Mutex
+	drivers     map[string]string
+	driversTime time.Time
 }
 
 type listItem struct {
-	Name            string          `json:"name"`
-	IsDir           bool            `json:"is_dir"`
-	Size            int64           `json:"size"`
-	Modified        string          `json:"modified"`
-	UpdatedAt       string          `json:"updated_at"`
-	HashInfo        json.RawMessage `json:"hash_info"`
-	Hash            string          `json:"hash"`
-	Sign            string          `json:"sign"`
-	Thumb           string          `json:"thumb"`
-	Type            int             `json:"type"`
+	Name      string          `json:"name"`
+	IsDir     bool            `json:"is_dir"`
+	Size      int64           `json:"size"`
+	Modified  string          `json:"modified"`
+	UpdatedAt string          `json:"updated_at"`
+	HashInfo  json.RawMessage `json:"hash_info"`
+	Hash      string          `json:"hash"`
+	Sign      string          `json:"sign"`
+	Thumb     string          `json:"thumb"`
+	Type      int             `json:"type"`
 }
 
 // New validates the connection with /api/me, matching the frozen constructor.

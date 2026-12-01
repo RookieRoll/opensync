@@ -2,6 +2,23 @@ import { expect, test } from "@playwright/test";
 
 import { createWorld, installMocks } from "./mock";
 
+test("release selection offers only mirrors published for the chosen channel", async ({ page }) => {
+  const world = createWorld();
+  await installMocks(page, world);
+  await page.goto("/#/setting");
+  const version = page.locator("#update-version");
+  const source = page.locator("#update-source");
+  await expect(version).toHaveValue("latest");
+  await expect(version.locator('option[value="1.3.0-dev-build1"]')).toHaveCount(0);
+  await source.selectOption("esa");
+  await page.locator("#update-preview").click();
+  await version.selectOption("1.3.0-dev-build1");
+  await expect(source).toHaveValue("auto");
+  await expect(source.locator('option[value="esa"]')).toHaveCount(0);
+  await source.selectOption("cnb");
+  expect(world.requests.filter(entry => entry.path === "/settings/update/check")).toHaveLength(0);
+});
+
 test("an invalid field is reported, linked and focused on save", async ({ page }) => {
   const world = createWorld();
   await installMocks(page, world);

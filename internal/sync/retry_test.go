@@ -2,6 +2,7 @@ package sync
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -153,5 +154,50 @@ func TestMoveRetryStillRefusesExistingTarget(t *testing.T) {
 	}
 	if !exists(filepath.Join(source, "same.txt")) {
 		t.Fatal("a refused retry must keep the source file")
+	}
+}
+
+func TestRetryDeleteRechecksCurrentSourceAndTarget(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		source, target string
+		want           string
+	}{
+		{"empty source", "", "old", CodeSourceEmptyProtect},
+		{"source returned", "candidate", "old", "file_retry_source_conflict"},
+		{"changed target", "keep", "replacement", "file_retry_target_size_changed"},
+		{"now directory", "keep", "/", "file_retry_target_directory"},
+		{"unchanged extra", "keep", "old", ""},
+		{"already absent", "keep", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src, dst := t.TempDir(), t.TempDir()
+			if tc.source != "" {
+				writeFile(t, filepath.Join(src, tc.source), "x")
+			}
+			target := filepath.Join(dst, "candidate")
+			if tc.target == "/" {
+				if err := os.Mkdir(target, 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else if tc.target != "" {
+				writeFile(t, target, tc.target)
+			}
+			client := newEngine(t, localMount(t, 1, "src", src), localMount(t, 2, "dst", dst))
+			runner, rec := testRunner(t, client, Job{SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
+			item := Item{ID: 12, Type: TypeDelete, DstPath: text("/dst/"), FileName: text("candidate"), FileSize: number(3)}
+			_, err := rec.retry(context.Background(), runner, 18, []Item{item})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reason := rec.retryReason(12)
+			if tc.want != "" {
+				if reason == nil || reason.Code != tc.want || !exists(target) {
+					t.Fatalf("reason=%v exists=%v", reason, exists(target))
+				}
+			} else if reason != nil || exists(target) {
+				t.Fatalf("reason=%v exists=%v", reason, exists(target))
+			}
+		})
 	}
 }

@@ -35,12 +35,16 @@ type SyncRunner interface {
 
 // Ticket is everything a run may look at.
 type Ticket struct {
-	Job repository.Job
+	ScanFinished func()
+	NextRetry    func() map[string]any
+	FinishRetry  func(id, status int64, message, reason *string) error
+	Job          repository.Job
 	// TaskID is the job_task row this run records into.
 	TaskID int64
 	// Report commits one delivered file; it is the only way a run may persist
 	// progress, and it is transactional per call.
-	Report func(Item) error
+	Report   func(Item) error
+	Progress func(Item)
 	// Snapshot reads the current source-snapshot identity of the job. A run passes
 	// it back through Identity so a concurrent edit cannot be overwritten.
 	Snapshot func() (SnapshotIdentity, error)
@@ -102,6 +106,7 @@ func equalStringPtr(left, right *string) bool {
 // Item is one file operation the run performed or attempted. It maps onto a
 // job_task_item row.
 type Item struct {
+	RetryReason *string
 	SrcPath     string
 	DstPath     string
 	IsPath      bool
@@ -115,9 +120,17 @@ type Item struct {
 	RapidUpload bool
 }
 
+type ItemKey struct {
+	Source, Destination, Name string
+	Operation                 int64
+}
+
+func (i Item) Key() ItemKey { return ItemKey{i.SrcPath, i.DstPath, i.FileName, i.Type} }
+
 // Result is what one run produced.
 type Result struct {
-	Items []Item
+	Status int64
+	Items  []Item
 	// SourceScanComplete reports whether the run scanned the source completely. A
 	// partial scan may not advance the file snapshot.
 	SourceScanComplete bool
@@ -132,12 +145,7 @@ type Result struct {
 }
 
 // SourceEntry is one recorded source-side path.
-type SourceEntry struct {
-	Path        string
-	IsDir       bool
-	Size        *int64
-	Fingerprint *string
-}
+type SourceEntry = repository.SourceEntry
 
 // Progress is the live view a run may publish for the "current task" endpoint.
 type Progress struct {

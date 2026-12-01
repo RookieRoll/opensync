@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -23,6 +24,9 @@ import (
 	"taosync/internal/config"
 	"taosync/internal/engines"
 	"taosync/internal/httpapi"
+	"taosync/internal/jobs"
+	"taosync/internal/notify"
+	"taosync/internal/programupdate"
 	"taosync/internal/repository"
 	"taosync/internal/scheduler"
 	"taosync/internal/settings"
@@ -35,12 +39,31 @@ var Version = "dev"
 
 func main() {
 	dataDir := flag.String("data", "", "data directory (default ./data)")
+	worker := flag.Bool("taosync-worker", false, "run under the update supervisor")
 	flag.Parse()
+	if Version != "dev" && !*worker && os.Getenv("TAO_UPDATE_CHANNEL") == "" {
+		base, err := os.Executable()
+		if err == nil {
+			ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer cancel()
+			err = programupdate.Supervise(ctx, base, os.Args[1:])
+		}
+		if err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*dataDir); err != nil {
+		if errors.Is(err, errRestart) {
+			os.Exit(programupdate.RestartExitCode)
+		}
 		log.Printf("taosync: %v", err)
 		os.Exit(1)
 	}
 }
+
+var errRestart = errors.New("restart requested")
 
 func run(dataDir string) error {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
@@ -69,6 +92,7 @@ func run(dataDir string) error {
 	}
 	languages := settings.NewLanguageStore(catalogue)
 
+	dataDir = absData
 	cfg, err := config.Load(config.Options{DataDir: dataDir, Logf: logger.Printf})
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
@@ -102,7 +126,13 @@ func run(dataDir string) error {
 
 	// The scheduler owns job timing and run admission. Timeouts come from the frozen
 	// "timeout" setting, expressed in hours; zero means no limit.
+	notifications := notify.New(store, nil)
 	registry := scheduler.New(scheduler.Options{
+		Completed: func(job repository.Job, outcome jobs.Outcome, counts map[string]int64, stats map[string]any) {
+			if err := notifications.TaskCompleted(context.Background(), catalogue, languages.Get(), job, outcome, counts, stats); err != nil {
+				logger.Print(catalogue.FormatPositional(languages.Get(), "notify_error", err.Error()))
+			}
+		},
 		Store:       store,
 		Clock:       scheduler.RealClock{},
 		Logger:      logger,
@@ -147,7 +177,19 @@ func run(dataDir string) error {
 	}
 	defer stopScheduler()
 
+	restart := make(chan struct{}, 1)
+	updateDir, channel := os.Getenv("TAO_UPDATE_DIR"), os.Getenv("TAO_UPDATE_CHANNEL")
+	update := programupdate.New(programupdate.Options{Version: Version, UpdateDir: updateDir, ChannelDir: channel,
+		BeginInstall: registry.BeginProgramUpdate, CancelInstall: registry.CancelProgramUpdate,
+		Restart: func() {
+			select {
+			case restart <- struct{}{}:
+			default:
+			}
+		},
+	})
 	server := httpapi.New(httpapi.Deps{
+		Update:    update,
 		Config:    cfg,
 		Store:     store,
 		Languages: languages,
@@ -182,6 +224,16 @@ func run(dataDir string) error {
 	logger.Print(catalogue.FormatPositional(languages.Get(), "running_success",
 		fmt.Sprintf("http://127.0.0.1:%d/", httpPort)))
 
+	if channel != "" {
+		if err := os.WriteFile(filepath.Join(channel, "ready"), []byte("1"), 0600); err != nil {
+			return err
+		}
+	}
+	parentGone := make(chan struct{})
+	if os.Getenv("TAOSYNC_PARENT_PIPE") == "1" {
+		go func() { _, _ = io.Copy(io.Discard, os.Stdin); close(parentGone) }()
+	}
+	restarting := false
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	select {
@@ -190,6 +242,9 @@ func run(dataDir string) error {
 		stopScheduler()
 		return serveErr
 	case <-signals:
+	case <-parentGone:
+	case <-restart:
+		restarting = true
 	}
 
 	// Graceful stop, in this order: stop accepting triggers, wait for the runs in
@@ -199,6 +254,9 @@ func run(dataDir string) error {
 	shutdownCtx, cancel := httpapi.ShutdownContext(5 * time.Second)
 	defer cancel()
 	_ = httpServer.Shutdown(shutdownCtx)
+	if restarting {
+		return errRestart
+	}
 	return nil
 }
 

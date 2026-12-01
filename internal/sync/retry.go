@@ -6,12 +6,17 @@ import (
 	"strings"
 )
 
+type retryMoveKey struct {
+	run, original   int64
+	directory, name string
+}
+
 // Retry re-runs the failed items of a task. Only the items handed in are
 // touched: the job is re-validated for each one, the source is re-read, and a
 // successful retry clears the failure. A retry never scans a whole tree and
 // never removes the directory a moved file left behind.
 func (r *Runner) Retry(ctx context.Context, task Task, items []Item) (Result, error) {
-	job, err := r.Job.validate()
+	job, err := r.validatedJob()
 	if err != nil {
 		return Result{TaskID: task.TaskID, Status: TaskFailed}, err
 	}
@@ -26,7 +31,7 @@ func (r *Runner) Retry(ctx context.Context, task Task, items []Item) (Result, er
 		state.retryItem(ctx, item)
 	}
 	state.finish()
-	return state.result(), nil
+	return state.result(), state.reportErr
 }
 
 // retryItem validates and re-executes one failed record. Its outcome is the
@@ -129,9 +134,13 @@ func (r *run) retryFile(ctx context.Context, item Item, start int) error {
 		}
 	}
 	if operation == TypeDelete {
-		return r.deleteEntry(ctx, item.TargetDir(), name, item.FileSize)
+		return r.retryDelete(ctx, srcRoot, parts, item)
 	}
 	src := item.SourceDir()
+	moveKey := retryMoveKey{r.taskID, item.TaskID, src, name}
+	if operation == TypeMove && r.runner.retryMoves[moveKey] {
+		return nil
+	}
 	entry, err := r.freshFileDetail(ctx, NormalizeRoot(src), name)
 	if err != nil {
 		return err
@@ -158,7 +167,7 @@ func (r *run) retryFile(ctx context.Context, item Item, start int) error {
 		}
 	}
 	for _, directory := range targets {
-		r.queue(*entry, NormalizeRoot(src), NormalizeRoot(directory), name)
+		r.queue(*entry, NormalizeRoot(src), NormalizeRoot(directory), name, false)
 	}
 	r.execute(ctx)
 	if operation == TypeMove {
@@ -167,6 +176,67 @@ func (r *run) retryFile(ctx context.Context, item Item, start int) error {
 	if failed, ok := r.failureSince(start); ok {
 		return errorsForRecord(failed)
 	}
+	if operation == TypeMove && !r.stopped() && ctx.Err() == nil && r.reportErr == nil {
+		if r.runner.retryMoves == nil {
+			r.runner.retryMoves = make(map[retryMoveKey]bool)
+		}
+		r.runner.retryMoves[moveKey] = true
+	}
+	return nil
+}
+
+// Recheck both sides before applying a deletion recorded by a previous run.
+func (r *run) retryDelete(ctx context.Context, root string, parts []string, item Item) error {
+	dir := root
+	for i, part := range parts {
+		rows, err := r.runner.Client.FileListDetail(ctx, dir, 0, 0, nil, root)
+		if err != nil {
+			return err
+		}
+		if i == 0 {
+			nonEmpty := false
+			for name := range rows {
+				if !r.runner.Job.Exclude.MatchFile(name) {
+					nonEmpty = true
+					break
+				}
+			}
+			if !nonEmpty {
+				return Errorf(CodeSourceEmptyProtect, root, item.TargetDir())
+			}
+		}
+		if child, ok := rows[part+"/"]; ok && child.IsDir && i+1 < len(parts) {
+			dir += part + "/"
+			continue
+		}
+		for name := range rows {
+			if strings.EqualFold(strings.TrimSuffix(name, "/"), part) {
+				return Errorf("file_retry_source_conflict")
+			}
+		}
+		break
+	}
+	name := item.Name()
+	rows, err := r.runner.Client.FileListDetail(ctx, item.TargetDir(), 0, 0, nil, item.TargetDir())
+	if err != nil {
+		return err
+	}
+	for key, detail := range rows {
+		if !strings.EqualFold(strings.TrimSuffix(key, "/"), name) {
+			continue
+		}
+		if detail.IsDir {
+			return Errorf("file_retry_target_directory")
+		}
+		if key != name || item.FileSize == nil || detail.Size == nil || *detail.Size != *item.FileSize || !r.runner.Job.FileSizeAllowed(*detail.Size) {
+			return Errorf("file_retry_target_size_changed")
+		}
+		return r.deleteEntry(ctx, item.TargetDir(), name, item.FileSize)
+	}
+	item.Status = StatusSuccess
+	item.ErrMsg = nil
+	item.Reason = nil
+	r.record(item)
 	return nil
 }
 

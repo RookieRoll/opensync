@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # smoke-main-flow.sh - the end-to-end main flow on an isolated temporary tree.
 #
-#   scripts/smoke-main-flow.sh [--keep]
+#   scripts/smoke-main-flow.sh [--binary <release-binary>] [--keep]
 #
-# Builds cmd/taosync, starts it against a throwaway data directory, then walks the
-# path a real user takes:
+# Builds cmd/taosync or starts a supplied release binary against a throwaway data
+# directory. With --binary, it also checks the embedded React page and script.
+# It then walks the path a real user takes:
 #
 #   login -> create local mounts -> create a sync job -> trigger it
 #         -> assert the file really landed in the target with identical content
@@ -23,7 +24,21 @@ REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO_ROOT" || exit 1
 
 KEEP=0
-if [ "$#" -gt 0 ] && [ "$1" = "--keep" ]; then KEEP=1; fi
+BIN=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --keep) KEEP=1; shift ;;
+    --binary)
+      [ "$#" -ge 2 ] && [ -n "$2" ] || { echo "--binary needs a path" >&2; exit 2; }
+      BIN_DIR=$(cd "$(dirname "$2")" && pwd) || exit 2
+      BIN="$BIN_DIR/$(basename "$2")"
+      [ -x "$BIN" ] || { printf 'release binary is not executable: %s\n' "$BIN" >&2; exit 2; }
+      shift 2 ;;
+    *) printf 'unknown argument: %s\n' "$1" >&2; exit 2 ;;
+  esac
+done
+CHECK_WEB=0
+[ -z "$BIN" ] || CHECK_WEB=1
 
 # One temp root, resolved once, so every mktemp below shares it.
 BASE_TMP=${TMPDIR:-/tmp}
@@ -35,7 +50,8 @@ step=0
 
 cleanup() {
   if [ -n "$PID" ]; then
-    taskkill /F /T /PID "$PID" >/dev/null 2>&1 || kill -9 "$PID" 2>/dev/null
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
   fi
   if [ "$KEEP" -eq 1 ]; then
     printf '\nwork dir kept: %s (mount roots: %s)\n' "$WORK" "$FILES"
@@ -73,23 +89,26 @@ COOKIE=$(cygpath -m "$WORK/cookies.txt" 2>/dev/null || echo "$WORK/cookies.txt")
 PASSWORD="Smoke-Main-Flow-1"
 
 step=1
-printf 'step 1  build cmd/taosync\n'
-BIN="$WORK/taosync"
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) BIN="$BIN.exe" ;; esac
-if ! go build -o "$(cygpath -m "$BIN" 2>/dev/null || echo "$BIN")" ./cmd/taosync > "$WORK/build.log" 2>&1; then
-  printf '\nFAIL at step 1: build failed\n' >&2
-  cat "$WORK/build.log" >&2
-  exit 1
+if [ "$CHECK_WEB" -eq 1 ]; then
+  printf 'step 1  use release binary %s\n' "$(basename "$BIN")"
+else
+  printf 'step 1  build cmd/taosync\n'
+  BIN="$WORK/taosync"
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) BIN="$BIN.exe" ;; esac
+  if ! go build -o "$(cygpath -m "$BIN" 2>/dev/null || echo "$BIN")" ./cmd/taosync > "$WORK/build.log" 2>&1; then
+    printf '\nFAIL at step 1: build failed\n' >&2
+    cat "$WORK/build.log" >&2
+    exit 1
+  fi
+  pass "built $(basename "$BIN")"
 fi
-pass "built $(basename "$BIN")"
 
 step=2
 printf 'step 2  start the service on port %s with an isolated data dir\n' "$PORT"
-mkdir -p "$WORK/data" "$FILES/src" "$FILES/dst" "$WORK/locales"
-cp -a locales/. "$WORK/locales/" 2>/dev/null
+mkdir -p "$WORK/data" "$FILES/src" "$FILES/dst"
 printf 'hello from the main flow\n' > "$FILES/src/report.txt"
-( cd "$WORK" && TAO_PORT="$PORT" TAO_PASSWORD="$PASSWORD" "$BIN" --data data > "$WORK/server.log" 2>&1 & echo $! > "$WORK/pid" )
-PID=$(cat "$WORK/pid" 2>/dev/null)
+( cd "$WORK" && exec env TAO_PORT="$PORT" TAO_PASSWORD="$PASSWORD" "$BIN" --data data ) > "$WORK/server.log" 2>&1 &
+PID=$!
 ready=0
 for _ in $(seq 1 60); do
   if [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$BASE/" 2>/dev/null)" = "200" ]; then ready=1; break; fi
@@ -97,6 +116,19 @@ for _ in $(seq 1 60); do
 done
 [ "$ready" = 1 ] || fail "service did not answer on $BASE"
 pass "service answered on $BASE"
+
+if [ "$CHECK_WEB" -eq 1 ]; then
+  INDEX=$(curl -fsS --max-time 5 -D - "$BASE/") || fail "could not load the embedded React page"
+  printf '%s\n' "$INDEX" | grep -Eiq '^cache-control: no-store[[:space:]]*$' \
+    || fail "React document is missing Cache-Control: no-store"
+  SCRIPT=$(printf '%s\n' "$INDEX" | sed -nE 's@.*<script[^>]*src="(/assets/[^"]+\.js)".*@\1@p')
+  [ -n "$SCRIPT" ] || fail "React bundle script not found in the embedded page"
+  ASSET_HEADERS=$(curl -fsS --max-time 10 -D - -o "$WORK/bundle.js" "$BASE$SCRIPT") || fail "could not load the React bundle script"
+  [ -s "$WORK/bundle.js" ] || fail "embedded React bundle script is empty"
+  printf '%s\n' "$ASSET_HEADERS" | grep -Eiq '^content-type: (text|application)/javascript([;[:space:]]|$)' \
+    || fail "React bundle script was not served as JavaScript"
+  pass "embedded React page and bundle script served"
+fi
 
 step=3
 printf 'step 3  login\n'

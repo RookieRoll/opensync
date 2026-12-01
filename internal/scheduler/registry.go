@@ -40,12 +40,16 @@ var (
 // of a jobClient: the database rows stay the source of truth, this is the live
 // scheduling and run state.
 type JobStatus struct {
-	job     repository.Job
-	mu      sync.Mutex
-	running bool
-	taskID  int64
-	trigger Trigger
-	removed bool
+	job          repository.Job
+	mu           sync.Mutex
+	firstSync    int64
+	scanFinished bool
+	fileRetry    bool
+	items        map[jobs.ItemKey]jobs.Item
+	running      bool
+	taskID       int64
+	trigger      Trigger
+	removed      bool
 }
 
 // Snapshot returns the job row the scheduler currently holds.
@@ -66,6 +70,27 @@ func (s *JobStatus) RunningTaskID() (int64, bool) {
 		return 0, false
 	}
 	return s.taskID, true
+}
+
+func (s *JobStatus) ActiveItems(taskID int64) []jobs.Item {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rows []jobs.Item
+	if s.taskID == taskID {
+		for _, item := range s.items {
+			rows = append(rows, item)
+		}
+	}
+	return rows
+}
+
+func (s *JobStatus) RunFlags(taskID int64) (bool, bool, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.taskID != taskID {
+		return false, false, 0
+	}
+	return s.scanFinished, s.fileRetry, s.firstSync
 }
 
 // Running reports whether a run is in progress.
@@ -96,19 +121,24 @@ func (s *JobStatus) Trigger() Trigger {
 //   - at most one run per job (the frozen per-job run lock),
 //   - at most MaxConcurrentRuns runs across all jobs (new),
 //   - a program update blocks every new run (frozen beginProgramUpdate).
+type CompletionHook func(repository.Job, jobs.Outcome, map[string]int64, map[string]any)
+
 type Registry struct {
-	store    *repository.Store
-	runner   jobs.SyncRunner
-	clock    Clock
-	logger   *log.Logger
-	nowFn    func() time.Time
-	timeout  time.Duration
-	maxRuns  int
-	mu       sync.Mutex
-	entries  map[int64]*JobStatus
-	active   int
-	updating bool
-	running  map[int64]*runHandle
+	completed CompletionHook
+	retryMu   sync.Mutex
+	retries   map[int64]*retryQueue
+	store     *repository.Store
+	runner    jobs.SyncRunner
+	clock     Clock
+	logger    *log.Logger
+	nowFn     func() time.Time
+	timeout   time.Duration
+	maxRuns   int
+	mu        sync.Mutex
+	entries   map[int64]*JobStatus
+	active    int
+	updating  bool
+	running   map[int64]*runHandle
 	// waiters receive a wake-up when a run slot frees, so a queued manual trigger
 	// does not poll.
 	slots chan struct{}
@@ -118,8 +148,8 @@ type runHandle struct {
 	taskID int64
 	// cancelCause records why a run was stopped; a shutdown maps to the frozen
 	// "aborted due to a restart" state, an operator abort to "aborted by hand".
-	stop        context.CancelCauseFunc
-	done        chan struct{}
+	stop context.CancelCauseFunc
+	done chan struct{}
 }
 
 func (h *runHandle) cancelCause(cause error) {
@@ -130,10 +160,11 @@ func (h *runHandle) cancelCause(cause error) {
 
 // Options configures a Registry.
 type Options struct {
-	Store  *repository.Store
-	Runner jobs.SyncRunner
-	Clock  Clock
-	Logger *log.Logger
+	Completed CompletionHook
+	Store     *repository.Store
+	Runner    jobs.SyncRunner
+	Clock     Clock
+	Logger    *log.Logger
 	// TaskTimeout is the frozen "timeout" setting (hours); zero means no limit.
 	TaskTimeout time.Duration
 	// MaxConcurrentRuns bounds concurrent runs across all jobs; <=0 uses 8.
@@ -156,15 +187,17 @@ func New(opts Options) *Registry {
 		opts.MaxConcurrentRuns = defaultMaxConcurrentRuns
 	}
 	r := &Registry{
-		store:   opts.Store,
-		runner:  opts.Runner,
-		clock:   opts.Clock,
-		logger:  opts.Logger,
-		timeout: opts.TaskTimeout,
-		maxRuns: opts.MaxConcurrentRuns,
-		entries: map[int64]*JobStatus{},
-		running: map[int64]*runHandle{},
-		slots:   make(chan struct{}, 64),
+		completed: opts.Completed,
+		store:     opts.Store,
+		runner:    opts.Runner,
+		clock:     opts.Clock,
+		logger:    opts.Logger,
+		timeout:   opts.TaskTimeout,
+		maxRuns:   opts.MaxConcurrentRuns,
+		entries:   map[int64]*JobStatus{},
+		retries:   map[int64]*retryQueue{},
+		running:   map[int64]*runHandle{},
+		slots:     make(chan struct{}, 64),
 	}
 	if r.logger == nil {
 		r.logger = log.New(discard{}, "", 0)
@@ -189,6 +222,8 @@ func (r *Registry) Admit(jobID int64) (Admission, *JobStatus) {
 	if !ok {
 		return Busy, nil
 	}
+	status.mu.Lock()
+	defer status.mu.Unlock()
 	if status.running {
 		return Busy, nil
 	}
@@ -204,7 +239,9 @@ func (r *Registry) Admit(jobID int64) (Admission, *JobStatus) {
 func (r *Registry) Release(jobID int64) {
 	r.mu.Lock()
 	if status, ok := r.entries[jobID]; ok {
+		status.mu.Lock()
 		status.running = false
+		status.mu.Unlock()
 	}
 	if r.active > 0 {
 		r.active--
@@ -265,7 +302,9 @@ func (r *Registry) RegisterStatus(job repository.Job) (*JobStatus, error) {
 func (r *Registry) Unregister(jobID int64) {
 	r.mu.Lock()
 	if status, ok := r.entries[jobID]; ok {
+		status.mu.Lock()
 		status.removed = true
+		status.mu.Unlock()
 	}
 	delete(r.entries, jobID)
 	r.mu.Unlock()
@@ -356,7 +395,8 @@ func (r *Registry) Resume(jobID int64) error {
 	if !ok {
 		return ErrResumeLostJob
 	}
-	trigger, err := Plan(&status.job, r.clock)
+	job := status.Snapshot()
+	trigger, err := Plan(&job, r.clock)
 	if err != nil {
 		return err
 	}
@@ -390,6 +430,10 @@ func (r *Registry) TrackRun(jobID, taskID int64, cancel context.CancelCauseFunc)
 	if status, ok := r.entries[jobID]; ok {
 		status.mu.Lock()
 		status.taskID = taskID
+		status.items = make(map[jobs.ItemKey]jobs.Item)
+		status.scanFinished = false
+		status.firstSync = 0
+		status.fileRetry = false
 		status.mu.Unlock()
 	}
 }
@@ -405,6 +449,7 @@ func (r *Registry) FinishRun(jobID int64) {
 	if status, ok := r.entries[jobID]; ok {
 		status.mu.Lock()
 		status.taskID = 0
+		status.items = nil
 		status.mu.Unlock()
 	}
 	r.mu.Unlock()

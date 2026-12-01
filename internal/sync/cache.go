@@ -156,12 +156,6 @@ func (c *DirectoryCache) Record(token *ScanToken, entries []Entry, strict bool, 
 	if token == nil {
 		return
 	}
-	c.mutex.Lock()
-	fresh := !token.stale && c.revision == token.revision
-	c.mutex.Unlock()
-	if !fresh {
-		return
-	}
 	row := CacheRow{MountID: token.MountID, Path: token.Path, Scanned: c.clock(), Strict: strict, SourceReady: true}
 	row.Entries = make([]CacheEntry, 0, len(entries))
 	for _, entry := range entries {
@@ -181,7 +175,11 @@ func (c *DirectoryCache) Record(token *ScanToken, entries []Entry, strict bool, 
 	if identity != nil {
 		row.Cloud, row.FolderID = identity.Cloud, identity.FolderID
 	}
-	_ = c.store.Save(row)
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	if !token.stale && c.revision == token.revision {
+		_ = c.store.Save(row)
+	}
 }
 
 // CacheFolder is the cloud identity a listing was taken from.
@@ -200,7 +198,7 @@ func (c *DirectoryCache) Change(mountID int64, path, kind string, size *int64) {
 			}
 		}
 	}
-	c.mutex.Unlock()
+	defer c.mutex.Unlock()
 	if path == "/" {
 		_ = c.store.ForgetMount(mountID)
 		return
