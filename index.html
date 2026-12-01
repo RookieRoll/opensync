@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>TaoSync · 构建授信列表</title>
+  <link rel="icon" href="./logo.ico">
+  <style>
+    :root { color-scheme:light dark; --bg:#fbfcfb; --ink:#192822; --muted:#52645d; --line:#cbd8d1; --accent:#006749; --band:#eff4f0; }
+    @media(prefers-color-scheme:dark){ :root { --bg:#171c19; --ink:#edf3ed; --muted:#aec1b5; --line:#415049; --accent:#86ddaf; --band:#232c26; } }
+    *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+    main{max-width:1120px;margin:auto;padding:24px 20px 16px} header,nav,.heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+    header{border-top:4px solid var(--accent);padding:16px 0;border-bottom:1px solid var(--line)} header strong{font:700 22px/1.2 Georgia,serif}
+    h1{font-size:26px;line-height:1.25;margin:0}.heading{padding:28px 0 16px} p{margin:0;color:var(--muted)}
+    .sync-stats{padding:20px 0 16px;border-bottom:1px solid var(--line)}.sync-stats strong{display:block;font-size:18px;font-variant-numeric:tabular-nums}.sync-stats small{color:var(--muted)}
+    table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:start} col:nth-child(1){width:21%} col:nth-child(2){width:22%}
+    th,td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:start;overflow-wrap:anywhere} th{background:var(--band);font-size:14px}
+    td{font:14px/1.55 ui-monospace,Consolas,monospace} nav{justify-content:flex-end;margin:16px 0}
+    button,a,select{font:inherit;color:var(--accent)} button,select{border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:6px 12px;cursor:pointer}
+    header strong,.filters,.filters label,.manifest-links{display:flex;align-items:center;gap:8px}
+    .manifest-links{gap:12px;flex-wrap:wrap}
+    .filters{flex-wrap:wrap;gap:12px 24px;margin-bottom:18px}.filters select{max-width:100%}
+    button:disabled{opacity:.48;cursor:default} :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    @media(max-width:580px){main{padding:12px 12px 16px} col:nth-child(1),col:nth-child(2){width:25%} th,td{padding:8px 5px} td{font-size:12px} nav{justify-content:space-between}}
+  </style>
+</head>
+<body><main>
+  <header><strong><img src="./logo.ico" width="28" height="28" alt="">TaoSync</strong><button id="language" type="button">English</button></header>
+  <section class="sync-stats"><strong id="stats"></strong><small id="stats-note"></small></section>
+  <div class="heading"><h1 id="title">构建授信列表</h1><div class="manifest-links"><a href="./latest.json">latest.json</a><a href="./auth.json">auth.json</a><a href="./auth-dev.json">auth-dev.json</a></div></div>
+  <div class="filters">
+    <label><span id="versions">版本范围</span><select id="scope"><option value="stable" id="stable" selected>仅正式版</option><option value="all" id="all">展示全部版本</option></select></label>
+    <label><span id="architecture">架构</span><select id="target"><option value="" id="any">全部架构</option></select></label>
+  </div>
+  <table aria-labelledby="title"><colgroup><col><col><col style="width:21%"><col></colgroup><thead><tr><th scope="col" id="version">版本号</th><th scope="col" id="arch">架构</th><th scope="col" id="published">发布时间</th><th scope="col">SHA-256</th></tr></thead><tbody id="rows"></tbody></table>
+  <nav><button id="prev" type="button" disabled>上一页</button><p id="status" role="status" aria-live="polite"></p><button id="next" type="button" disabled>下一页</button></nav>
+</main><script>
+  'use strict';
+  const strings = {
+    'zh-CN': {title:'构建授信列表',version:'版本号',arch:'架构',prev:'上一页',next:'下一页',other:'English',loading:'正在读取清单…',empty:'尚无授信记录',error:'无法读取授信清单',page:(p,n,total)=>`第 ${p} / ${n} 页 · 共 ${total} 条`},
+    en: {title:'Trusted builds',version:'Version',arch:'Architecture',prev:'Previous',next:'Next',other:'中文',loading:'Loading registry…',empty:'No trusted builds yet',error:'Could not load the registry',page:(p,n,total)=>`Page ${p} of ${n} · ${total} builds`}
+  };
+  const byId = id => document.getElementById(id);
+  Object.assign(strings['zh-CN'], {versions:'版本范围',stable:'仅正式版',all:'展示全部版本',architecture:'架构',any:'全部架构',published:'发布时间',noMatch:'没有符合筛选条件的记录',unknown:'未知'});
+  Object.assign(strings.en, {versions:'Versions',stable:'Official releases only',all:'Show all versions',architecture:'Architecture',any:'All architectures',published:'Published',noMatch:'No builds match these filters',unknown:'Unknown'});
+  let totals = null, statsFailed = false;
+  function renderStats(){
+    const zh = lang === 'zh-CN';
+    byId('stats-note').textContent = zh ? '仅包含使用v0.5.2及之后版本TaoSync、且在系统设置中开启统计信息的统计。'
+      : 'Includes only TaoSync v0.5.2 and later with statistics enabled in system settings.';
+    if (!totals) {
+      byId('stats').textContent = statsFailed ? (zh ? '累计统计暂不可用' : 'Sync totals temporarily unavailable')
+        : (zh ? '正在读取累计统计…' : 'Loading sync totals…');
+      return;
+    }
+    const files = totals.files.toLocaleString(lang);
+    const bytes = totals.bytes < 0n ? 0n : totals.bytes;
+    const units = ['B','KB','MB','GB','TB','PB','EB','ZB','YB'];
+    let unit = 0, scale = 1n;
+    while (unit < units.length - 1 && bytes >= scale * 1024n) { scale *= 1024n; unit++; }
+    const hundredths = bytes * 100n / scale;
+    const volume = unit === 0 ? bytes.toLocaleString(lang) + units[0]
+      : (hundredths / 100n).toLocaleString(lang) + '.' + String(hundredths % 100n).padStart(2, '0') + units[unit];
+    byId('stats').textContent = zh ? `TaoSync累计为用户同步超过${files}个文件，总体积超过${volume}`
+      : `TaoSync has synced over ${files} files for users, totaling over ${volume}.`;
+  }
+  async function refreshStats(){
+    try {
+      const endpoint = location.hostname.endsWith('.github.io') ? 'https://taoapi.dr34m.cn/v1/stats' : '/v1/stats';
+      const res = await fetch(endpoint, {cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer', signal:AbortSignal.timeout(8000)});
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      totals = {files:BigInt(data.files), bytes:BigInt(data.bytes)};
+    } catch {statsFailed = true}
+    renderStats();
+  }
+  const size = 20;
+  let lang = navigator.language.startsWith('zh') ? 'zh-CN' : 'en', stableEntries = [], devEntries = [], page = 1, stableState = 'loading', devState = 'idle';
+  function parseManifestDoc(doc){
+    if (doc.schema !== 1 || !Array.isArray(doc.entries) || !doc.entries.every(e => e && typeof e.version==='string' && typeof e.arch==='string' && /^[a-f0-9]{64}$/.test(e.sha256))) throw Error();
+    const list = doc.entries.reverse().map(e => ({...e, date:doc.publishedAt?.[[e.version,e.arch,e.sha256].join('/')]}));
+    list.sort((a,b) => (b.date || '').localeCompare(a.date || ''));
+    return list;
+  }
+  function syncArchOptions(source){
+    const select = byId('target'), current = select.value;
+    const arches = [...new Set(source.map(e => e.arch))].sort();
+    while (select.options.length > 1) select.remove(1);
+    for(const arch of arches) select.add(new Option(arch, arch));
+    select.value = arches.includes(current) ? current : '';
+  }
+  async function loadDev(){
+    if (devState === 'loading' || devState === 'ready') return;
+    devState = 'loading';
+    render();
+    try {
+      const res = await fetch('./auth-dev.json', {cache:'no-store'});
+      if (!res.ok) throw Error();
+      devEntries = parseManifestDoc(await res.json());
+      devState = 'ready';
+    } catch {devState = 'error'}
+    render();
+  }
+  function render(){
+    renderStats();
+    const s = strings[lang], showAll = byId('scope').value === 'all';
+    const state = showAll
+      ? (stableState === 'error' || devState === 'error' ? 'error' : stableState === 'ready' && devState === 'ready' ? 'ready' : 'loading')
+      : stableState;
+    const entries = showAll ? [...stableEntries, ...devEntries].sort((a,b) => (b.date || '').localeCompare(a.date || '')) : stableEntries;
+    syncArchOptions(entries);
+    const target = byId('target').value;
+    const filtered = entries.filter(e => !target || target === e.arch);
+    const pages = Math.ceil(filtered.length / size);
+    document.documentElement.lang = lang; document.title = 'TaoSync · ' + s.title;
+    for(const id of ['title','version','arch','prev','next','versions','stable','all','architecture','any','published']) byId(id).textContent = s[id];
+    byId('language').textContent = s.other; byId('prev').disabled = page <= 1; byId('next').disabled = page >= pages;
+    byId('status').textContent = state === 'ready' ? (pages ? s.page(page,pages,filtered.length) : entries.length ? s.noMatch : s.empty) : s[state];
+    const rows = byId('rows'); rows.replaceChildren();
+    for(const entry of filtered.slice((page-1)*size,page*size)){
+      const row = rows.insertRow();
+      for(const value of [entry.version, entry.arch, entry.date ? new Date(entry.date).toLocaleString(lang) : s.unknown, entry.sha256])
+        row.insertCell().textContent = value;
+    }
+  }
+  byId('prev').onclick = () => {page--; render()}; byId('next').onclick = () => {page++; render()};
+  byId('language').onclick = () => {lang = lang === 'en' ? 'zh-CN' : 'en'; render()};
+  byId('scope').onchange = () => {page = 1; if (byId('scope').value === 'all') loadDev(); render()};
+  byId('target').onchange = () => {page = 1; render()};
+  render();
+  refreshStats();
+  setInterval(refreshStats, 10000);
+  (async () => {
+    try {
+      const res = await fetch('./auth.json',{cache:'no-store'});
+      if (!res.ok) throw Error();
+      stableEntries = parseManifestDoc(await res.json());
+      stableState = 'ready';
+    } catch {stableState = 'error'}
+    render();
+  })();
+</script></body></html>
