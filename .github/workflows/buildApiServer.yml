@@ -1,6 +1,7 @@
 name: build-api-server
 
 on:
+  workflow_dispatch:
   push:
     branches: [ 'main' ]
     paths: [ 'apiServer/version.txt' ]
@@ -14,6 +15,7 @@ concurrency:
 
 jobs:
   build-docker:
+    if: vars.DOCKERHUB_USERNAME != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -38,7 +40,7 @@ jobs:
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         with:
-          username: dr34m
+          username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push API server
@@ -48,6 +50,6 @@ jobs:
           file: ./apiServer/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: dr34m/tao-sync:api-server
+          tags: ${{ vars.DOCKERHUB_USERNAME }}/${{ vars.DOCKERHUB_REPOSITORY || 'opensync' }}:api-server
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.value }}

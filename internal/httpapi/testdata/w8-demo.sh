@@ -2,7 +2,7 @@
 set -u
 B=http://127.0.0.1:18099
 W=$(mktemp -d)
-go build -o "$W/taosync.exe" ./cmd/taosync || exit 1
+go build -o "$W/taosync.exe" ./cmd/opensync || exit 1
 go run ./internal/httpapi/testdata/peers "$W/peers.txt" & PEER=$!
 for i in $(seq 1 60); do [ -f "$W/peers.txt" ] && break; sleep 1; done
 OPENLIST=$(sed -n 's/^openlist=//p' "$W/peers.txt")

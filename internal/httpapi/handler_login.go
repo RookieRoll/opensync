@@ -3,8 +3,8 @@ package httpapi
 import (
 	"net/http"
 
-	"taosync/internal/auth"
-	"taosync/internal/config"
+	"opensync/internal/auth"
+	"opensync/internal/config"
 )
 
 // login implements controller/systemController.Login.

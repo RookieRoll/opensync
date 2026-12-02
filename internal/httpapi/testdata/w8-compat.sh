@@ -1,7 +1,7 @@
 set -u
 B=http://127.0.0.1:18098
 W=$(mktemp -d)
-go build -o "$W/taosync.exe" ./cmd/taosync || exit 1
+go build -o "$W/taosync.exe" ./cmd/opensync || exit 1
 mkdir -p "$W/data"; cp -r locales "$W/" 2>/dev/null
 cp testdata/legacy-250608.db "$W/data/taoSync.db"
 cd "$W" || exit 1

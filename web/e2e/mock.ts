@@ -40,9 +40,6 @@ export interface World {
   settingsSave: "ok" | "error";
   engines: Array<Record<string, any>>;
   mounts: Array<Record<string, any>>;
-  cloudEntries: Array<{ name: string; is_dir: boolean; size: number | null }>;
-  /** 1 = still running (cancel test), 2 = success, 7 = failed. */
-  cloudTaskState: number;
   /** Artificial latency so a stale page response can race a newer one. */
   pageDelay: Record<number, number>;
   /** Values the server keeps instead of the posted ones, proving a re-read. */
@@ -130,21 +127,15 @@ export function createWorld(overrides: Partial<World> = {}): World {
       status: index === 1 ? 7 : 2,
       createTime: 1_700_000_600 + index,
     })),
-    settings: { task_save: 30, timeout: 0, aliyun_auth_server: "", source_full_scan_days: 0, anonymous_stats: true },
+    settings: { task_save: 30, timeout: 0, source_full_scan_days: 0, anonymous_stats: true },
     settingsSave: "ok",
     engines: [
-      { id: 1, engineType: "taosync", displayName: "TaoSync", remark: "内置", copyConcurrency: 5 },
+      { id: 1, engineType: "taosync", displayName: "opensync", remark: "内置", copyConcurrency: 5 },
       { id: 2, engineType: "alist", remark: "云端", url: "https://openlist.example", userName: "admin", copyConcurrency: 3 },
     ],
     mounts: [
-      { id: 21, engineId: 1, name: "网盘", driverType: "aliyun", config: { root_path: "/" }, copyConcurrency: 5, cacheDays: 30 },
       { id: 22, engineId: 1, name: "本地", driverType: "local", config: { root_path: "/data" }, copyConcurrency: 5, cacheDays: 30 },
     ],
-    cloudEntries: [
-      { name: "照片", is_dir: true, size: null },
-      { name: "report.pdf", is_dir: false, size: 4096 },
-    ],
-    cloudTaskState: 2,
     pageDelay: {},
     settingsAfterSave: null,
     loginDelay: 0,
@@ -276,41 +267,6 @@ export async function installMocks(page: Page, world: World) {
     if (path === "/storage" && method === "GET") {
       const engineId = Number(query.engineId ?? 0);
       return answer(route, envelope(world.mounts.filter((mount) => !engineId || Number(mount.engineId) === engineId)));
-    }
-
-    if (path === "/storage" && method === "POST") {
-      const action = body?.action;
-      if (action === "fileList") {
-        return answer(route, envelope(world.cloudEntries));
-      }
-      if (action === "fileRename" || action === "fileMove") {
-        const sourceName = String(body?.path ?? "").split("/").pop() ?? "";
-        if (action === "fileRename") {
-          world.cloudEntries = world.cloudEntries.map((item) =>
-            item.name === sourceName ? { ...item, name: String(body?.name ?? item.name) } : item
-          );
-        } else if (action === "fileMove") {
-          world.cloudEntries = world.cloudEntries.filter((item) => item.name !== sourceName);
-        }
-        return answer(route, envelope({ taskId: 900 + world.requests.length }));
-      }
-      if (action === "fileTask") {
-        const state = world.cloudTaskState;
-        return answer(
-          route,
-          envelope({
-            id: body?.taskId,
-            state,
-            progress: state === 2 ? 100 : 40,
-            status: state === 1 ? "running" : "finished",
-            error: state === 7 ? "目标目录不可写" : null,
-          })
-        );
-      }
-      if (action === "fileCancel") {
-        return answer(route, envelope({ id: body?.taskId, state: 7, progress: 0, status: "finished", error: null }));
-      }
-      return answer(route, envelope({}));
     }
 
     if (path === "/notify") {

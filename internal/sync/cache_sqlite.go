@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // SQLCacheStore implements CacheStore on the frozen storage_directory_cache and
@@ -22,14 +22,13 @@ func NewSQLCacheStore(store *repository.Store) *SQLCacheStore {
 
 // Load implements CacheStore.
 func (s *SQLCacheStore) Load(mountID int64, path string) (CacheRow, bool, error) {
-	rows, err := s.store.QueryRows("select scanned, strict, sourceReady, entries, cloud, folderId from storage_directory_cache "+
+	rows, err := s.store.QueryRows("select scanned, strict, sourceReady, entries from storage_directory_cache "+
 		"where mountId=? and path=?", mountID, path)
 	if err != nil || len(rows) == 0 {
 		return CacheRow{}, false, err
 	}
 	row := CacheRow{MountID: mountID, Path: path, Strict: intValue(rows[0]["strict"]) == 1,
-		SourceReady: intValue(rows[0]["sourceReady"]) == 1, Cloud: stringValue(rows[0]["cloud"]),
-		FolderID: stringValue(rows[0]["folderId"])}
+		SourceReady: intValue(rows[0]["sourceReady"]) == 1}
 	if scanned, ok := rows[0]["scanned"].(float64); ok {
 		row.Scanned = time.Unix(int64(scanned), int64((scanned-float64(int64(scanned)))*1e9))
 	}
@@ -45,9 +44,9 @@ func (s *SQLCacheStore) Save(row CacheRow) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.store.Exec("insert or replace into storage_directory_cache(mountId,path,scanned,strict,sourceReady,entries,cloud,folderId) "+
-		"values(?,?,?,?,?,?,?,?)", row.MountID, row.Path, float64(row.Scanned.UnixNano())/1e9,
-		boolToInt(row.Strict), boolToInt(row.SourceReady), string(encoded), nullable(row.Cloud), nullable(row.FolderID))
+	_, err = s.store.Exec("insert or replace into storage_directory_cache(mountId,path,scanned,strict,sourceReady,entries) "+
+		"values(?,?,?,?,?,?)", row.MountID, row.Path, float64(row.Scanned.UnixNano())/1e9,
+		boolToInt(row.Strict), boolToInt(row.SourceReady), string(encoded))
 	return err
 }
 
@@ -67,26 +66,6 @@ func (s *SQLCacheStore) ForgetMount(mountID int64) error {
 	return err
 }
 
-// ByFolder implements CacheStore.
-func (s *SQLCacheStore) ByFolder(mountID int64, folderID string) (string, bool, error) {
-	rows, err := s.store.QueryRows("select path from storage_directory_cache where mountId=? and folderId=? order by path limit 1",
-		mountID, folderID)
-	if err != nil || len(rows) == 0 {
-		return "", false, err
-	}
-	return stringValue(rows[0]["path"]), true, nil
-}
-
-// ByCloudFolder implements CacheStore.
-func (s *SQLCacheStore) ByCloudFolder(cloud, folderID string) (int64, string, bool, error) {
-	rows, err := s.store.QueryRows("select mountId, path from storage_directory_cache where cloud=? and folderId=? order by mountId, path limit 1",
-		cloud, folderID)
-	if err != nil || len(rows) == 0 {
-		return 0, "", false, err
-	}
-	return intValue(rows[0]["mountId"]), stringValue(rows[0]["path"]), true, nil
-}
-
 // MountCache implements CacheStore: cacheDays 0 disables caching for the mount.
 func (s *SQLCacheStore) MountCache(mountID int64) (float64, int64, bool, error) {
 	rows, err := s.store.QueryRows("select cacheDays, cacheEpoch from storage_mount where id=?", mountID)
@@ -101,13 +80,6 @@ func boolToInt(value bool) int {
 		return 1
 	}
 	return 0
-}
-
-func nullable(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
 }
 
 func stringValue(value any) string {

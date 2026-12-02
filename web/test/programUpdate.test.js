@@ -235,17 +235,6 @@ test('resolveOnlinePollAction handles restarting and already-restarted idle proc
     resolveOnlinePollAction({ id: 'abc', phase: 'downloading' }, 'abc'),
     { action: 'continue' },
   );
-  assert.deepEqual(
-    resolveOnlinePollAction({ id: 'abc', phase: 'installing' }, 'abc'),
-    { action: 'continue' },
-  );
-  assert.deepEqual(
-    resolveOnlinePollAction(
-      { id: 'abc', phase: 'ready_to_install', installStatus: 'prompted', message: 'installer opened' },
-      'abc',
-    ),
-    { action: 'ready_to_install', installStatus: 'prompted', message: 'installer opened' },
-  );
 });
 
 test('resolveOnlinePollErrorAction retries transient drops during download and waits on restart errors', () => {
@@ -264,9 +253,6 @@ test('resolveOnlinePollErrorAction retries transient drops during download and w
   assert.deepEqual(resolveOnlinePollErrorAction('downloading', networkError, 'abc', 1), { action: 'retry' });
   assert.deepEqual(resolveOnlinePollErrorAction('downloading', networkError, 'abc', 15), { action: 'retry' });
   assert.deepEqual(resolveOnlinePollErrorAction('downloading', networkError, 'abc', 16), { action: 'error' });
-  assert.deepEqual(resolveOnlinePollErrorAction('verifying', networkError, 'abc', 1, 15, 'android'), { action: 'retry' });
-  assert.deepEqual(resolveOnlinePollErrorAction('installing', networkError, 'abc', 1, 15, 'android'), { action: 'retry' });
-  assert.deepEqual(resolveOnlinePollErrorAction('installing', networkError, 'abc', 16, 15, 'android'), { action: 'error' });
   assert.deepEqual(resolveOnlinePollErrorAction('downloading', httpError, 'abc', 1), { action: 'error' });
   assert.deepEqual(resolveOnlinePollErrorAction('verifying', httpError, 'abc', 1), { action: 'error' });
   assert.deepEqual(resolveOnlinePollErrorAction('downloading', apiError, 'abc', 1), { action: 'error' });

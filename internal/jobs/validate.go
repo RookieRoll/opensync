@@ -17,7 +17,7 @@ import (
 	"strings"
 	"unicode"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // maxGroupNameLength is jobGroups.MAX_GROUP_NAME_LENGTH.

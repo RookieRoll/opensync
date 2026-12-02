@@ -13,13 +13,13 @@
 | 2 | ts-storage | `1d061d73ed67` | W4 storage/openlist/engine/cryptfmt |
 | 3 | ts-go-api | `40c7bfd3479c` | W3 api 服务；补合并发统计用例 |
 | 4 | ts-react-web | `33d3d5aa3e93` | W2 React web（Vue 源已删除） |
-| 5 | ts-retire-build | `61c469e0b3ff` | W5 构建/发布 Go 化；补合 cmd/taosync-testrun |
+| 5 | ts-retire-build | `61c469e0b3ff` | W5 构建/发布 Go 化；补合 cmd/opensync-testrun |
 | 6 | ts-release-tools | `c42d47e8dd07` | W6 快照；HEAD 与 ts-go-api 的 `c42d47e` 同一提交，无独立内容 |
 
 合并提交：`3a39cd1`(W1) `d12f2db`(W4) `583c3a6`(W3) `6300d47`(W2) `e94de2f`(W5) + 增量 `2b2b2b9`(W3) `bee7040`(W5)。
 
 W6 未单独产生合并提交：它的 HEAD 就是 W3 已合入的 `c42d47e`，`git merge` 报 "Already up to date"。
-`cmd/taosync-release` 至今不存在（见 §5.1）。
+`cmd/opensync-release` 至今不存在（见 §5.1）。
 
 ## 2. 冲突清单与处置
 
@@ -82,9 +82,9 @@ ok   taosync/internal/settings     2.623s
 ok   taosync/internal/statscounter 4.104s
 ok   taosync/internal/storage     22.136s
 ok   taosync/internal/trustmanifest 0.760s
-?    taosync/cmd/taosync        [no test files]
-?    taosync/cmd/taosync-api    [no test files]
-?    taosync/cmd/taosync-testrun [no test files]
+?    taosync/cmd/opensync        [no test files]
+?    taosync/cmd/opensync-api    [no test files]
+?    taosync/cmd/opensync-testrun [no test files]
 ?    taosync/internal/webfs     [no test files]
 ```
 
@@ -134,13 +134,13 @@ $ cd web && npm run build -> tsc --noEmit && vite build
 $ cd web && npm test      -> 10 test files / 41 tests 全通过，2.08s
 ```
 
-嵌入验证：`cp -r web/dist/* internal/webfs/dist/ && go build ./cmd/taosync` 得到 19,429,888 字节的二进制
+嵌入验证：`cp -r web/dist/* internal/webfs/dist/ && go build ./cmd/opensync` 得到 19,429,888 字节的二进制
 （占位版 12,367,680 字节），随后 `/` 返回的是真实 React 页面而不是占位提示，见 4.4。
 嵌入完成后工作区已恢复占位页，`git status` 干净。
 
 ### 4.4 两个二进制的冒烟（本机原生，非容器）
 
-`cmd/taosync`，临时 data 目录 + `locales/`：
+`cmd/opensync`，临时 data 目录 + `locales/`：
 
 ```
 启动日志：  已使用手动设定的密码。/ 初始化数据库完成 / 启动成功：http://127.0.0.1:8023/
@@ -151,7 +151,7 @@ GET /assets/nope-deadbeef.js           -> 404  text/plain "404 page not found"�
 GET /assets/index-B-QwMTQa.js          -> 200  text/javascript  537357 B（真实产物）
 ```
 
-`cmd/taosync-api`，`--config` 指向临时目录，trust.api_key 已配置：
+`cmd/opensync-api`，`--config` 指向临时目录，trust.api_key 已配置：
 
 ```
 启动日志：TaoSync API service listening address=127.0.0.1:8030 ... pause_new_sessions=false
@@ -192,17 +192,17 @@ GET  /svr/user       -> {"code":200,"data":{"id":1,"userName":"admin","createTim
 
 ## 5. 仍然没接上的接口（下一波切片的起点，本次不修）
 
-### 5.1 发布工具 `cmd/taosync-release` 完全不存在
+### 5.1 发布工具 `cmd/opensync-release` 完全不存在
 
-W5 把所有调用点换成了 `go run ./cmd/taosync-release ...` 并删掉了 `python3` 回退分支，
+W5 把所有调用点换成了 `go run ./cmd/opensync-release ...` 并删掉了 `python3` 回退分支，
 但该命令至今没有任何文件。受影响的 4 个调用点全部会在真实发布时立即失败：
 
 | 调用点 | 位置 |
 |---|---|
-| `go run ./cmd/taosync-release dist "$VERSION" > dist/taoSync-checksums.txt` | `build.yml` create-release |
-| `go run ./cmd/taosync-release r2 dist "$VERSION" --receipt ...` | `build.yml` publish-r2 |
-| `go run ./cmd/taosync-release collect dist "$VERSION" "$RUNNER_TEMP/delta.json"` | `publish-auth.yml` |
-| `go run ./cmd/taosync-release split ...` | `scripts/publish-trust.sh` |
+| `go run ./cmd/opensync-release dist "$VERSION" > dist/taoSync-checksums.txt` | `build.yml` create-release |
+| `go run ./cmd/opensync-release r2 dist "$VERSION" --receipt ...` | `build.yml` publish-r2 |
+| `go run ./cmd/opensync-release collect dist "$VERSION" "$RUNNER_TEMP/delta.json"` | `publish-auth.yml` |
+| `go run ./cmd/opensync-release split ...` | `scripts/publish-trust.sh` |
 
 这是**有意为之的中间态**（W5 的说明里写明「工具落地前这几步会失败，不是回归」），但阻断真实发布。
 
@@ -244,7 +244,7 @@ W5 把所有调用点换成了 `go run ./cmd/taosync-release ...` 并删掉了 `
    `Dockerfile`、`apiServer/Dockerfile`、`buildApiServer.yml` 的 context 改动均为静态审查。
 2. **`-race` 未在本机跑**：Windows 沙箱无法启动 TSAN（W3 已记录该限制）。CI 的
    `scripts/run-backend-tests.sh --race` 在带 C 编译器的 Linux runner 上执行。
-3. **真实发布链路未跑**：不推送、不打标签、不连 R2/Docker Hub，`cmd/taosync-release` 缺失使该链路本就不可能跑通。
+3. **真实发布链路未跑**：不推送、不打标签、不连 R2/Docker Hub，`cmd/opensync-release` 缺失使该链路本就不可能跑通。
 4. **Python 冻结测试未跑通**：`python scripts/run-backend-tests.py test` 因缺 `apscheduler` 等依赖报
    `ModuleNotFoundError`（13 errors），属本机环境缺依赖，非候选树回归。这些实现按业主口径保留，
    候选链路已不引用（`grep python .github/workflows/` 为空）。

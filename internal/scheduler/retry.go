@@ -3,8 +3,8 @@ package scheduler
 import (
 	"context"
 
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
 )
 
 type retryQueue struct {

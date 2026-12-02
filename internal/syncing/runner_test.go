@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/config"
-	"taosync/internal/engine"
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
-	"taosync/internal/storage"
+	"opensync/internal/config"
+	"opensync/internal/engine"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
+	"opensync/internal/storage"
 )
 
 // localMount builds a local mount with its driver ready, the way engines.Service
@@ -49,7 +49,7 @@ func openStore(t *testing.T) *repository.Store {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	// The snapshot tables are created by the migration, exactly as cmd/taosync does
+	// The snapshot tables are created by the migration, exactly as cmd/opensync does
 	// before serving; without it the snapshot reader has nothing to read.
 	if _, err := repository.Migrate(store.DB(), "", "RANDOM", func(string) (string, error) { return "x", nil }); err != nil {
 		t.Fatalf("migrate: %v", err)

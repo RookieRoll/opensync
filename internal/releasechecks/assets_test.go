@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/releasechecks"
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasechecks"
+	"opensync/internal/releasemeta"
 )
 
 // TestManifestAcceptsTheBuildScriptProgramName pins the W7 integration finding:
@@ -28,7 +28,7 @@ func TestManifestAcceptsTheBuildScriptProgramName(t *testing.T) {
 	for _, row := range rows {
 		got[row.Arch] = row.SHA256
 	}
-	want := []string{"android-arm64-v8a+armeabi-v7a", "linux-amd64", "windows-amd64"}
+	want := []string{"linux-amd64", "windows-amd64"}
 	if len(got) != len(want) {
 		t.Fatalf("architectures = %v, want %v", keys(got), want)
 	}

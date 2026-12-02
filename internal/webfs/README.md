@@ -1,25 +1,18 @@
-# internal/webfs
+# opensync 前端资源
 
-`go:embed dist` 把前端构建产物编进 `taosync` 二进制，因此可执行文件单独拷走就能跑，
-不依赖工作目录里的 `web/dist`。
+Go 编译器通过 `go:embed dist` 把 `internal/webfs/dist/` 的内容嵌入 `opensync` 可执行文件。部署时只需分发编译好的程序，前端页面由程序直接提供。
 
-这里只放了一个占位 `dist/index.html`，作用是在没有 `web/dist` 的检出里
-`go build ./...` 仍然能过。**占位文件不含真实前端**，对着它打开首页只会看到一行提示。
+## 构建带 React 界面的程序
 
-## 构建期把前端产物拷进来
-
-发布构建（后续由构建脚本调用）在 `go build` 之前执行这一条，用真实的 `web/dist` 覆盖占位目录：
+在仓库根目录使用 Bash 执行以下命令。示例构建 Linux x86-64 程序。
 
 ```sh
-rm -rf internal/webfs/dist && mkdir -p internal/webfs/dist && cp -a web/dist/. internal/webfs/dist/
+npm --prefix web ci
+npm --prefix web run build
+bash scripts/build-go.sh --target linux/amd64 --out build/linux-amd64 \
+  --version "$(head -n 1 version.txt | cut -d, -f1 | tr -d '\r')" --web-dist web/dist
 ```
 
-Windows PowerShell：
+输出文件为 `build/linux-amd64/opensync`。构建 Windows x86-64 版本时，将目标改为 `windows/amd64`、输出目录改为 `build/windows-amd64`，即可得到 `build/windows-amd64/opensync.exe`。
 
-```powershell
-Remove-Item -Recurse -Force internal/webfs/dist -ErrorAction Ignore
-New-Item -ItemType Directory -Force internal/webfs/dist | Out-Null
-Copy-Item -Recurse -Force web/dist/* internal/webfs/dist/
-```
-
-本目录不引用 `web/`，也不在运行时读取磁盘：嵌入是编译期行为。
+构建脚本在编译前把 `web/dist/` 复制到嵌入目录，结束时恢复该目录。仓库自带的 `dist/index.html` 是占位页，方便在尚未构建 React 前端时运行 Go 测试。直接在这样的检出目录执行 `go build ./cmd/opensync`，程序首页会显示占位提示。

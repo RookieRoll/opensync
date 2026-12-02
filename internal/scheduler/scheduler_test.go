@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/auth"
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
+	"opensync/internal/auth"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
 )
 
 // fixture is one scheduler over a temporary database.

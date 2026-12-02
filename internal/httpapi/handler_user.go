@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"taosync/internal/auth"
+	"opensync/internal/auth"
 )
 
 // user implements controller/systemController.User.

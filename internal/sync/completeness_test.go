@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/openlist"
+	"opensync/internal/openlist"
 )
 
 // truncated drops all but keep entries of one directory, the way a remote listing

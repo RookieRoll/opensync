@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"taosync/internal/storage"
+	"opensync/internal/storage"
 )
 
 func TestMountAliasesAndCryptBoundaries(t *testing.T) {

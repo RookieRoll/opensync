@@ -29,7 +29,7 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/storage"
+	"opensync/internal/storage"
 )
 
 // Reserved names and limits from the frozen client.

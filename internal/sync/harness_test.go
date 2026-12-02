@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/engine"
-	"taosync/internal/openlist"
-	"taosync/internal/storage"
+	"opensync/internal/engine"
+	"opensync/internal/openlist"
+	"opensync/internal/storage"
 )
 
 type fixedProvider struct {

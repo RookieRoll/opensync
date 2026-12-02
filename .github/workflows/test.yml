@@ -21,7 +21,7 @@ jobs:
       - run: go build ./...
       - run: go vet ./...
       # Per-package temp work dirs, leak detection and empty-run rejection live
-      # in cmd/taosync-testrun; the runner image has a C compiler for -race.
+      # in cmd/opensync-testrun; the runner image has a C compiler for -race.
       - run: bash scripts/run-backend-tests.sh --race
   frontend:
     runs-on: ubuntu-latest
@@ -37,3 +37,5 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

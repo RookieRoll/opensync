@@ -47,7 +47,7 @@ alist_un_auth: AList 鉴权失败，可能是令牌已失效
 alist_fail_code_reason: AList 返回 {} 错误，原因为：{}
 without_token: 地址改变时令牌必填
 add_alist_client_fail: 新增 AList 客户端时失败，原因为：{}
-builtin_engine_protected: TaoSync 是内置引擎，不能编辑或删除
+builtin_engine_protected: opensync 是内置引擎，不能编辑或删除
 task_may_delete: 任务未找到。可能是您手动到 AList 中删除了复制任务；或者 AList 因手动/异常崩溃被重启，导致任务记录丢失
 task_info_retry: "查询复制任务状态失败（第 {}/{} 次），稍后重试：{}"
 task_timeout_abort: "任务 {} 执行超过 {} 小时，已按超时中止"
@@ -113,18 +113,17 @@ task_status:
   - 失败
   - 手动中止
   - 无需同步
-task_end_msg_title: "{} - TaoSync"
+task_end_msg_title: "{} - opensync"
 task_end_msg_content: "来源目录为 {} 、目标目录为 {} 的作业执行结束。\n\n共 {} 个需要同步的文件，成功 {} 个，失败 {} 个。"
 task_end_msg_content_ext: "\n\n本次同步共耗时：{}，成功同步 {} 文件。"
 hms: "{} 小时 {} 分 {} 秒"
 task_end_msg_error: 失败原因为：{}
 notify_error: 发送通知过程中失败，原因为：{}
-notify_test_msg: 这是一条由您自己发送的 TaoSync 测试消息，当你看到这条消息，说明你的配置是正确可用的。
+notify_test_msg: 这是一条由您自己发送的 opensync 测试消息，当你看到这条消息，说明你的配置是正确可用的。
 invalid_username: "用户名不能为空，最多64个字符，不能包含控制字符"
 
 invalid_directory_name: "请输入有效的目录名"
 directory_cache_days_invalid: "缓存保留天数必须是 -1 到 2147483647 之间的整数。"
-aliyun_rapid_upload_threshold_invalid: "秒传条件必须是 0 到 2147483647 之间的整数，单位为 KB、MB 或 GB。"
 root_directory_creation_forbidden: "不能在根目录下新建目录"
 directory_name_exists: "该位置已存在同名文件或目录"
 update_method: 不支持的请求方式
@@ -133,7 +132,7 @@ update_unsupported: 当前部署不支持可执行文件更新
 update_size: 文件为空或超过大小限制
 update_archive_invalid: 无法读取发布包，请重新下载完整的 .tar.gz 或 .zip 文件。
 update_archive_limit: 发布包的解压数据或目录过大，请直接上传包内的可执行文件。
-update_archive_program: 发布包中必须有且仅有一个名为 taoSync 或 taoSync.exe 的普通文件。
+update_archive_program: 发布包中必须有且仅有一个名为 opensync 或 opensync.exe 的普通文件。
 update_zip_unsupported: 请使用未加密且采用存储或 Deflate 压缩方式的 ZIP，或直接上传可执行文件。
 update_busy: 有同步任务或更新正在进行，请稍后重试
 update_stage_failed: 无法暂存文件，请检查安装目录的写权限和可用空间
@@ -150,16 +149,6 @@ update_source_unreachable: 所有可用下载源均连接失败，请检查网�
 update_download_failed: 下载更新包失败，请重试或切换其他下载源
 update_version_mismatch: 下载的文件与所选版本不一致，已中止更新
 update_cancelled: 已取消在线更新
-update_apk_invalid: 下载的文件不是有效的 Android APK 安装包，已中止更新
-update_android_no_package: 尚未准备好可安装的 APK 更新包，请先在线下载
-update_android_installing: 校验通过，正在拉起系统安装程序…
-update_android_prompted: 安装包已下载并校验完成，已拉起系统安装界面。如未自动弹出，请点击「立即安装」或下载 APK 手动安装。
-update_android_permission_required: 请在系统设置中允许 TaoSync 安装未知应用，返回后点击「立即安装」继续完成更新。
-update_android_background_blocked: 安装包已下载并校验完成，但当前无法从后台直接弹出安装界面。请打开 TaoSync 应用后点击「立即安装」，或直接下载 APK 手动安装。
-update_android_install_cancelled: 已取消系统安装，安装包仍已保留，可随时点击「立即安装」重试。
-update_android_installed: 新版本已安装完成。
-update_android_install_failed: 拉起系统安装程序失败，请点击「立即安装」重试或下载 APK 手动安装。
-update_android_install_failed_detail: "安装更新失败：{detail}"
 alist_incomplete_directory_page: "目录分页结果不完整：{}（第 {} 页）"
 destination_paths_overlap: "同一作业中的目标目录不能互相包含。"
 move_target_hash_mismatch: "移动目标的已有内容哈希不匹配：{}。"

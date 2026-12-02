@@ -312,12 +312,12 @@ type Result struct {
 缺省实现 `UnimplementedRunner` 返回 `ErrSyncNotImplemented`，任务落 `6` 并在 `errMsg` 写明。
 
 **接入点**：`internal/jobs/runner_adapter.go` 是唯一的装配位置，目前是纯注释（不 import 尚不存在的包）。
-W9 落地后在该文件里提供生产 `SyncRunner`，并在 `cmd/taosync` 的 `scheduler.Options{Runner: ...}` 传入即可，
+W9 落地后在该文件里提供生产 `SyncRunner`，并在 `cmd/opensync` 的 `scheduler.Options{Runner: ...}` 传入即可，
 作业域其余代码无需改动。
 
 ### 7.9 周期性调度循环
 
-`scheduler.Loop` 每秒 tick 一次（`DefaultTickInterval`），由 `cmd/taosync` 在 `LoadRestore()` 之后启动：
+`scheduler.Loop` 每秒 tick 一次（`DefaultTickInterval`），由 `cmd/opensync` 在 `LoadRestore()` 之后启动：
 
 ```go
 registry := scheduler.New(...)
@@ -339,7 +339,7 @@ tick 自身**从不等待**运行体，慢传输不会拖住下一次定时检�
 
 **停机顺序**（`Loop.shutdown`）：停 ticker（不再接纳新触发）→ 以 `ErrShuttingDown` 取消运行上下文
 并直接取消所有在途 run → 在 `ShutdownTimeout`（缺省 10s）内等待 `ActiveRuns` 归零。
-`cmd/taosync` 在收到信号时先停调度器再停 HTTP，最后才关闭数据库；HTTP 启动失败的分支也走同一条停止路径
+`cmd/opensync` 在收到信号时先停调度器再停 HTTP，最后才关闭数据库；HTTP 启动失败的分支也走同一条停止路径
 （`sync.Once` 保护，`go vet` 的 context 泄漏检查通过）。
 
 **取消原因区分终态**（`context.Cause`）：

@@ -11,14 +11,14 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 const (
 	// ProbeTimeout, ProbeMaxRedirects and ProbeUserAgent match the frozen probe.
 	ProbeTimeout      = 15 * time.Second
 	ProbeMaxRedirects = 5
-	ProbeUserAgent    = "TaoSync-ReleaseProbe/1.0"
+	ProbeUserAgent    = "opensync-ReleaseProbe/1.0"
 )
 
 // Probe limits bound how many releases of each channel are checked per publish.

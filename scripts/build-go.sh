@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the TaoSync main service (cmd/taosync) for one target or the whole matrix.
+# Build the opensync main service (cmd/opensync) for one target or the whole matrix.
 #
 #   scripts/build-go.sh --target linux/amd64 --out dist --version 1.2.3 [--web-dist web/dist]
 #   scripts/build-go.sh --all         --out dist --version 1.2.3 [--web-dist web/dist]
@@ -17,10 +17,10 @@
 # exits non-zero with the original go build output on failure.
 set -eu
 
-APP_NAME="taosync"
-ENTRY="./cmd/taosync"
+APP_NAME="opensync"
+ENTRY="./cmd/opensync"
 WEB_DIR="internal/webfs/dist"
-# buildVersion is the variable cmd/taosync/main.go exposes to the update payload.
+# buildVersion is the variable cmd/opensync/main.go exposes to the update payload.
 VERSION_VAR="main.Version"
 
 TARGETS='windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 linux/386 linux/s390x linux/ppc64le linux/arm/v6 linux/arm/v7'

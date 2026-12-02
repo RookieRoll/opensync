@@ -88,7 +88,7 @@ func (s *Service) sendServerChan(ctx context.Context, params map[string]any, tit
 			return fail("Invalid sendkey format for sctp")
 		}
 		endpoint = "https://" + match[1] + ".push.ft07.com/send/" + sendKey + ".send"
-		body["tags"] = "TaoSync"
+		body["tags"] = "opensync"
 	}
 	raw, err := s.postJSON(ctx, endpoint, body, map[string]string{
 		"Content-Type": "application/json;charset=utf-8",

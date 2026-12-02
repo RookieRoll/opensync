@@ -14,7 +14,7 @@ await mkdir(output, { recursive: true });
 try {
   for (const mobile of [false, true]) {
     const { context, page, errors } = await preparePage(browser, frontendUrl, mobile);
-    const settings = { task_save: 0, timeout: 72, source_full_scan_days: 15, anonymous_stats: true, aliyun_auth_server: 'https://auth.example' };
+    const settings = { task_save: 0, timeout: 72, source_full_scan_days: 15, anonymous_stats: true };
     const writes = [];
     const uploads = [];
     const notices = [];
@@ -106,9 +106,9 @@ try {
       }
       const update = page.getByRole('region', { name: '程序更新' });
       const registry = update.getByRole('link', { name: '授信清单', exact: true });
-      assert.equal(await registry.getAttribute('href'), 'https://taoapi.dr34m.cn/');
+      assert.equal(await registry.getAttribute('href'), 'https://github.com/RookieRoll/taosync/releases');
       assert.match(await registry.locator('..').innerText(), /允许安装授信清单中/);
-      assert.equal(await update.getByRole('link', { name: 'GitHub Releases' }).getAttribute('href'), 'https://github.com/dr34m-cn/taosync/releases');
+      assert.equal(await update.getByRole('link', { name: 'GitHub Releases' }).getAttribute('href'), 'https://github.com/RookieRoll/taosync/releases');
       const install = update.getByRole('button', { name: '更新并重启' });
       const drop = name => update.locator('.el-upload-dragger').evaluate((el, name) => {
         const dataTransfer = new DataTransfer();
@@ -127,7 +127,7 @@ try {
         await update.getByText(/请选择非空/).waitFor();
         assert.equal(await install.isDisabled(), true);
       }
-      await drop('taoSync');
+      await drop('opensync');
       await install.click();
       const confirm = page.getByRole('dialog', { name: '确认更新程序' });
       await confirm.getByRole('button', { name: '取消' }).click();
@@ -156,17 +156,15 @@ try {
       assert.equal(settings.timeout, 72);
       await timeout.fill('24');
       await page.getByRole('spinbutton', { name: '源目录完整比对周期' }).fill('16');
-      await page.getByRole('textbox', { name: '阿里云盘授权服务地址' }).fill('https://settings.example');
       await saveSettings.click();
       await waitFor(() => writes.length === 1);
-      assert.deepEqual(writes[0], { task_save: 7, timeout: 24, source_full_scan_days: 16, anonymous_stats: false, aliyun_auth_server: 'https://settings.example' });
+      assert.deepEqual(writes[0], { task_save: 7, timeout: 24, source_full_scan_days: 16, anonymous_stats: false });
       await page.reload();
       await page.getByRole('spinbutton', { name: '任务记录保留时间' }).waitFor();
       assert.equal(await retention.inputValue(), '7');
       assert.equal(await timeout.inputValue(), '24');
       assert.equal(await stats.getAttribute('aria-checked'), 'false');
       assert.equal(await page.getByRole('spinbutton', { name: '源目录完整比对周期' }).inputValue(), '16');
-      assert.equal(await page.getByRole('textbox', { name: '阿里云盘授权服务地址' }).inputValue(), 'https://settings.example');
       await noOverflow();
       await capture('settings');
 

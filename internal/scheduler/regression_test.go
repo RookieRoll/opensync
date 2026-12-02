@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"taosync/internal/auth"
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
+	"opensync/internal/auth"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
 )
 
 // TestReportedItemsAreNotDuplicated is the regression for the double write: the

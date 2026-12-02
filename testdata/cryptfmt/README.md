@@ -1,43 +1,15 @@
-# TSBK v1 互读 fixture
+# TSBK v1 加密备份兼容性样本
 
-这里的二进制样例与清单是 `internal/cryptfmt` 的冻结互读证据：**Python 写 → Go 读** 用 `files/` + `meta.json`，
-**Go 写 → Python 读** 用 `go/files/` + `go/meta.json`。两个方向都由自动化用例读取，不再依赖手工脚本输出。
+这些文件用于验证 opensync 仍能读取旧版加密备份。旧版 Python 实现生成了 `files/` 和 `meta.json`。Go 实现生成了 `go/files/` 和 `go/meta.json`，这些样本在迁移时也经过旧版实现解密核对。历史生成器和当时的验证过程可在提交 `f8f301997f771557d948942370962efd78215f15` 的本目录中查阅。
 
-## 目录
+两个清单记录了测试口令、文件名映射、密文长度和明文 SHA-256。名称样本覆盖 Unicode、139 字节的内联名称上限和使用旁文件的长名。文件样本覆盖空文件、64 KiB 分块边界前后及多分块内容。
 
-```
-testdata/cryptfmt/
-  meta.json         Python 侧清单：口令、名称映射、文件清单（plain_sha / cipher_size / path）
-  files/<n>.tsbk    Python 用冻结 backupCipher.py 写出的 TSBK v1 密文（n = 明文字节数）
-  go/meta.json      Go 侧清单（由 TestWriteGoFixtures 生成）
-  go/files/<n>.tsbk Go 写出的 TSBK v1 密文
-  regenerate.py     重建脚本（Python 侧生成 + 调 Go 生成 + Python 复核 Go 产物）
-  README.md         本文件
-```
+## 验证
 
-名称清单覆盖：短名、`ümlaut-文件.txt`、139 字节（内联上限）、140 字节（长名旁文件）、300 字节、重复中文名。
-文件清单覆盖：0、1、15、4095、65535、65536、65537、131072、131073、200000 字节，即空文件与 64 KiB 分块边界两侧。
-
-## 重建
+在仓库根目录运行：
 
 ```sh
-# 仓库根目录执行；python 需要能 import 冻结的 service/storage/backupCipher.py
-python3 testdata/cryptfmt/regenerate.py
-# 只重建 Python 侧、保留 Go 产物：
-python3 testdata/cryptfmt/regenerate.py --skip-go
+go test -count=1 ./internal/cryptfmt
 ```
 
-脚本依次做三件事：
-
-1. 用冻结 `BackupCipher` 写 `meta.json` 与 `files/*.tsbk`（Python 写）；
-2. 以 `W4_WRITE_GO_FIXTURES=1` 运行 `go test ./internal/cryptfmt/ -run TestWriteGoFixtures`，由 Go 写 `go/meta.json` 与 `go/files/*.tsbk`；
-3. 用 Python 解码并解密 Go 产物，逐项核对名称、摘要与明文 SHA-256，打印 `python reads go artifacts ok: names=… files=…`。
-
-任一步失败即非零退出并打印原因。
-
-## 依赖与 CI 策略
-
-- Python：`cryptography` **50.0.0**（实测版本）。AES-SIV 需要较新的构建；冻结实现自带 `_CompatAESSIV` 回退，但回退路径要求 `cryptography` 至少提供 CMAC/AES。
-- Go：fixture 只依赖标准库与 `golang.org/x/crypto`（scrypt）。
-- **CI 不可用时不重建**：提交的 `meta.json` / `files/` / `go/` 即权威数据，`go test ./internal/cryptfmt/` 直接读取它们完成双向断言；只有在明确要更新格式证据时才运行 `regenerate.py`。
-- 口令 `correct horse battery staple 测试 🔒` 仅用于测试，不得复用到真实备份。
+测试会解码旧版名称、解密已提交的密文并核对明文摘要，也会读取已提交的 Go 样本。日常验证直接使用仓库内的样本。

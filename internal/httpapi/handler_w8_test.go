@@ -59,7 +59,7 @@ func TestAlistCRUD(t *testing.T) {
 		t.Fatalf("initial engines = %v, want only the built-in engine", envelope["data"])
 	}
 	builtin, _ := list[0].(map[string]any)
-	if builtin["engineType"] != "taosync" || builtin["displayName"] != "TaoSync" || builtin["directoryCount"] != float64(0) {
+	if builtin["engineType"] != "taosync" || builtin["displayName"] != "opensync" || builtin["directoryCount"] != float64(0) {
 		t.Fatalf("built-in engine = %v", builtin)
 	}
 	if _, present := builtin["token"]; present {
@@ -111,7 +111,7 @@ func TestAlistCRUD(t *testing.T) {
 
 	builtinID := builtin["id"].(float64)
 	_, envelope = f.call(t, http.MethodDelete, "/svr/alist", map[string]any{"id": builtinID}, headers)
-	if envelope["msg"] != "The built-in TaoSync engine cannot be edited or deleted" {
+	if envelope["msg"] != "The built-in opensync engine cannot be edited or deleted" {
 		t.Fatalf("delete built-in: %v", envelope)
 	}
 	_, envelope = f.call(t, http.MethodDelete, "/svr/alist", map[string]any{"id": alistID}, headers)
@@ -128,7 +128,7 @@ func TestStorageMountCRUD(t *testing.T) {
 
 	_, envelope := f.call(t, http.MethodGet, "/svr/storage?types=1", nil, headers)
 	types, _ := envelope["data"].([]any)
-	if len(types) != 6 || types[5] != "crypt" {
+	if len(types) != 5 || types[4] != "crypt" {
 		t.Fatalf("driver types = %v", envelope["data"])
 	}
 	_, envelope = f.call(t, http.MethodGet, "/svr/storage?action=unknown", nil, headers)
@@ -252,7 +252,7 @@ func TestNotifyAddAndTestSend(t *testing.T) {
 	if seenMethod != "POST" || seenPath != "/notify" {
 		t.Fatalf("receiver saw %s %s", seenMethod, seenPath)
 	}
-	if !strings.Contains(seenBody, "TaoSync Test") {
+	if !strings.Contains(seenBody, "opensync Test") {
 		t.Fatalf("receiver body = %q", seenBody)
 	}
 

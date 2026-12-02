@@ -26,9 +26,6 @@ type OnlineState struct {
 	LatencyMs        any    `json:"latencyMs"`
 	DownloadedBytes  int64  `json:"downloadedBytes"`
 	TotalBytes       any    `json:"totalBytes"`
-	InstallStatus    any    `json:"installStatus"`
-	InstallDetail    any    `json:"installDetail"`
-	PackageReady     bool   `json:"packageReady"`
 	PackageFilename  any    `json:"packageFilename"`
 	ErrorKey         string `json:"-"`
 }
@@ -46,9 +43,6 @@ func (s OnlineState) snapshot() map[string]any {
 		"latencyMs":        s.LatencyMs,
 		"downloadedBytes":  s.DownloadedBytes,
 		"totalBytes":       s.TotalBytes,
-		"installStatus":    s.InstallStatus,
-		"installDetail":    s.InstallDetail,
-		"packageReady":     s.PackageReady,
 		"packageFilename":  s.PackageFilename,
 		"message":          "",
 	}
@@ -214,8 +208,6 @@ func (s *Service) runOnline(ctx context.Context, id string, selected map[string]
 		return
 	}
 	s.state.Phase = "restarting"
-	s.state.PackageReady = true
-	s.state.InstallStatus = "accepted"
 }
 
 func (s *Service) setPhase(id, phase string, err error) {

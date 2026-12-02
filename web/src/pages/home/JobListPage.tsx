@@ -358,7 +358,7 @@ export default function JobListPage() {
   };
 
   const engineLabel = (engine: OpenListEngine) => {
-    if (engine.engineType === "taosync") return engine.displayName || "TaoSync";
+    if (engine.engineType === "taosync") return engine.displayName || "opensync";
     const name = engine.url || engine.displayName || engine.userName || t("engine.alist");
     return engine.remark ? `${name} [${engine.remark}]` : name;
   };

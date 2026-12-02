@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"taosync/internal/jobs"
+	"opensync/internal/jobs"
 )
 
 // job dispatches controller/jobController.Job. Every action is itemized in

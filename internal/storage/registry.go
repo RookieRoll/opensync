@@ -8,18 +8,17 @@ import (
 // existing driver instance and is built by the engine, so it is listed but not
 // constructible here.
 func DriverTypes() []string {
-	return []string{"local", "smb", "ftp", "sftp", "aliyun", "crypt"}
+	return []string{"local", "smb", "ftp", "sftp", "crypt"}
 }
 
 // SecretFields lists the settings that must never be returned to a browser.
 func SecretFields() map[string][]string {
 	return map[string][]string{
-		"local":  {},
-		"smb":    {"password"},
-		"ftp":    {"password"},
-		"sftp":   {"password", "private_key", "private_key_passphrase"},
-		"aliyun": {"client_secret", "refresh_token", "refresh_proof", "access_token"},
-		"crypt":  {"encryption_key"},
+		"local": {},
+		"smb":   {"password"},
+		"ftp":   {"password"},
+		"sftp":  {"password", "private_key", "private_key_passphrase"},
+		"crypt": {"encryption_key"},
 	}
 }
 
@@ -34,8 +33,6 @@ func CreateDriver(driverType string, config Config) (Driver, error) {
 		return NewSFTPDriver(config)
 	case "smb":
 		return NewSMBDriver(config)
-	case "aliyun":
-		return NewAliyunDriver(config, nil)
 	case "crypt":
 		return nil, errors.New("a crypt mount needs its backing driver; use NewCryptDriver")
 	}

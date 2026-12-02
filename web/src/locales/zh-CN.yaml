@@ -1,4 +1,4 @@
-title: TaoSync
+title: opensync
 error: 加载失败
 retry: 重试
 loading: 加载中
@@ -374,19 +374,6 @@ taskDetail:
   copy: 复制
   failedReason: 失败，原因
 engine:
-  cloudFiles: 云端文件
-  cloudRename: 重命名
-  cloudMove: 移动
-  cloudNewName: 新名称
-  cloudInvalidName: 名称不能为空，不能包含斜杠或控制字符
-  cloudDestination: 目标目录
-  cloudSelectHere: 选择当前目录
-  cloudParent: 上级目录
-  cloudRefresh: 刷新
-  cloudSize: 大小
-  cloudCreated: 创建时间
-  cloudModified: 修改时间
-  cloudOperationFailed: 云端操作失败
   loading: 加载中
   empty: 暂无引擎，请新增
   add: 新增
@@ -466,34 +453,11 @@ engine:
   anonymousPlaceholder: 留空使用 anonymous
   passiveMode: 被动模式
   tls: 显式 TLS（AUTH TLS）
-  clientId: Client ID
-  clientSecret: Client Secret
-  refreshToken: Refresh Token
-  scanAuthorization: 扫码授权
-  ownApplication: 自有应用
-  aliyunAuthorization: 阿里云盘授权
-  authorized: 已授权
-  notAuthorized: 未授权
-  waitingForScan: 等待扫码
-  authorizationFailed: 授权失败
-  aliyunQrCode: 阿里云盘授权二维码
-  scanWithAliyunDrive: 使用阿里云盘 App 扫码并确认授权
-  authorizationExpiresIn: 二维码将在约 {seconds} 秒后过期
-  startAuthorization: 开始扫码授权
-  rescanAuthorization: 重新生成二维码
-  openAuthorizationPage: 打开授权页面
-  aliyunAuthSuccess: 阿里云盘授权成功
-  aliyunAuthRequired: 请先完成阿里云盘扫码授权
-  driveType: 网盘空间
-  rootFolder: 根文件夹
   copyConcurrency: 并行复制数
   cacheDays: 扫描缓存保留天数
   cacheDaysHint: 0 不缓存；-1 永不过期。外部修改需重新扫描才能发现。
   directoryCopyConcurrency: "并行复制数：{name}"
   copyConcurrencyValue: "并行 {count}"
-  rapidUpload: 哈希秒传
-  rapidUploadLargerThan: 秒传条件：文件大于
-  removeWay: 删除方式
   secretPlaceholderEdit: 留空表示保留现有值
   mountNameRule: 请输入目录名称
   driverTypeRule: 请选择网盘类型
@@ -505,9 +469,6 @@ engine:
   privateKeyRule: 请输入私钥
   hostKeyFingerprintRule: "请输入 SHA256 格式的主机密钥指纹，例如 SHA256:..."
   shareRule: 请输入共享名称
-  clientIdRule: 请输入 Client ID
-  clientSecretRule: 请输入 Client Secret
-  refreshTokenRule: 请输入 Refresh Token
   mountDeleteConfirm: "将删除目录“{name}”，使用该目录的作业将无法运行，仍要删除吗？"
   drivers:
     crypt: 加密目录
@@ -515,14 +476,6 @@ engine:
     smb: SMB
     ftp: FTP
     sftp: SFTP（SSH）
-    aliyun: 阿里云盘
-  driveTypes:
-    resource: 资源库
-    default: 默认盘
-    backup: 备份盘
-  removeWays:
-    trash: 移入回收站
-    delete: 永久删除
   address: 地址
   addressPlaceholder: 请输入地址，如 http://127.0.0.1:5244
   remark: 备注
@@ -590,9 +543,9 @@ notify:
   serverChanT: Server酱ᵀ
   serverChan3: Server酱³
   serverChanTip: 同时支持 {serverChanT}（免费 5 次/天）与 {serverChan3}（公测不限次）
-  dingTalkTip: "{configGuide} 安全设置请采用自定义关键字，关键字内容为 TaoSync。"
+  dingTalkTip: "{configGuide} 安全设置请采用自定义关键字，关键字内容为 opensync。"
   weComTip: "{configGuide} 请在企业微信管理后台获取相关参数"
-  larkTip: "{configGuide} 安全设置请采用自定义关键字，关键字内容为 TaoSync。"
+  larkTip: "{configGuide} 安全设置请采用自定义关键字，关键字内容为 opensync。"
   corpid: 企业ID
   agentid: 应用ID
   corpsecret: 应用Secret
@@ -672,18 +625,17 @@ setting:
   saveAndApply: 保存并生效
   saved: 配置已保存并生效
   anonymous_stats: 匿名统计
-  statsHint: 开启匿名统计后，TaoSync 每次只发送两个数字：本次成功同步的文件数和总大小。不附带用户或设备标识，也不包含文件内容、文件名、路径或网盘信息。统计服务只保留累计值，不保留单次记录，任何人都无法从统计结果判断这两个数字来自谁。你可以随时关闭统计，不影响同步；重新开启也不会补报历史数据。
+  statsHint: 开启匿名统计后，opensync 每次只发送两个数字：本次成功同步的文件数和总大小。不附带用户或设备标识，也不包含文件内容、文件名、路径或网盘信息。统计服务只保留累计值，不保留单次记录，任何人都无法从统计结果判断这两个数字来自谁。你可以随时关闭统计，不影响同步；重新开启也不会补报历史数据。
   task_save: 任务记录保留时间
   task_saveHint: 0 表示不自动清理
   timeout: 任务执行超时
   timeoutHint: 0 表示不限制
   source_full_scan_days: 源目录完整比对周期
   source_full_scan_daysHint: 0 表示从不；到期后下次执行完整比对
-  aliyun_auth_server: 阿里云盘授权服务地址
   days: 天
   hours: 小时
   username: 用户名
-  version: TaoSync 版本：__version_placeholder__
+  version: opensync 版本：__version_placeholder__
   updateAvailableTitle: 发现新版本：{latest}
   updateAvailableDesc: 当前版本为 {current}，最新正式版为 {latest}，建议及时更新。
   downloadLatest: 前往下载
@@ -730,7 +682,6 @@ programUpdate:
   onlineTitle: 在线更新
   manualTitle: 手动更新
   onlineDesc: 选择版本与下载源直接在线更新，下载完成后将自动校验可执行文件并重启服务。
-  androidOnlineDesc: 选择版本与下载源直接下载 APK 安装包，校验通过后将自动拉起安卓系统安装界面。
   refreshReleases: 刷新列表
   previewChannel: 尝鲜版
   versionLabel: 目标版本
@@ -742,14 +693,8 @@ programUpdate:
   autoSource: 自动选择源
   autoSourceHint: 测速选最快
   startOnline: 开始在线更新
-  androidStartOnline: 下载并安装
-  installNow: 立即安装
-  installNowVersion: 立即安装 {version}
-  downloadApk: 下载 APK
-  onlineConfirm: 将通过「{source}」在线下载并安装 {version}，完成后自动重启 TaoSync 并刷新页面。请先保存尚未提交的设置。
-  onlineConfirmDev: 将通过「{source}」在线下载并安装 {version}，完成后自动重启 TaoSync 并刷新页面。DEV 版本仅限经验丰富的开发者尝鲜，可能存在严重错误，普通用户请勿使用。请先保存尚未提交的设置。
-  androidOnlineConfirm: 将通过「{source}」下载 {version} 的 APK 安装包，校验通过后拉起系统安装界面。安装更新时 TaoSync 会自动关闭并替换，请先保存尚未提交的设置。
-  androidOnlineConfirmDev: 将通过「{source}」下载 {version} 的 APK 安装包，校验通过后拉起系统安装界面。DEV 版本仅限经验丰富的开发者尝鲜，可能存在严重错误，普通用户请勿使用。请先保存尚未提交的设置。
+  onlineConfirm: 将通过「{source}」在线下载并安装 {version}，完成后自动重启 opensync 并刷新页面。请先保存尚未提交的设置。
+  onlineConfirmDev: 将通过「{source}」在线下载并安装 {version}，完成后自动重启 opensync 并刷新页面。DEV 版本仅限经验丰富的开发者尝鲜，可能存在严重错误，普通用户请勿使用。请先保存尚未提交的设置。
   devWarning: DEV 版本仅限经验丰富的开发者尝鲜，可能存在严重错误，普通用户请勿使用。
   alreadyCurrent: 当前已在运行 {version}，无需重复更新。
   releasesError: 无法获取可更新版本列表，请检查网络或使用手动更新。
@@ -769,17 +714,15 @@ programUpdate:
   manualDowngradeWarning: 手动更新不限制版本升降，但降级到旧版本可能导致无法预期的问题，请谨慎操作并提前备份数据。
   drop: 将可执行文件或发布包拖到此处，或
   select: 点击选择
-  hint: 支持 .tar.gz 和 .zip，包内应包含 taoSync 或 taoSync.exe。上传文件及包内程序均不能超过 256 MiB。
+  hint: 支持 .tar.gz 和 .zip，包内应包含 opensync 或 opensync.exe。上传文件及包内程序均不能超过 256 MiB。
   install: 更新并重启
   confirmTitle: 确认更新程序
-  confirm: 安装 {name} 后将重启 TaoSync 并刷新页面。请先保存尚未提交的设置；如为降级安装，可能导致无法预期的问题。
+  confirm: 安装 {name} 后将重启 opensync 并刷新页面。请先保存尚未提交的设置；如为降级安装，可能导致无法预期的问题。
   readError: 无法读取程序状态
   noReceipt: 未收到更新确认
   fileSize: 请选择非空且不超过 256 MiB 的可执行文件或发布包。
   uploading: 正在上传…
   verifying: 正在校验可执行文件…
-  androidVerifying: 正在校验 APK 安装包…
-  androidInstalling: 校验通过，正在拉起系统安装程序…
   restarting: 文件已校验，正在等待服务重新启动…
   started: 新程序已启动，正在载入新版页面…
   rollback: 新程序启动失败，已恢复到可用版本。

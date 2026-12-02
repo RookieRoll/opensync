@@ -6,10 +6,13 @@ on:
     branches: [ 'main' ]
     paths: [ 'version.txt' ]
 
+permissions:
+  contents: read
+
 env:
-  APP_NAME: taoSync
-  DOCKER_USER: dr34m
-  DOCKER_NAME: tao-sync
+  APP_NAME: opensync
+  DOCKER_USER: ${{ vars.DOCKERHUB_USERNAME }}
+  DOCKER_NAME: ${{ vars.DOCKERHUB_REPOSITORY || 'opensync' }}
 
 jobs:
   get-version:
@@ -29,7 +32,11 @@ jobs:
       - id: getVersion
         name: 获取版本号
         run: |
-          versions=$(head -n 1 version.txt)
+          versions=$(head -n 1 version.txt | tr -d '\r')
+          if [[ ! "$versions" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(,[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})*$ ]]; then
+            echo "Invalid version or Docker tag in version.txt" >&2
+            exit 1
+          fi
           tagList=""
           IFS=',' read -ra versionList <<< "$versions"
           cuVersion="${versionList[0]}"
@@ -117,10 +124,13 @@ jobs:
       - name: 交叉编译并打包
         run: |
           set -euo pipefail
-          scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
+          sh scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
             --version "$VERSION" --web-dist web/dist
-          test -f "build/$TARGET_PAIR/taosync"
-          tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" taosync
+          test -f "build/$TARGET_PAIR/opensync"
+          if [[ "$GO_TARGET" == linux/amd64 ]]; then
+            bash scripts/smoke-main-flow.sh --binary "build/$TARGET_PAIR/opensync"
+          fi
+          tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" opensync
 
       - name: 上传artifact
         uses: actions/upload-artifact@v4
@@ -133,7 +143,6 @@ jobs:
     name: 构建桌面制品
     runs-on: ubuntu-latest
     needs: [ get-version, build-frontend ]
-    if: ${{ !contains(needs.get-version.outputs.VERSION, 'dev') }}
     env:
       VERSION: ${{ needs.get-version.outputs.VERSION }}
     strategy:
@@ -156,7 +165,7 @@ jobs:
           target='${{ matrix.target }}'
           echo "GO_TARGET=$target" >> "$GITHUB_ENV"
           echo "TARGET_PAIR=${target//\//-}" >> "$GITHUB_ENV"
-          echo "GOOS=${target%%/*}" >> "$GITHUB_ENV"
+          echo "PACKAGE_OS=${target%%/*}" >> "$GITHUB_ENV"
 
       - name: 下载前端
         uses: actions/download-artifact@v4
@@ -167,15 +176,15 @@ jobs:
       - name: 交叉编译并打包
         run: |
           set -euo pipefail
-          scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
+          sh scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
             --version "$VERSION" --web-dist web/dist
-          if [ "$GOOS" = "windows" ]; then
-            test -f "build/$TARGET_PAIR/taosync.exe"
-            (cd "build/$TARGET_PAIR" && zip -q "$RUNNER_TEMP/pkg.zip" taosync.exe)
+          if [ "$PACKAGE_OS" = "windows" ]; then
+            test -f "build/$TARGET_PAIR/opensync.exe"
+            (cd "build/$TARGET_PAIR" && zip -q "$RUNNER_TEMP/pkg.zip" opensync.exe)
             mv "$RUNNER_TEMP/pkg.zip" "$APP_NAME-$VERSION-$TARGET_PAIR.zip"
           else
-            test -f "build/$TARGET_PAIR/taosync"
-            tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" taosync
+            test -f "build/$TARGET_PAIR/opensync"
+            tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" opensync
           fi
 
       - name: 上传artifact
@@ -189,6 +198,7 @@ jobs:
           retention-days: 1
 
   build-docker:
+    if: vars.DOCKERHUB_USERNAME != ''
     name: 构建Docker镜像
     runs-on: ubuntu-latest
     needs: [ get-version ]
@@ -267,15 +277,19 @@ jobs:
       - name: 创建清单并推送
         working-directory: /tmp/digests
         run: |
-          docker buildx imagetools create ${{ env.TAG_LIST }}$(printf '${{ env.DOCKER_USER }}/${{ env.DOCKER_NAME }}@sha256:%s ' *)
+          read -ra tags <<< "$TAG_LIST"
+          digests=()
+          for digest in *; do digests+=("$DOCKER_USER/$DOCKER_NAME@sha256:$digest"); done
+          docker buildx imagetools create "${tags[@]}" "${digests[@]}"
 
   create-release:
+    permissions:
+      contents: write
     name: 发布release
     runs-on: ubuntu-latest
-    needs: [ get-version, build-desktop, build-linux, build-docker ]
+    needs: [ get-version, build-desktop, build-linux ]
     env:
       VERSION: ${{ needs.get-version.outputs.VERSION }}
-    if: ${{ !contains(needs.get-version.outputs.VERSION, 'dev') }}
     steps:
       - name: 检出仓库代码
         uses: actions/checkout@v4
@@ -304,7 +318,7 @@ jobs:
           echo "LOG_FILE=$LOG_FILE" >> "$GITHUB_ENV"
 
       - name: 生成各平台可执行文件更新校验清单
-        run: go run ./cmd/taosync-release dist "$VERSION" > dist/taoSync-checksums.txt
+        run: go run ./cmd/opensync-release dist "$VERSION" > dist/opensync-checksums.txt
 
       - name: 创建release
         uses: softprops/action-gh-release@v2
@@ -329,11 +343,11 @@ jobs:
   publish-r2:
     name: 推送构建产物到 R2
     runs-on: ubuntu-latest
-    needs: [ get-version, build-desktop, build-linux, build-docker ]
+    needs: [ get-version, build-desktop, build-linux ]
     if: >-
       always() && !cancelled() &&
       needs.get-version.result == 'success' &&
-      needs.build-docker.result == 'success' &&
+      vars.PUBLISH_R2 == 'true' &&
       needs.build-linux.result == 'success' &&
       (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped')
     concurrency:
@@ -364,7 +378,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: go run ./cmd/taosync-release r2 dist "$VERSION" --receipt "$RUNNER_TEMP/receipt-r2.json"
+        run: go run ./cmd/opensync-release r2 dist "$VERSION" --receipt "$RUNNER_TEMP/receipt-r2.json"
 
       - name: 上传 R2 发布回执
         uses: actions/upload-artifact@v4

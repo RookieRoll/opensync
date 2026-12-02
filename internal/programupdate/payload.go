@@ -81,7 +81,7 @@ func programEntry(name string) bool {
 		return false
 	}
 	base := path.Base(cleaned)
-	return base == "taoSync" || base == "taoSync.exe"
+	return base == "opensync" || base == "opensync.exe" || base == "taoSync" || base == "taoSync.exe"
 }
 
 // copyProgram streams one archive member into the staged file within the size budget.
@@ -229,7 +229,7 @@ func (s *Service) download(ctx context.Context, endpoint, uploadPath string, lim
 	if err != nil {
 		return "", &Error{Key: "update_source_unreachable"}
 	}
-	request.Header.Set("User-Agent", "TaoSync-Updater/1.0")
+	request.Header.Set("User-Agent", "opensync-Updater/1.0")
 	response, err := s.client().Do(request)
 	if err != nil {
 		return "", fail("update_download_failed")

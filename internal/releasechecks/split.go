@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 // SplitOptions drive Split.

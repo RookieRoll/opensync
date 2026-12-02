@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Closer is a running listener handle (implemented in cmd/taosync).
+// Closer is a running listener handle (implemented in cmd/opensync).
 type Closer interface{ Close() error }
 
 // SetBuildVersion records the version injected by the build script.

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/releasechecks"
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasechecks"
+	"opensync/internal/releasemeta"
 )
 
 // latestFromArchives reproduces what "taosync-release split" writes into

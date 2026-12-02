@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"taosync/internal/objstore"
-	"taosync/internal/releasemeta"
+	"opensync/internal/objstore"
+	"opensync/internal/releasemeta"
 )
 
 // Retention and layout constants of the R2 mirror, unchanged from the frozen

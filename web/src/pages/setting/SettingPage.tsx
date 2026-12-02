@@ -15,7 +15,6 @@ import { t } from "@/i18n";
 interface Settings {
   task_save: number;
   timeout: number;
-  aliyun_auth_server: string;
   source_full_scan_days: number;
   anonymous_stats: boolean;
 }
@@ -28,13 +27,12 @@ interface HttpsStatus {
   httpPort?: number;
 }
 
-const SETTING_FIELDS = ["task_save", "timeout", "source_full_scan_days", "aliyun_auth_server"] as const;
+const SETTING_FIELDS = ["task_save", "timeout", "source_full_scan_days"] as const;
 
 const FIELD_IDS: Record<string, string> = {
   task_save: "setting-task-save",
   timeout: "setting-timeout",
   source_full_scan_days: "setting-source-scan",
-  aliyun_auth_server: "setting-aliyun-auth",
   userName: "setting-username",
   oldPasswd: "setting-old-passwd",
   passwd: "setting-passwd",
@@ -174,10 +172,6 @@ export default function SettingPage() {
     const next: Record<string, string | undefined> = {};
     for (const key of SETTING_FIELDS) {
       const value = (settings as any)[key];
-      if (key === "aliyun_auth_server") {
-        if (value && !/^https?:\/\/[^\s]+$/i.test(String(value))) next[key] = t("engine.addressRule");
-        continue;
-      }
       if (value === null || value === undefined || Number(value) < 0 || !Number.isFinite(Number(value))) {
         next[key] = t("home.nonNegativeInt");
       }
@@ -350,14 +344,6 @@ export default function SettingPage() {
                 value={settings.source_full_scan_days}
                 invalid={Boolean(settingsErrors.source_full_scan_days)}
                 onChange={(event) => setSettings({ ...settings, source_full_scan_days: Number(event.target.value) })}
-              />
-            </FormItem>
-            <FormItem label={t("setting.aliyun_auth_server")} htmlFor="setting-aliyun-auth" error={settingsErrors.aliyun_auth_server}>
-              <Input
-                id="setting-aliyun-auth"
-                value={settings.aliyun_auth_server}
-                invalid={Boolean(settingsErrors.aliyun_auth_server)}
-                onChange={(event) => setSettings({ ...settings, aliyun_auth_server: event.target.value })}
               />
             </FormItem>
             <FormItem label={t("setting.anonymous_stats")} htmlFor="setting-anonymous-stats" hint={t("setting.statsHint")}>

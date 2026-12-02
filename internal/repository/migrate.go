@@ -251,7 +251,7 @@ func ensureBuiltinEngine(tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec("update alist_list set userName='TaoSync', url='taosync://internal', " +
+	_, err = tx.Exec("update alist_list set userName='opensync', url='taosync://internal', " +
 		"engineType='taosync', protected=1 where systemKey='taosync'")
 	return err
 }

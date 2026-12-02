@@ -3,7 +3,7 @@ package jobs
 import (
 	"sort"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // Groups is the group use-case layer (service/syncJob/jobGroups.py).

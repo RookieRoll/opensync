@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"taosync/internal/cryptfmt"
+	"opensync/internal/cryptfmt"
 )
 
 // namespace tracks reservations inside one encrypted view. Jobs may build

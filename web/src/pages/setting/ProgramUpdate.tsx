@@ -12,7 +12,7 @@ interface UpdateInfo {
   supported?: boolean;
   onlineSupported?: boolean;
   manualSupported?: boolean;
-  mode?: "executable" | "android" | "unsupported";
+  mode?: "executable" | "unsupported";
   maxBytes?: number;
   container?: boolean;
   result?: Record<string, any>;
@@ -227,7 +227,7 @@ export function ProgramUpdate() {
         <Button size="small" loading={busy} onClick={loadReleases}>
           {t("programUpdate.releases")}
         </Button>
-        <a href="https://github.com/dr34m-cn/taosync/releases" target="_blank" rel="noreferrer noopener">
+        <a href="https://github.com/RookieRoll/taosync/releases" target="_blank" rel="noreferrer noopener">
           {t("programUpdate.source")}
         </a>
       </div>

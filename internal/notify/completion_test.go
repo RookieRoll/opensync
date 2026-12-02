@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
-	"taosync/internal/settings"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
+	"opensync/internal/settings"
 )
 
 type completionStore struct {

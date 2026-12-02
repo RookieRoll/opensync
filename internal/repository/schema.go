@@ -35,7 +35,7 @@ func guarded(table, sql string) step { return step{sql: sql, table: table} }
 
 // builtinEngineInsert seeds the protected taosync://internal engine row.
 const builtinEngineInsert = "insert into alist_list (remark, url, userName, token, engineType, systemKey, protected) " +
-	"values (NULL, 'taosync://internal', 'TaoSync', NULL, 'taosync', 'taosync', 1)"
+	"values (NULL, 'taosync://internal', 'opensync', NULL, 'taosync', 'taosync', 1)"
 
 // directoryCacheSchema is common/directoryCache.py SCHEMA.
 const directoryCacheSchema = "create table if not exists storage_directory_cache(" +

@@ -3,7 +3,7 @@ package scheduler
 import (
 	"testing"
 
-	"taosync/internal/jobs"
+	"opensync/internal/jobs"
 )
 
 // TestSameValueRules pins the numeric-vs-text comparison rule.

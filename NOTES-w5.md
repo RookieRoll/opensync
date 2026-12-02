@@ -38,7 +38,7 @@
 1. `node:22-alpine AS web`：只拷 `web/package.json` + `web/package-lock.json` 先 `npm ci`，再拷 `web/` 后
    `npm run build` → `/web/dist`。
 2. `golang:1.27 AS builder`：`go mod download` → `COPY . .` → `COPY --from=web /web/dist ./internal/webfs/dist`
-   （沿用唯一静态嵌入目录）→ `CGO_ENABLED=0 GOOS/GOARCH/GOARM` + `go build -trimpath -ldflags "-s -w" -o /out/taosync ./cmd/taosync`。
+   （沿用唯一静态嵌入目录）→ `CGO_ENABLED=0 GOOS/GOARCH/GOARM` + `go build -trimpath -ldflags "-s -w" -o /out/taosync ./cmd/opensync`。
    `GOARM` 映射：仅当 `TARGETARCH=arm` 时取 `TARGETVARIANT#v`（`linux/arm/v6`→6、`linux/arm/v7`→7，
    `arm64` 不带 variant）。
 3. `alpine:3.23`：`apk add --no-cache ca-certificates tzdata`（Go 出站 HTTPS 需系统 CA）+ `/app/taosync`，
@@ -46,7 +46,7 @@
 
 apiServer `apiServer/Dockerfile`（`dr34m/tao-sync:api-server`）：
 
-1. `golang:1.27 AS builder`：`CGO_ENABLED=0` 编译 `./cmd/taosync-api` → `/out/taosync-api`。
+1. `golang:1.27 AS builder`：`CGO_ENABLED=0` 编译 `./cmd/opensync-api` → `/out/taosync-api`。
 2. `alpine:3.23`：只留 `/app/taosync-api` 与 `ca-certificates`/`tzdata`；`index.html`、`logo.ico`、
    `download_sources.json` 已由 `go:embed` 打进二进制（W3 实现），镜像不再拷这些文件。
    端口 8030、`VOLUME /app/data`、读 `data/config.yaml`。
@@ -71,8 +71,8 @@ apiServer `apiServer/Dockerfile`（`dr34m/tao-sync:api-server`）：
 | `build-android`（buildozer/p4a、SDK/NDK 缓存、签名密钥、APK 清理与上传） | 已删 | — |
 | `build-linux`（新增） | — | 矩阵 `LINUX_TARGETS`（amd64、arm64、arm/v7、386、arm/v6、s390x、ppc64le，dev-test 仅 amd64）：`scripts/build-go.sh --target … --out build/<pair> --version … --web-dist web/dist` → `taoSync-<ver>-linux-<pair>.tar.gz` → `dist-<pair>` |
 | `build-desktop`（新增） | — | 矩阵 4 个（windows amd64/arm64、darwin amd64/arm64），`if: !contains(VERSION,'dev')` 与旧 windows/darwin 一致；windows 出 `.zip`、darwin 出 `.tar.gz`，artifact 名 `dist-windows-<arch>` / `dist-darwin-<arch>`（与旧一致） |
-| `create-release` | needs 含 build-android；先校验 APK 存在；`python3 scripts/release-checksums.py dist`；回执用 python 一行 | needs 改为 build-desktop/build-linux/build-docker；**删除 APK 校验**；`go run ./cmd/taosync-release dist "$VERSION"`；回执改 `printf` 写 JSON（内容不变）；新增 setup-go |
-| `publish-r2` | setup-python + `python3 scripts/publish-r2.py` | setup-go + `go run ./cmd/taosync-release r2 dist "$VERSION" --receipt …`；`if` 的 needs 改成 build-desktop/build-linux |
+| `create-release` | needs 含 build-android；先校验 APK 存在；`python3 scripts/release-checksums.py dist`；回执用 python 一行 | needs 改为 build-desktop/build-linux/build-docker；**删除 APK 校验**；`go run ./cmd/opensync-release dist "$VERSION"`；回执改 `printf` 写 JSON（内容不变）；新增 setup-go |
+| `publish-r2` | setup-python + `python3 scripts/publish-r2.py` | setup-go + `go run ./cmd/opensync-release r2 dist "$VERSION" --receipt …`；`if` 的 needs 改成 build-desktop/build-linux |
 
 其他工作流：
 
@@ -80,10 +80,10 @@ apiServer `apiServer/Dockerfile`（`dr34m/tao-sync:api-server`）：
   setup-go + `go build ./...` + `go vet ./...` + `go test -race ./...`（覆盖原 test、tests 与 apiServer 用例）；
   frontend 作业未改。**注意**：原 `run-backend-tests.py` 的“每例隔离临时目录、检测零用例与遗留文件”
   语义现在由 Go 测试入口承担（W1/W3/W4 实现），CI 侧只调用 `go test`。
-- `buildApiServer.yml`：`context: ./apiServer` → `context: .`（Go 阶段需要 `go.mod`/`cmd/taosync-api`），
+- `buildApiServer.yml`：`context: ./apiServer` → `context: .`（Go 阶段需要 `go.mod`/`cmd/opensync-api`），
   `file` 仍为 `./apiServer/Dockerfile`；版本读取、QEMU/buildx/登录/推送语义未改。
 - `publish-auth.yml`：`setup-python` → `setup-go`；`python3 scripts/release-checksums.py collect …` →
-  `go run ./cmd/taosync-release collect …`；发布/镜像/信任页作业语义未改。
+  `go run ./cmd/opensync-release collect …`；发布/镜像/信任页作业语义未改。
 - `auth-pages.yml`：无 Python 与 Android 依赖，未改。
 - 删除：`buildPython.yml`、`buildPyinstaller.yml`、`buildPipReq.yml`、`buildAlpine.yml`。
 
@@ -96,24 +96,24 @@ scripts/build-go.sh --target <goos>/<goarch>[/<goarm>] --out <dir> --version <ve
 ```
 
 - 非 0 退出即失败；产出 `<dir>/taosync`（windows 为 `<dir>/taosync.exe`）。
-- 内部负责把 `--web-dist` 内容拷进 `internal/webfs/dist`、`CGO_ENABLED=0` 编译 `./cmd/taosync`、注入版本。
+- 内部负责把 `--web-dist` 内容拷进 `internal/webfs/dist`、`CGO_ENABLED=0` 编译 `./cmd/opensync`、注入版本。
 - 工作流调用点：`build-linux`、`build-desktop` 的每个矩阵单元（共 11 个目标）。
 - 工作流在打包前用 `test -f build/<pair>/taosync` 断言产物存在，契约变更会立刻报错而不是静默产出空包。
 - 该脚本在本仓库尚不存在（本基线没有 `cmd/`、`internal/`、`go.mod`），因此本轮无法真跑；
-  已用真实 Go 模块（W3 的 `cmd/taosync-api`）逐目标验证同一组 `CGO_ENABLED=0 GOOS/GOARCH/GOARM` 命令形状，见第 7 节。
-- 主服务 Dockerfile 走的是任务要求 1 写明的 `go build ./cmd/taosync`（单平台、镜像内自建前端），
+  已用真实 Go 模块（W3 的 `cmd/opensync-api`）逐目标验证同一组 `CGO_ENABLED=0 GOOS/GOARCH/GOARM` 命令形状，见第 7 节。
+- 主服务 Dockerfile 走的是任务要求 1 写明的 `go build ./cmd/opensync`（单平台、镜像内自建前端），
   没有另建 11 目标入口；静态嵌入目录仍是 `internal/webfs/dist`（与脚本同一路径）。
 
 ### 5.2 Go 发布工具（后续切片，未落地）
 
-假定二进制 `cmd/taosync-release`，子命令与旧 Python 脚本的 CLI 一一对应：
+假定二进制 `cmd/opensync-release`，子命令与旧 Python 脚本的 CLI 一一对应：
 
 | 旧调用 | 新调用 | 调用点 |
 |---|---|---|
-| `python3 scripts/release-checksums.py dist <dir> <ver>` | `go run ./cmd/taosync-release dist <dir> <ver>` | `build.yml/create-release` |
-| `python3 scripts/release-checksums.py collect <dir> <ver> <out.json>` | `go run ./cmd/taosync-release collect …` | `publish-auth.yml` |
-| `python3 scripts/release-checksums.py split [--probe] [--receipts d] a b c [in…]` | `go run ./cmd/taosync-release split …` | `scripts/publish-trust.sh` |
-| `python3 scripts/publish-r2.py dist <ver> --receipt <path>` | `go run ./cmd/taosync-release r2 dist <ver> --receipt <path>` | `build.yml/publish-r2` |
+| `python3 scripts/release-checksums.py dist <dir> <ver>` | `go run ./cmd/opensync-release dist <dir> <ver>` | `build.yml/create-release` |
+| `python3 scripts/release-checksums.py collect <dir> <ver> <out.json>` | `go run ./cmd/opensync-release collect …` | `publish-auth.yml` |
+| `python3 scripts/release-checksums.py split [--probe] [--receipts d] a b c [in…]` | `go run ./cmd/opensync-release split …` | `scripts/publish-trust.sh` |
+| `python3 scripts/publish-r2.py dist <ver> --receipt <path>` | `go run ./cmd/opensync-release r2 dist <ver> --receipt <path>` | `build.yml/publish-r2` |
 
 TODO：`r2` 子命令名是假定的（其余三个沿用旧脚本的位置参数）。所有调用点都已换成 Go 工具，
 shell 里**没有**保留 `python3` 回退分支；在工具落地前这几步会失败（与“Python 已退出链路”一致，
@@ -167,7 +167,7 @@ shell 里**没有**保留 `python3` 回退分支；在工具落地前这几步�
    linux/ppc64le   OK  12386464 bytes
    ```
 
-   限制：本仓库当前没有 `cmd/taosync`（W1 尚未落地），因此实测对象是 `./cmd/taosync-api`；
+   限制：本仓库当前没有 `cmd/opensync`（W1 尚未落地），因此实测对象是 `./cmd/opensync-api`；
    11 个目标与本切片工作流定义的 11 个目标完全一致，编译参数（`-trimpath -ldflags "-s -w" CGO_ENABLED=0`）相同。
 5. **GOARM 映射**：把 Dockerfile 里那段 shell 单独跑了一遍，`linux/arm/v7`→7、`linux/arm/v6`→6、
    `arm64`/`amd64`/`386`/`s390x`/`ppc64le` 不带 GOARM。
@@ -196,16 +196,16 @@ shell 里**没有**保留 `python3` 回退分支；在工具落地前这几步�
 
 ## 9. 未完成项与风险
 
-1. **两个入口未落地**：`scripts/build-go.sh`（W1）与 `cmd/taosync-release`（后续切片）。本切片只按第 5 节
+1. **两个入口未落地**：`scripts/build-go.sh`（W1）与 `cmd/opensync-release`（后续切片）。本切片只按第 5 节
    契约调用；命名或参数若与实现不同，改动点集中在 `build.yml` 的两处 `scripts/build-go.sh` 调用、
-   三处 `go run ./cmd/taosync-release` 与 `publish-trust.sh` 一行。另外所有 `actions/setup-go` 都用
+   三处 `go run ./cmd/opensync-release` 与 `publish-trust.sh` 一行。另外所有 `actions/setup-go` 都用
    `go-version-file: go.mod`，该文件要等 W1 的 Go 模块落地后才存在。
 2. **镜像真实构建未验证**（第 7 节第 3 条，Docker Hub 吞吐不足）。Dockerfile 里对 `web/package-lock.json`、
    `internal/webfs/dist` 路径、`golang:1.27`/`node:22-alpine` 标签的假设需要在 CI 首次运行时确认。
 3. **运行阶段环境变量变化**：去掉 `TAO_*` 默认值（第 3 节）。若 Go 服务仍读这些变量，请回退这一行。
 4. **README 未改**（`README.md`/`README_EN.md` 仍描述 APK 与 8024）：按仓库 README 政策，README 只描述
    已发布版本的功能，且改动需业主显式确认；Android 退役属本轮候选，README 变更应随发布文档切片处理。
-5. **`test.yml` 不再运行 Python 用例**：隔离、零用例与遗留文件检测已由 `cmd/taosync-testrun` 承接（见第 11 节）；但本分支没有 `go.mod`，该工具尚未在本分支自身的仓库上真跑过，需等 W1 的 Go 模块落地后跑一次 `bash scripts/run-backend-tests.sh`。
+5. **`test.yml` 不再运行 Python 用例**：隔离、零用例与遗留文件检测已由 `cmd/opensync-testrun` 承接（见第 11 节）；但本分支没有 `go.mod`，该工具尚未在本分支自身的仓库上真跑过，需等 W1 的 Go 模块落地后跑一次 `bash scripts/run-backend-tests.sh`。
 6. **`.gitignore` 中的 `front/`、`wheels/`、`docs/` 条目**未清理（`front/` 是旧 Android 前端拷贝目录）；
    不影响构建，属清理债务。
 
@@ -217,13 +217,13 @@ default profile 崩、amd64 容器内跑同一个 386 二进制也崩、只有 `
 因此不写“最低 Docker 版本”结论，也不把 `--security-opt seccomp=unconfined` 当部署默认或推荐做法；
 需要 386 运行保证时须在受支持的 Docker/独立 runner 上复核（复现命令与证据位置见 `doc/deployment.md`）。
 
-## 11. Go 测试入口（cmd/taosync-testrun）
+## 11. Go 测试入口（cmd/opensync-testrun）
 
 冻结的 `scripts/run-backend-tests.py` 只接受：可选位置参数 `test`/`tests`（缺省两个都跑）、`--shuffle-seed <int>`；语义是**在空临时工作目录里**跑 unittest，跑完检查该目录有无残留文件，一组用例都没发现就 `parser.error('No tests were discovered.')`。
 
 ### 11.1 参数对照（旧 → 新）
 
-| 旧 `run-backend-tests.py` | 新 `scripts/run-backend-tests.sh` / `cmd/taosync-testrun` | 说明 |
+| 旧 `run-backend-tests.py` | 新 `scripts/run-backend-tests.sh` / `cmd/opensync-testrun` | 说明 |
 |---|---|---|
 | 无参数（`test` + `tests` 都跑） | 无参数 = `--packages ./...` | Go 只有一个包树，默认跑全部；旧的两个目录概念不存在 |
 | `test` | `test` → `--packages ./test/...` | 兼容保留：该目录现已不存在，会报“无法枚举包”并失败，不静默通过 |
@@ -299,7 +299,7 @@ EXIT=1
 ```
 
 补充：
-- **本分支无法真跑“自身仓库”**：`ts-retire-build` 还没有 `go.mod`/`cmd/taosync`/`internal/**`（W1 落地），因此上面如实返回退出码 1 与原因，未计为通过；W1 模块落地后同一命令即可跑真实用例。
+- **本分支无法真跑“自身仓库”**：`ts-retire-build` 还没有 `go.mod`/`cmd/opensync`/`internal/**`（W1 落地），因此上面如实返回退出码 1 与原因，未计为通过；W1 模块落地后同一命令即可跑真实用例。
 - **泄漏检测边界**：工具检测 `TMPDIR`/`TEMP`/`TMP`，不是包目录。`t.TempDir()` 会自清理，而直接把文件写进**包目录**属源码树污染，`go test` 与冻结 Python 脚本都只检查工作目录，同样检测不到；实测写进 `os.TempDir()` 的泄漏被正确报出 `scratch-from-test.db`。
 - **cwd 隔离**：子进程 `Cmd.Dir` 未改动（`go test` 需要模块上下文），隔离体现在 TMPDIR 视图；需要严格 cwd 隔离的话，Go 测试侧应统一用 `t.TempDir()`（属 W1/W3/W4 测试实现约定）。
 - **`--race` 与 CI**：本机无 gcc，实测 EXIT=2 且给出原因，未声称跑过；`.github/workflows/test.yml` 的 backend 作业调用 `bash scripts/run-backend-tests.sh --race`，GitHub 的 ubuntu runner 自带 gcc 可真正执行竞态检查（调度、领取与统计的竞态覆盖由 W1/W3/W4 的用例提供）。

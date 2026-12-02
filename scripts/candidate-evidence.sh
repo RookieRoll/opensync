@@ -176,7 +176,7 @@ if sh scripts/build-go.sh --all --out "$(winpath "$BIN_DIR")" --version "$VERSIO
   while IFS= read -r f; do
     [ -f "$f" ] || continue
     base=$(basename "$f")
-    target=$(printf '%s' "$base" | sed -e "s/^taosync-${VERSION}-//" -e 's/\.exe$//')
+    target=$(printf '%s' "$base" | sed -e "s/^opensync-${VERSION}-//" -e 's/\.exe$//')
     record_artifact main "$target" "$(rel "$f")" "$(bytes_of "$f")" "$(sha256_of "$f")"
   done <<< "$(find "$BIN_DIR" -maxdepth 1 -type f | LC_ALL=C sort)"
   echo "build ok: $(grep -c . "$ART_TSV" || echo 0) main artifacts"
@@ -190,13 +190,13 @@ TARGET_COUNT=$(grep -c . "$ART_TSV" 2>/dev/null || echo 0)
 step "apiServer artifacts (linux/amd64, windows/amd64, darwin/arm64)"
 for t in linux/amd64 windows/amd64 darwin/arm64; do
   goos=${t%%/*}; goarch=${t##*/}
-  out="$BIN_DIR/taosync-api-$goos-$goarch"
+  out="$BIN_DIR/opensync-api-$goos-$goarch"
   [ "$goos" = windows ] && out="$out.exe"
   if CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch go build -trimpath -ldflags '-s -w' \
-       -o "$(winpath "$out")" ./cmd/taosync-api > "$WORK/api-$goos-$goarch.log" 2>&1; then
+       -o "$(winpath "$out")" ./cmd/opensync-api > "$WORK/api-$goos-$goarch.log" 2>&1; then
     record_artifact api "$goos/$goarch" "$(rel "$out")" "$(bytes_of "$out")" "$(sha256_of "$out")"
   else
-    note_fail "cmd/taosync-api build failed for $t"
+    note_fail "cmd/opensync-api build failed for $t"
     cp "$WORK/api-$goos-$goarch.log" "$ABS_OUT/" 2>/dev/null || true
   fi
 done
@@ -243,12 +243,12 @@ else
 fi
 
 # ------------------------------------------------------------- 3. embedding
-step "embedding: cmd/taosync before/after web/dist via -overlay"
-PLAIN_BIN=$(exe "$BIN_DIR/taosync-plain")
-EMBED_BIN=$(exe "$BIN_DIR/taosync-embedded")
+step "embedding: cmd/opensync before/after web/dist via -overlay"
+PLAIN_BIN=$(exe "$BIN_DIR/opensync-plain")
+EMBED_BIN=$(exe "$BIN_DIR/opensync-embedded")
 PLAIN_OK=0; EMBED_OK=0
 
-if go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o "$(winpath "$PLAIN_BIN")" ./cmd/taosync \
+if go build -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o "$(winpath "$PLAIN_BIN")" ./cmd/opensync \
      > "$WORK/build-plain.log" 2>&1; then
   PLAIN_OK=1
   record_artifact main-placeholder "host" "$(rel "$PLAIN_BIN")" "$(bytes_of "$PLAIN_BIN")" "$(sha256_of "$PLAIN_BIN")"
@@ -272,7 +272,7 @@ if [ -d "$DIST" ]; then
   done <<< "$(find "$WORK/webfs-copy" -type f | LC_ALL=C sort)"
   printf '{"Replace":{%s}}\n' "$REPLACE" > "$OV/overlay.json"
   if go build -overlay "$(winpath "$OV/overlay.json")" \
-       -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o "$(winpath "$EMBED_BIN")" ./cmd/taosync \
+       -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o "$(winpath "$EMBED_BIN")" ./cmd/opensync \
        > "$WORK/build-embed.log" 2>&1; then
     EMBED_OK=1
     record_artifact main-embedded "host" "$(rel "$EMBED_BIN")" "$(bytes_of "$EMBED_BIN")" "$(sha256_of "$EMBED_BIN")"
@@ -344,7 +344,7 @@ fi
 
 # ----------------------------------------------------------------- 5. smokes
 HOST_GOOS=$(go env GOOS 2>/dev/null); HOST_GOARCH=$(go env GOARCH 2>/dev/null)
-API_BIN=$(exe "$BIN_DIR/taosync-api-${HOST_GOOS}-${HOST_GOARCH}")
+API_BIN=$(exe "$BIN_DIR/opensync-api-${HOST_GOOS}-${HOST_GOARCH}")
 
 # --- web + desktop: one start of the embedded host product covers both entries.
 if [ "$SKIP_SMOKE" -eq 1 ]; then
@@ -404,16 +404,6 @@ elif [ "$EMBED_OK" -eq 1 ] && [ -f "$EMBED_BIN" ]; then
 server:
   host: 127.0.0.1
   port: ${PORT2}
-  public_base_url: http://127.0.0.1:${PORT2}
-  signing_secret: candidate-evidence-signing-secret-32-chars
-  session_ttl: 300
-  max_sessions_per_ip: 10
-  trust_proxy_headers: false
-trust:
-  api_key: 'candidate-evidence-api-key-0123456789'
-aliyun:
-  client_id: candidate-app-id
-  client_secret: candidate-app-secret
 YAML
     PID2=$(start_bg "$S2" "$API_BIN" --config config.yaml)
     PIDS+=("$PID2")
@@ -473,7 +463,7 @@ TOTAL_SMOKE=$(awk -F'\t' '$5!="excluded"' "$SMOKE_TSV" | grep -c . || echo 0)
 RUN_JSON="$ABS_OUT/candidate-evidence.json"
 {
   printf '{\n'
-  printf '  "schema": "taosync-candidate-evidence/1",\n'
+  printf '  "schema": "opensync-candidate-evidence/1",\n'
   printf '  "generatedAt": "%s",\n' "$(jstr "$RUN_UTC")"
   printf '  "candidate": {"sha": "%s", "branch": "%s", "version": "%s", "trackedFilesDirty": %s, "trackedFilesDirtyCount": %s},\n' \
     "$GIT_SHA" "$(jstr "$GIT_BRANCH")" "$(jstr "$VERSION")" \

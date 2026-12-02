@@ -1,5 +1,5 @@
 // Package apisrv is the standalone public API service: the static update metadata,
-// the anonymous sync statistics and the Aliyun authorization flow used by the clients.
+// the anonymous sync statistics.
 // Manifest bytes are read from <data>/release-metadata; nothing is registered here.
 package apisrv
 
@@ -8,34 +8,27 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
-	"taosync/internal/apisession"
-	"taosync/internal/statscounter"
+	"opensync/internal/statscounter"
 )
 
 const (
 	contentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 	permissionsPolicy     = "camera=(), microphone=(), geolocation=()"
-	pausedMessage         = "authorization session creation is paused"
+
 	maxStatsBody          = 256
-	pollIntervalSeconds   = 2
 	jsonContentType       = "application/json; charset=utf-8"
 )
 
-// Server is the HTTP surface of cmd/taosync-api.
+// Server is the HTTP surface of cmd/opensync-api.
 type Server struct {
 	config   Config
-	oauth    *OAuthClient
-	sessions *apisession.Store
 	totals   *statscounter.Totals
 	metadata *ReleaseMetadata
 	logger   *slog.Logger
-	now      func() time.Time
 	handler  http.Handler
 }
 
@@ -47,12 +40,9 @@ func New(config Config, totals *statscounter.Totals, metadata *ReleaseMetadata, 
 	}
 	server := &Server{
 		config:   config,
-		oauth:    NewOAuthClient(config.Aliyun),
-		sessions: apisession.New(config.Server.SessionTTL, config.Server.MaxSessionsPerIP),
 		totals:   totals,
 		metadata: metadata,
 		logger:   logger,
-		now:      time.Now,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", server.index)
@@ -63,12 +53,9 @@ func New(config Config, totals *statscounter.Totals, metadata *ReleaseMetadata, 
 	mux.HandleFunc("GET /latest.json", server.manifest("latest"))
 	mux.HandleFunc("GET /v1/stats", server.statsGet)
 	mux.HandleFunc("POST /v1/stats", server.statsPost)
-	mux.HandleFunc("GET /health", server.oauthRoute(server.health))
-	mux.HandleFunc("POST /v1/aliyun/sessions", server.oauthRoute(server.sessionCreate))
-	mux.HandleFunc("GET /v1/aliyun/sessions/{id}", server.oauthRoute(server.sessionStatus))
-	mux.HandleFunc("POST /v1/aliyun/sessions/{id}/claim", server.oauthRoute(server.sessionClaim))
-	mux.HandleFunc("GET /v1/aliyun/callback", server.oauthRoute(server.callback))
-	mux.HandleFunc("POST /v1/aliyun/token/refresh", server.oauthRoute(server.refresh))
+	mux.HandleFunc("GET /health", server.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		server.writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "service": "opensync-api"})
+	}))
 	server.handler = mux
 	return server
 }
@@ -76,11 +63,8 @@ func New(config Config, totals *statscounter.Totals, metadata *ReleaseMetadata, 
 // ServeHTTP implements http.Handler.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.ServeHTTP(w, r) }
 
-// Sessions exposes the in-memory store (used by tests and health diagnostics).
-func (s *Server) Sessions() *apisession.Store { return s.sessions }
-
-// oauthRoute applies the frozen hardening headers of the authorization handlers.
-func (s *Server) oauthRoute(handler http.HandlerFunc) http.HandlerFunc {
+// publicRoute applies the frozen hardening headers of the authorization handlers.
+func (s *Server) publicRoute(handler http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("Cache-Control", "no-store")
@@ -119,31 +103,6 @@ func marshalJSON(value any) ([]byte, error) {
 	return bytes.TrimRight(buffer.Bytes(), "\n"), nil
 }
 
-// clientIP resolves the requesting address, honouring the proxy headers only when the
-// deployment explicitly trusts them (server.trust_proxy_headers).
-func (s *Server) clientIP(r *http.Request) string {
-	if s.config.Server.TrustProxyHeaders {
-		if realIP := strings.TrimSpace(r.Header.Get("X-Real-Ip")); realIP != "" {
-			return realIP
-		}
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			parts := strings.Split(forwarded, ",")
-			if address := strings.TrimSpace(parts[len(parts)-1]); address != "" {
-				return address
-			}
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		if r.RemoteAddr == "" {
-			return "unknown"
-		}
-		return r.RemoteAddr
-	}
-	return host
-}
-
-// readLimitedBody reads up to limit bytes and reports whether the body was truncated.
 func readLimitedBody(r *http.Request, limit int64) ([]byte, bool, error) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
@@ -175,19 +134,4 @@ func checkDeclaredLength(r *http.Request, limit int64) (int, bool) {
 func contentTypeIsJSON(r *http.Request) bool {
 	base := strings.SplitN(r.Header.Get("Content-Type"), ";", 2)[0]
 	return strings.EqualFold(strings.TrimSpace(base), "application/json")
-}
-
-func remainingSeconds(deadline time.Time, now time.Time) int {
-	seconds := int(deadline.Sub(now).Seconds())
-	if seconds < 0 {
-		return 0
-	}
-	return seconds
-}
-
-func truncate(value string, limit int) string {
-	if len(value) <= limit {
-		return value
-	}
-	return value[:limit]
 }

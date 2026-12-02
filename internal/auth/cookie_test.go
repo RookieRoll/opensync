@@ -4,17 +4,18 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
 
 // fixtureCookies is testdata/cookies.json, produced by the frozen Tornado
-// implementation (testdata/gen_cookie.py).
+// implementation.
 type fixtureCookies struct {
-	Secret      string `json:"secret"`
+	Secret       string `json:"secret"`
 	StaticSecret string `json:"staticSecret"`
-	Timestamp   int64  `json:"timestamp"`
-	Cookies     map[string]struct {
+	Timestamp    int64  `json:"timestamp"`
+	Cookies      map[string]struct {
 		Name    string         `json:"name"`
 		Value   string         `json:"value"`
 		Payload map[string]any `json:"payload"`
@@ -27,7 +28,7 @@ func loadFixture(t *testing.T) fixtureCookies {
 	path := filepath.Join("..", "..", "testdata", "cookies.json")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("read %s: %v (run testdata/gen_cookie.py)", path, err)
+		t.Fatalf("read %s: %v", path, err)
 	}
 	var fixtures fixtureCookies
 	if err := json.Unmarshal(data, &fixtures); err != nil {
@@ -97,9 +98,8 @@ func TestFrozenCookieExpires(t *testing.T) {
 	}
 }
 
-// TestWriteGoCookies emits values the frozen implementation must accept; the
-// companion script testdata/gen_cookie.py decodes them.
-func TestWriteGoCookies(t *testing.T) {
+// TestGoCookiesMatchFixture pins the serialized cookies produced by the Go signer.
+func TestGoCookiesMatchFixture(t *testing.T) {
 	fixtures := loadFixture(t)
 	issued := fixtureTime(t, fixtures)
 	produced := map[string]any{}
@@ -115,12 +115,16 @@ func TestWriteGoCookies(t *testing.T) {
 		produced[kind] = SignCookie(fixtures.Secret, cookie.Name, payload, issued)
 	}
 	path := filepath.Join("..", "..", "testdata", "cookies-go.json")
-	data, err := json.MarshalIndent(produced, "", "  ")
+	expected, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("marshal cookies: %v", err)
+		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
-		t.Fatalf("write %s: %v", path, err)
+	var want map[string]any
+	if err := json.Unmarshal(expected, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(produced, want) {
+		t.Fatal("signed cookies differ from the committed fixture")
 	}
 }
 

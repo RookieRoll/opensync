@@ -5,7 +5,7 @@ on:
   push:
     branches: [ 'main' ]
     paths:
-      - 'apiServer/download_sources.json'
+      - 'internal/releasemeta/download_sources.json'
   workflow_run:
     workflows: ['构建']
     types: [completed]
@@ -18,6 +18,7 @@ jobs:
       github.event_name == 'push' ||
       (
         github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
         github.event.workflow_run.conclusion == 'success' &&
         (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
       )
@@ -63,8 +64,8 @@ jobs:
         run: |
           if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
             VERSION=$(head -n 1 build-metadata/version.txt | cut -d, -f1 | tr -d '\r')
-            go run ./cmd/taosync-release collect dist "$VERSION" "$RUNNER_TEMP/delta.json"
-            if [[ -f "$RUNNER_TEMP/delta.json" ]]; then
+            go run ./cmd/opensync-release collect dist "$VERSION" "$RUNNER_TEMP/delta.json"
+            if compgen -G "$RUNNER_TEMP/receipts/*.json" > /dev/null; then
               bash scripts/publish-release-meta.sh "$RUNNER_TEMP/delta.json" "$RUNNER_TEMP/receipts"
             fi
           else

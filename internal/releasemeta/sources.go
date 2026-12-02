@@ -156,7 +156,7 @@ func NormalizeDownloadSource(value any) (DownloadSource, error) {
 	if !hasFile {
 		return DownloadSource{}, fmt.Errorf("invalid download source template")
 	}
-	if _, err := RenderDownloadURL(template, "v1.0.0", "taoSync-v1.0.0-linux-amd64.tar.gz", "linux-amd64"); err != nil {
+	if _, err := RenderDownloadURL(template, "v1.0.0", "opensync-v1.0.0-linux-amd64.tar.gz", "linux-amd64"); err != nil {
 		return DownloadSource{}, fmt.Errorf("invalid download source template")
 	}
 	normalized := DownloadSource{ID: sourceID, Name: name, URLTemplate: template}
@@ -254,11 +254,9 @@ func ArtifactFilename(version, arch string) string {
 	}
 	switch {
 	case strings.HasPrefix(arch, "windows-"), strings.HasPrefix(arch, "linux-StaticX-"):
-		return "taoSync-" + version + "-" + arch + ".zip"
+		return "opensync-" + version + "-" + arch + ".zip"
 	case strings.HasPrefix(arch, "darwin-"), strings.HasPrefix(arch, "linux-"):
-		return "taoSync-" + version + "-" + arch + ".tar.gz"
-	case arch == "android-arm64-v8a+armeabi-v7a":
-		return "taoSync-" + version + "-android-debug.apk"
+		return "opensync-" + version + "-" + arch + ".tar.gz"
 	}
 	return ""
 }

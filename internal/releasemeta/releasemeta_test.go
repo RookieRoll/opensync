@@ -45,11 +45,10 @@ func TestCompareAndClassifyVersions(t *testing.T) {
 
 func TestArtifactFilename(t *testing.T) {
 	cases := map[[2]string]string{
-		{"v0.5.3", "linux-amd64"}:                   "taoSync-v0.5.3-linux-amd64.tar.gz",
-		{"v0.5.3", "windows-amd64"}:                 "taoSync-v0.5.3-windows-amd64.zip",
-		{"v0.5.3", "linux-StaticX-amd64"}:           "taoSync-v0.5.3-linux-StaticX-amd64.zip",
-		{"v0.5.3", "darwin-arm64"}:                  "taoSync-v0.5.3-darwin-arm64.tar.gz",
-		{"v0.5.3", "android-arm64-v8a+armeabi-v7a"}: "taoSync-v0.5.3-android-debug.apk",
+		{"v0.5.3", "linux-amd64"}:                   "opensync-v0.5.3-linux-amd64.tar.gz",
+		{"v0.5.3", "windows-amd64"}:                 "opensync-v0.5.3-windows-amd64.zip",
+		{"v0.5.3", "linux-StaticX-amd64"}:           "opensync-v0.5.3-linux-StaticX-amd64.zip",
+		{"v0.5.3", "darwin-arm64"}:                  "opensync-v0.5.3-darwin-arm64.tar.gz",
 		{"v0.5.3", "freebsd-amd64"}:                 "",
 	}
 	for input, want := range cases {
@@ -61,7 +60,7 @@ func TestArtifactFilename(t *testing.T) {
 
 func TestEncodeAndParseManifestRoundTrip(t *testing.T) {
 	version := "v0.5.10"
-	sources, err := DefaultDownloadSources()
+	sources, err := LoadDownloadSources("../../testdata/release/download_sources.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +116,7 @@ func TestEncodeAndParseManifestRoundTrip(t *testing.T) {
 	if parsedDownloads == nil || len(parsedDownloads.Versions) != 2 {
 		t.Fatal("downloads catalog lost")
 	}
-	if parsedDownloads.Versions[0].Assets["windows-amd64"] != "taoSync-v0.5.10-windows-amd64.zip" {
+	if parsedDownloads.Versions[0].Assets["windows-amd64"] != "opensync-v0.5.10-windows-amd64.zip" {
 		t.Fatalf("asset naming is wrong: %v", parsedDownloads.Versions[0].Assets)
 	}
 	if parsedDownloads.Versions[0].Sources[1].Labels["zh-CN"] != "Cloudflare R2" {
@@ -137,7 +136,7 @@ func TestLatestCatalogRetentionAndRecordedSources(t *testing.T) {
 		{Version: "v0.5.4-beta.1", Arch: "linux-amd64", SHA256: strings.Repeat("8", 64), PublishedAt: "2026-11-18T00:00:00Z"},
 		{Version: "v0.5.4-pre-build2", Arch: "linux-amd64", SHA256: strings.Repeat("9", 64), PublishedAt: "2026-11-19T00:00:00Z"},
 	}
-	sources, err := DefaultDownloadSources()
+	sources, err := LoadDownloadSources("../../testdata/release/download_sources.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +164,7 @@ func TestLatestCatalogRetentionAndRecordedSources(t *testing.T) {
 	if got := strings.Join(catalogSummary(catalog), " "); got != want {
 		t.Fatalf("recorded catalog = %v", got)
 	}
-	if catalog.Versions[0].Assets["linux-StaticX-amd64"] != "taoSync-v0.5.3-linux-StaticX-amd64.zip" {
+	if catalog.Versions[0].Assets["linux-StaticX-amd64"] != "opensync-v0.5.3-linux-StaticX-amd64.zip" {
 		t.Fatalf("assets = %v", catalog.Versions[0].Assets)
 	}
 }
@@ -240,11 +239,11 @@ func TestDownloadsCatalogRejectsTamperedAssets(t *testing.T) {
 }
 
 func TestRenderDownloadURLEncodesSubstitutions(t *testing.T) {
-	rendered, err := RenderDownloadURL("https://cdn.example/{version}/{filename}", "v0.5.3", "taoSync-v0.5.3-linux amd64.tar.gz", "")
+	rendered, err := RenderDownloadURL("https://cdn.example/{version}/{filename}", "v0.5.3", "opensync-v0.5.3-linux amd64.tar.gz", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rendered != "https://cdn.example/v0.5.3/taoSync-v0.5.3-linux%20amd64.tar.gz" {
+	if rendered != "https://cdn.example/v0.5.3/opensync-v0.5.3-linux%20amd64.tar.gz" {
 		t.Fatalf("rendered = %q", rendered)
 	}
 	for _, template := range []string{

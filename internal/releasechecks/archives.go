@@ -17,7 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 // programNames are the executable member names a release archive may carry.
@@ -25,13 +25,13 @@ import (
 // produces "taosync"/"taosync.exe". Matching is case-insensitive so one rule
 // covers both, and a future rename cannot silently publish an empty checksum
 // list.
-var programNames = map[string]bool{"taosync": true, "taosync.exe": true}
+var programNames = map[string]bool{"opensync": true, "opensync.exe": true, "taosync": true, "taosync.exe": true}
 
 // Manifest hashes the executable program inside every release archive whose name
 // matches "taoSync-<version>-<arch>.<ext>", in file-name order. This mirrors
 // scripts/release-checksums.py: the digest covers the extracted executable, not
 // the surrounding archive, so a re-zipped archive keeps the same digest.
-func Manifest(directory, version, stamp string, includeAPK bool) ([]releasemeta.Build, error) {
+func Manifest(directory, version, stamp string, strict bool) ([]releasemeta.Build, error) {
 	if !releasemeta.IsLabel(version) {
 		return nil, fmt.Errorf("invalid build version")
 	}
@@ -39,10 +39,13 @@ func Manifest(directory, version, stamp string, includeAPK bool) ([]releasemeta.
 	if err != nil {
 		return nil, err
 	}
-	prefix := strings.ToLower("taoSync-" + version + "-")
 	rows := []releasemeta.Build{}
 	for _, entry := range entries {
 		name := entry.Name()
+		prefix := strings.ToLower("opensync-" + version + "-")
+		if !strings.HasPrefix(strings.ToLower(name), prefix) {
+			prefix = strings.ToLower("taoSync-" + version + "-")
+		}
 		if entry.IsDir() || !strings.HasPrefix(strings.ToLower(name), prefix) {
 			continue
 		}
@@ -57,10 +60,7 @@ func Manifest(directory, version, stamp string, includeAPK bool) ([]releasemeta.
 		case strings.HasSuffix(lowered, ".tar.gz"):
 			digest, err = tarProgramDigest(path)
 			target = target[:len(target)-len(".tar.gz")]
-		case includeAPK && lowered == "android-debug.apk":
-			digest, err = fileDigest(path)
-			target = "android-arm64-v8a+armeabi-v7a"
-		case includeAPK:
+		case strict:
 			return nil, fmt.Errorf("unknown executable artifact: %s", name)
 		default:
 			continue
@@ -127,15 +127,6 @@ func tarProgramDigest(path string) (string, error) {
 		return digestReader(reader)
 	}
 	return "", fmt.Errorf("%s: missing the taoSync program", filepath.Base(path))
-}
-
-func fileDigest(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	return digestReader(file)
 }
 
 func digestReader(reader io.Reader) (string, error) {

@@ -8,8 +8,7 @@ import (
 )
 
 func TestStatsEndpointValidation(t *testing.T) {
-	fake := newFakeAliyun(t)
-	config := testConfig(t, fake)
+	config := testConfig(t)
 	_, httpServer := newTestServer(t, config)
 	client := httpServer.Client()
 	target := httpServer.URL + "/v1/stats"

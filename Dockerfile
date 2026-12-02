@@ -20,14 +20,14 @@ RUN set -eux; \
     goarm=""; \
     if [ "${TARGETARCH}" = "arm" ]; then goarm="${TARGETVARIANT#v}"; fi; \
     CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${TARGETARCH}" GOARM="${goarm}" \
-      go build -trimpath -ldflags "-s -w" -o /out/taosync ./cmd/taosync
+      go build -trimpath -ldflags "-s -w" -o /out/opensync ./cmd/opensync
 
 # 运行：仅二进制与必要系统数据，无 Node、无 Python、无源码
 FROM alpine:3.23
 RUN apk add --no-cache ca-certificates tzdata
 VOLUME /app/data
 WORKDIR /app
-COPY --from=builder /out/taosync /app/taosync
+COPY --from=builder /out/opensync /app/opensync
 ENV TZ=Asia/Shanghai
 EXPOSE 8023 8025
-CMD ["./taosync"]
+CMD ["./opensync"]

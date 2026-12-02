@@ -47,7 +47,7 @@ sha256sum /tmp/w11-web-dist.txt    # 整体摘要
 
 # 拷进嵌入目录后重编，比较二进制前后大小
 cp -r web/dist/. internal/webfs/dist/
-go build -o /tmp/w11-taosync-embedded ./cmd/taosync && wc -c /tmp/w11-taosync-embedded
+go build -o /tmp/w11-taosync-embedded ./cmd/opensync && wc -c /tmp/w11-taosync-embedded
 git checkout -- internal/webfs/dist            # 复原占位 index.html
 
 # 起服务并用空数据目录，curl 首页

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"taosync/internal/storage"
+	"opensync/internal/storage"
 )
 
 // discoveryStore answers the engine row for an external OpenList instance.

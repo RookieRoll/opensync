@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/engine"
-	"taosync/internal/openlist"
+	"opensync/internal/engine"
+	"opensync/internal/openlist"
 )
 
 // stuckTasks keeps one named copy in the running state until the run cancels the

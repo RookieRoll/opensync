@@ -1,11 +1,11 @@
-# W3 — 独立 Go API 服务 cmd/taosync-api
+# W3 — 独立 Go API 服务 cmd/opensync-api
 
-本切片把冻结的 `apiServer/`（Python + Tornado）完整换成 `cmd/taosync-api`，并把信任清单解析抽成
+本切片把冻结的 `apiServer/`（Python + Tornado）完整换成 `cmd/opensync-api`，并把信任清单解析抽成
 `internal/trustmanifest`，供后续发布工具切片直接 import（不含 HTTP、不含 SQLite 依赖）。
 
 - 分支：`jusda-cd-d-qinhao/ts-go-api`（基线提交 `4c5c658b61c03e0a76a3857a7c15c9467edb5333`）
 - 工作区：`D:/software/Orca/taosync/ts-go-api`
-- 只改动：`cmd/taosync-api/**`、`internal/trustmanifest|statscounter|apisession|apisrv/**`、
+- 只改动：`cmd/opensync-api/**`、`internal/trustmanifest|statscounter|apisession|apisrv/**`、
   `testdata/apiserver/**`、`go.mod`、`go.sum`、本文件。
 
 ## 1. 端点对照表
@@ -34,7 +34,7 @@
 
 ## 2. 监听与配置
 
-- 自行监听：`cmd/taosync-api --config data/config.yaml`（默认 `data/config.yaml`），默认端口 `8030`。
+- 自行监听：`cmd/opensync-api --config data/config.yaml`（默认 `data/config.yaml`），默认端口 `8030`。
 - 沿用 `server/trust/aliyun` 三段配置与全部校验（`public_base_url` 仅允许 HTTPS 或 loopback HTTP，`signing_secret` ≥ 32 字符，
   `trust.api_key` 32–256 个可打印 ASCII 且不含空格，空值等于禁用推送）。
 - `data/trust.db` 与 `data/sync-stats.db` 由配置文件所在目录派生（`Path(config).resolve().with_name(...)` 的等价行为），
@@ -238,7 +238,7 @@ require modernc.org/sqlite v1.53.0                                      // 纯 G
 9. `go.mod` 的 go directive 已对齐本机工具链（`go 1.27.0`）；依赖本身的下限仍是 1.26
    （`modernc.org/libc v1.80.1` 要求 go ≥ 1.26），版本一律不浮动。若发布/CI 工具链低于 1.26，
    集成阶段需要把 `modernc.org/sqlite` 及其 libc 降到匹配版本。
-10. 本次未改 `Dockerfile` / `dockerfiles/**` / `.github/**`（不在本切片范围）：容器改成运行 `cmd/taosync-api`、
+10. 本次未改 `Dockerfile` / `dockerfiles/**` / `.github/**`（不在本切片范围）：容器改成运行 `cmd/opensync-api`、
     暴露 `8030`、数据目录 `/app/data` 由发布切片处理。
 
 ## 8. 库复用说明（`internal/trustmanifest`）

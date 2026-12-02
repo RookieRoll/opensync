@@ -13,13 +13,13 @@
 
 | 冻结调用 | 现在的调用 | 参数 | 输出 | 退出码 |
 |---|---|---|---|---|
-| `python3 scripts/release-checksums.py <dir> <ver>`（hash 模式） | `go run ./cmd/taosync-release dist [dir] <ver>` | `dir` 可省，默认 `dist`（workflow 在仓库根跑 `dist "$VERSION"`） | 每行 `<sha256> <arch>`，stdout | 0 / 1（任一归档不可解、产物未知、版本非法） |
-| `python3 scripts/release-checksums.py dist <ver>`（CI） | `go run ./cmd/taosync-release dist "$VERSION" > dist/taoSync-checksums.txt` | 同上 | 同上，重定向到文件 | 同上 |
-| `python3 scripts/release-checksums.py collect <dir> <ver> <out>` | `go run ./cmd/taosync-release collect <dir> <ver> <out>` | 3 个位置参数，顺序不变 | 写 `schema/entries/publishedAt` 文档；**没有任何匹配产物时不创建文件**（上游用 `[[ -f ]]` 判断） | 0 / 1 |
-| `python3 scripts/release-checksums.py merge <prev\|-> <add> <out>` | `go run ./cmd/taosync-release merge <prev\|-> <add> <out>` | 同上 | 合并后的清单；`-` 表示"没有上一份" | 0 / 1 |
-| `python3 scripts/release-checksums.py split [--probe] [--receipts d] <a> <b> <c> [in…]` | `go run ./cmd/taosync-release split …` | `--probe`、`--sources`、`--receipts` 可出现在任意位置；其余为位置参数（与冻结脚本的自定义解析一致，**不是** Go flag 的"标志必须在前"） | 写 stable / dev / latest 三份清单 | 0 / 1 |
-| `python3 scripts/publish-r2.py <dist> <ver> [--receipt f]` | `go run ./cmd/taosync-release r2 <dist> <ver> [--receipt f]` | 同上；凭据仍是 `R2_ENDPOINT/BUCKET/ACCESS_KEY_ID/SECRET_ACCESS_KEY` | stdout 打印 `Uploading …` / `Pruning old R2 release prefix: …` / 汇总行；`--receipt` 写回执 | 0 / 1 |
-| `python3 scripts/benchmark-aliyun-transfer.py [--size-mib][--workers][--rate-mib-per-second]` | `go run ./cmd/taosync-release bench …` | 新增 `--rounds`（默认 5）、`--version`；`--compare-ref` 未实现，见 §5 | 单行 JSON 指标 | 0 / 1 |
+| `python3 scripts/release-checksums.py <dir> <ver>`（hash 模式） | `go run ./cmd/opensync-release dist [dir] <ver>` | `dir` 可省，默认 `dist`（workflow 在仓库根跑 `dist "$VERSION"`） | 每行 `<sha256> <arch>`，stdout | 0 / 1（任一归档不可解、产物未知、版本非法） |
+| `python3 scripts/release-checksums.py dist <ver>`（CI） | `go run ./cmd/opensync-release dist "$VERSION" > dist/taoSync-checksums.txt` | 同上 | 同上，重定向到文件 | 同上 |
+| `python3 scripts/release-checksums.py collect <dir> <ver> <out>` | `go run ./cmd/opensync-release collect <dir> <ver> <out>` | 3 个位置参数，顺序不变 | 写 `schema/entries/publishedAt` 文档；**没有任何匹配产物时不创建文件**（上游用 `[[ -f ]]` 判断） | 0 / 1 |
+| `python3 scripts/release-checksums.py merge <prev\|-> <add> <out>` | `go run ./cmd/opensync-release merge <prev\|-> <add> <out>` | 同上 | 合并后的清单；`-` 表示"没有上一份" | 0 / 1 |
+| `python3 scripts/release-checksums.py split [--probe] [--receipts d] <a> <b> <c> [in…]` | `go run ./cmd/opensync-release split …` | `--probe`、`--sources`、`--receipts` 可出现在任意位置；其余为位置参数（与冻结脚本的自定义解析一致，**不是** Go flag 的"标志必须在前"） | 写 stable / dev / latest 三份清单 | 0 / 1 |
+| `python3 scripts/publish-r2.py <dist> <ver> [--receipt f]` | `go run ./cmd/opensync-release r2 <dist> <ver> [--receipt f]` | 同上；凭据仍是 `R2_ENDPOINT/BUCKET/ACCESS_KEY_ID/SECRET_ACCESS_KEY` | stdout 打印 `Uploading …` / `Pruning old R2 release prefix: …` / 汇总行；`--receipt` 写回执 | 0 / 1 |
+| `python3 scripts/benchmark-aliyun-transfer.py [--size-mib][--workers][--rate-mib-per-second]` | `go run ./cmd/opensync-release bench …` | 新增 `--rounds`（默认 5）、`--version`；`--compare-ref` 未实现，见 §5 | 单行 JSON 指标 | 0 / 1 |
 
 薄封装（CI 可用，与直接 `go run` 等价）：`scripts/release-checksums.sh`、
 `scripts/publish-r2.sh`、`scripts/benchmark-aliyun-transfer.sh`。
@@ -47,7 +47,7 @@ Go 版的匹配规则：
 
 `.github/workflows/build.yml` 与 `publish-auth.yml` 在**本分支**仍是 `python3` 调用
 （W5 的改动在 `ts-retire-build` 分支上）。本切片已让这些脚本的 Go 版就位并跑通
-W5 写下的调用形式；切换 workflow 本身不在我的目录范围内（`web/**`、`cmd/taosync/**` 等
+W5 写下的调用形式；切换 workflow 本身不在我的目录范围内（`web/**`、`cmd/opensync/**` 等
 之外我没碰，`.github/` 也不在我的范围内）。
 
 ## 2. 与冻结脚本的行为差异（全部有意，且都有用例）
@@ -80,17 +80,17 @@ W5 写下的调用形式；切换 workflow 本身不在我的目录范围内（`
 ```
 $ go build ./...                                  → rc=0
 $ go vet ./...                                    → 无输出
-$ go test ./internal/releasechecks/ ./internal/objstore/ ./internal/bench/ ./cmd/taosync-release/ -count=1
+$ go test ./internal/releasechecks/ ./internal/objstore/ ./internal/bench/ ./cmd/opensync-release/ -count=1
 ok  taosync/internal/releasechecks
 ok  taosync/internal/objstore
 ok  taosync/internal/bench
-ok  taosync/cmd/taosync-release
+ok  taosync/cmd/opensync-release
 ```
 
 ### dist / collect / merge / split（合成资产 `testdata/release/dist`）
 
 ```
-$ go run ./cmd/taosync-release dist testdata/release/dist v0.5.2
+$ go run ./cmd/opensync-release dist testdata/release/dist v0.5.2
 2eef43ddb632f3de89668544429c2c0efe2d6e19232b677f2a86df3308de8d99 darwin-arm64
 d307f2a4ed97cb9c22e736b160b851d7ce33a2911610e1e2f266173a30c64611 linux-StaticX-amd64
 4bafb9983b3dcb202600fe22cb54120bd536afae7bf30f33583d58fc6f1d7bd8 linux-arm-v7
@@ -101,14 +101,14 @@ fbab34813435a671bb52079299618d335a4ffacec62e9b2829402f8e22dffae8 windows-amd64
 摘要，顺序因 §2.1 在 Windows 上不同）：
 
 ```
-$ go run ./cmd/taosync-release collect testdata/release/dist v0.5.2 $T/delta.json
+$ go run ./cmd/opensync-release collect testdata/release/dist v0.5.2 $T/delta.json
 $ python scripts/release-checksums.py collect testdata/release/dist v0.5.2 $T/py-delta.json
 → 5 行 entries（含 android-arm64-v8a+armeabi-v7a），摘要逐个相同
 
-$ go run ./cmd/taosync-release merge legacy.json delta.json merged.json
+$ go run ./cmd/opensync-release merge legacy.json delta.json merged.json
 merged entries: 9
 
-$ go run ./cmd/taosync-release split --receipts testdata/release/receipts \
+$ go run ./cmd/opensync-release split --receipts testdata/release/receipts \
     auth.json auth-dev.json latest.json legacy.json delta.json
 auth      [v0.5.0/linux-amd64, v0.5.1/linux-amd64, v0.5.2/linux-amd64, v0.5.2/windows-amd64]
 auth-dev  [v0.5.1-dev-test-build3/linux-amd64, v0.5.1-pre-build0/linux-amd64]
@@ -232,8 +232,8 @@ Go 版，`Windows 10 / go1.27.4 windows-amd64`，默认参数（64 MiB × 5 work
 ## 7. 新增/改动文件
 
 ```
-cmd/taosync-release/{main,dist,split,r2,bench}.go     新：四个子命令 + 用法
-cmd/taosync-release/main_test.go                      新：CLI 级用例（含 default dist 目录、r2 端到端）
+cmd/opensync-release/{main,dist,split,r2,bench}.go     新：四个子命令 + 用法
+cmd/opensync-release/main_test.go                      新：CLI 级用例（含 default dist 目录、r2 端到端）
 internal/releasechecks/archives.go                    新：解包取可执行文件摘要
 internal/releasechecks/receipts.go                    新：发布回执读取
 internal/releasechecks/resolve.go                     新：镜像来源解析（receipt/probe 三值）
@@ -248,7 +248,7 @@ internal/bench/bench_test.go                         新：指标形状/中位/�
 scripts/release-checksums.sh                          新：薄封装（dist/collect/merge/split）
 scripts/publish-r2.sh                                 新：薄封装（r2）
 scripts/benchmark-aliyun-transfer.sh                  新：薄封装（bench）
-scripts/publish-trust.sh                              改：python3 split → go run ./cmd/taosync-release split
+scripts/publish-trust.sh                              改：python3 split → go run ./cmd/opensync-release split
 scripts/release-fixtures.py                           新：重建 testdata/release 的合成资产
 testdata/release/dist/*                               新：合成 zip/tar.gz/apk 样本
 testdata/release/manifests/*                          新：legacy/delta + 冻结输出样本

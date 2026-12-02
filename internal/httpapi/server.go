@@ -6,14 +6,14 @@ import (
 	"net/http"
 	"os"
 
-	"taosync/internal/auth"
-	"taosync/internal/config"
-	"taosync/internal/engines"
-	"taosync/internal/jobs"
-	"taosync/internal/notify"
-	"taosync/internal/programupdate"
-	"taosync/internal/repository"
-	"taosync/internal/settings"
+	"opensync/internal/auth"
+	"opensync/internal/config"
+	"opensync/internal/engines"
+	"opensync/internal/jobs"
+	"opensync/internal/notify"
+	"opensync/internal/programupdate"
+	"opensync/internal/repository"
+	"opensync/internal/settings"
 )
 
 // Server wires the frozen route table onto an http.Handler.
@@ -64,7 +64,6 @@ func New(deps Deps) *Server {
 	engineService := deps.Engines
 	if engineService == nil {
 		engineService = engines.New(deps.Store, deps.Config.Secret())
-		engineService.SetAuthServer(deps.Config.Str(config.ConfigKeyAliyunAuthServer))
 	}
 	notifyService := deps.Notify
 	if notifyService == nil {
@@ -109,7 +108,7 @@ func New(deps Deps) *Server {
 // Handler returns the composed handler (API + static SPA).
 func (s *Server) Handler() http.Handler { return s.mux }
 
-// LanguageStore exposes the language state (used by cmd/taosync logging).
+// LanguageStore exposes the language state (used by cmd/opensync logging).
 func (s *Server) LanguageStore() *settings.LanguageStore { return s.languages }
 
 // routes registers every path from main.make_app. The two catch-all entries of the
@@ -124,8 +123,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/svr/settings/update/check", s.handle(s.updateCheck, sessionRoute))
 	s.mux.HandleFunc("/svr/settings/update/releases", s.handle(s.updateReleases, sessionRoute))
 	s.mux.HandleFunc("/svr/settings/update/online", s.handle(s.onlineUpdate, sessionRoute))
-	s.mux.HandleFunc("/svr/settings/update/online/install", s.handle(s.retiredAndroidInstall, sessionRoute))
-	s.mux.HandleFunc("/svr/settings/update/online/package", s.handle(s.onlineUpdatePackage, sessionRoute))
 	s.mux.HandleFunc("/svr/settings/update/upload", s.handle(s.programUpload, sessionRoute))
 	s.mux.HandleFunc("/svr/language", s.handle(s.language, sessionRoute))
 	s.mux.HandleFunc("/svr/alist", s.handle(s.engine, sessionRoute))

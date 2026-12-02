@@ -16,11 +16,11 @@ import (
 	"sync"
 	"testing"
 
-	"taosync/internal/cryptfmt"
+	"opensync/internal/cryptfmt"
 )
 
 // fixtureRoot holds the frozen interoperability evidence. meta.json and files/
-// are produced by the frozen Python codec (testdata/cryptfmt/regenerate.py),
+// were produced by the legacy codec,
 // go/meta.json and go/files/ by TestWriteGoFixtures.
 const fixtureRoot = "../../testdata/cryptfmt"
 
@@ -206,8 +206,8 @@ func TestGoReadsFrozenPythonCiphertext(t *testing.T) {
 }
 
 func TestGoReadsCommittedGoArtifacts(t *testing.T) {
-	// The Go-written fixtures are produced by TestWriteGoFixtures and verified by
-	// the Python peer inside testdata/cryptfmt/regenerate.py. Reading them here
+	// The Go-written fixtures are produced by TestWriteGoFixtures and were verified by
+	// the legacy reader during migration. Reading them here
 	// keeps the committed evidence honest: a stale or corrupt artifact fails.
 	set := loadFixtureSet(t, filepath.Join("go", "meta.json"))
 	cipher := testCipher(t)
@@ -387,11 +387,10 @@ func TestNameValidation(t *testing.T) {
 	}
 }
 
-// TestWriteGoFixtures rewrites the Go artifacts the Python peer verifies. Run it
-// through testdata/cryptfmt/regenerate.py (or with W4_WRITE_GO_FIXTURES=1).
+// TestWriteGoFixtures explicitly regenerates the Go-written artifacts.
 func TestWriteGoFixtures(t *testing.T) {
 	if os.Getenv("W4_WRITE_GO_FIXTURES") != "1" {
-		t.Skip("set W4_WRITE_GO_FIXTURES=1 or run testdata/cryptfmt/regenerate.py")
+		t.Skip("set W4_WRITE_GO_FIXTURES=1")
 	}
 	cipher := testCipher(t)
 	set := loadFixtures(t)
@@ -441,4 +440,3 @@ func TestWriteGoFixtures(t *testing.T) {
 		t.Fatalf("write go manifest: %v", err)
 	}
 }
-

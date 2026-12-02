@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 func TestCurrentSummaryAndStatusTabs(t *testing.T) {

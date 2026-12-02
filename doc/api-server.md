@@ -1,7 +1,6 @@
 # 独立 API 服务与更新元数据（Go）
 
-`cmd/taosync-api` 是独立部署的公共 API 服务，只做三件事：发布客户端校验更新包所需的静态元数据、
-接收匿名同步统计、提供阿里云授权会话。**构建授信登记（trust registry）已退役**：没有推送端点，
+`cmd/opensync-api` 是独立部署的公共 API 服务，发布客户端校验更新包所需的静态元数据，并接收匿名同步统计。**构建授信登记（trust registry）已退役**：没有推送端点，
 也不再有在线写入的 `trust.db`。
 
 ## 1. 端点
@@ -15,7 +14,6 @@
 | `GET /auth-dev.json` | 开发版清单 |
 | `GET /v1/stats`、`POST /v1/stats` | 匿名累计统计 |
 | `GET /health` | 健康检查 |
-| `POST /v1/aliyun/sessions` 等 | 阿里云授权会话（创建 / 查询 / 领取 / 回调 / 刷新） |
 
 已退役：`GET /v1/trust/manifest`、`POST /v1/trust/manifest`（现为 404）。
 
@@ -51,5 +49,4 @@ data/
 
 ## 4. 配置
 
-`data/config.yaml` 的 `server`、`aliyun` 两段与冻结实现一致；授信推送用的 `trust.api_key`
-已删除，写了也会被忽略。`README` 中的部署说明不再需要配置推送密钥。
+在 `data/config.yaml` 的 `server` 段配置 `host` 和 `port`。

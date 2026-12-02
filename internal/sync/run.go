@@ -8,7 +8,7 @@ import (
 	gosync "sync"
 	"time"
 
-	"taosync/internal/engine"
+	"opensync/internal/engine"
 )
 
 // Runner is the synchronization body of one job. It scans, plans and transfers;

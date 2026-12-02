@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/auth"
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
+	"opensync/internal/auth"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
 )
 
 // manualTicker is a tick source the test drives by hand, so nothing sleeps.

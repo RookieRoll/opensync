@@ -65,12 +65,6 @@ export const storageSftpTest = (data: Record<string, unknown>) =>
 export const storageFolder = (data: Record<string, unknown>, signal?: AbortSignal) =>
   request(opt("/storage", "post", { data, signal }));
 
-export const storageAliyunAuthStart = (engineId: number) =>
-  request(opt("/storage", "post", { data: { action: "aliyunAuthStart", engineId } }));
-
-export const storageAliyunAuthPoll = (engineId: number, handle: string) =>
-  request(opt("/storage", "post", { data: { action: "aliyunAuthPoll", engineId, handle } }));
-
 export const storagePost = (data: Record<string, unknown>) => request(opt("/storage", "post", { data }));
 
 export const storagePut = (data: Record<string, unknown>) => request(opt("/storage", "put", { data }));

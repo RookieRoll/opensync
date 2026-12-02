@@ -21,7 +21,7 @@ export function GithubLink() {
   return (
     <a
       className="ui-button ui-button--text"
-      href="https://github.com/dr34m-cn/taosync"
+      href="https://github.com/RookieRoll/taosync"
       target="_blank"
       rel="noreferrer noopener"
       aria-label={t("header.github")}

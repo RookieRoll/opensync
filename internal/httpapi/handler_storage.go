@@ -3,7 +3,7 @@ package httpapi
 import (
 	"net/http"
 
-	"taosync/internal/engines"
+	"opensync/internal/engines"
 )
 
 // storage is controller/jobController.Storage. Every frozen action is routed
@@ -57,36 +57,14 @@ func (s *Server) storagePost(r *http.Request, ctx *Context) (any, error) {
 		return nil, err
 	}
 	switch action {
-	case "aliyunAuthStart":
-		engineID, err := ctx.Request.Get("engineId").Int()
-		if err != nil {
-			return nil, err
-		}
-		return s.engines.AliyunAuthStart(r.Context(), engineID)
-	case "aliyunAuthPoll":
-		engineID, err := ctx.Request.Get("engineId").Int()
-		if err != nil {
-			return nil, err
-		}
-		handle, err := ctx.Request.Get("handle").RequiredString("handle")
-		if err != nil {
-			return nil, err
-		}
-		return s.engines.AliyunAuthPoll(r.Context(), engineID, handle)
 	case "sftpTest":
 		return s.engines.SFTPProbe(r.Context(), ctx.Request.Map())
 	case "sftpBrowse":
 		return s.engines.SFTPBrowse(r.Context(), ctx.Request.Map())
-	case "aliyunBrowse":
-		return s.engines.AliyunBrowse(r.Context(), ctx.Request.Map(), false)
-	case "aliyunMkdir":
-		return s.engines.AliyunBrowse(r.Context(), ctx.Request.Map(), true)
 	case "remoteBrowse":
 		return s.engines.RemoteFolder(r.Context(), ctx.Request.Map(), false)
 	case "remoteMkdir":
 		return s.engines.RemoteFolder(r.Context(), ctx.Request.Map(), true)
-	case "fileList", "fileMove", "fileRename", "fileTask", "fileCancel":
-		return s.engines.CloudFileOperation(r.Context(), ctx.Request.Map())
 	case "smbShares":
 		return s.engines.SMBShares(ctx.Request.Map())
 	}

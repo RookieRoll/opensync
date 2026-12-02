@@ -47,7 +47,7 @@ alist_un_auth: AList authentication failed, possibly because the token has expir
 alist_fail_code_reason: "AList returns {}, reason: {}"
 without_token: Token is required when address changes
 add_alist_client_fail: "Failed to add AList client, reason: {}"
-builtin_engine_protected: The built-in TaoSync engine cannot be edited or deleted
+builtin_engine_protected: The built-in opensync engine cannot be edited or deleted
 task_may_delete: Task not found. You may have manually deleted the copy task in AList, or AList was restarted manually or abnormally.
 task_info_retry: "Failed to query copy task status (attempt {}/{}), will retry: {}"
 task_timeout_abort: "Task {} ran longer than {} hours and was stopped as timed out"
@@ -113,18 +113,17 @@ task_status:
   - failed
   - aborted manually
   - no files need sync
-task_end_msg_title: "{} - TaoSync"
+task_end_msg_title: "{} - opensync"
 task_end_msg_content: "The job with source directory {} and target directory {} has completed execution.\n\nThere are {} files that need to be synchronized, {} succeeded and {} failed."
 task_end_msg_content_ext: "\n\nThis synchronization took {} and successfully synchronized {} of files."
 hms: "{} hours {} minutes {} seconds"
 task_end_msg_error: "Failed due to: {}"
 notify_error: "Failed to send notification due to: {}"
-notify_test_msg: This is a TaoSync test message sent by yourself. When you see this message, your configuration is correct and available.
+notify_test_msg: This is a opensync test message sent by yourself. When you see this message, your configuration is correct and available.
 invalid_username: "Username must contain 1 to 64 characters without control characters"
 
 invalid_directory_name: "Enter a valid folder name"
 directory_cache_days_invalid: "Cache retention must be an integer from -1 to 2147483647 days."
-aliyun_rapid_upload_threshold_invalid: "The rapid upload threshold must be a whole number from 0 to 2147483647, in KB, MB, or GB."
 root_directory_creation_forbidden: "Cannot create a folder in the root directory"
 directory_name_exists: "A file or folder with this name already exists"
 update_method: Unsupported request method
@@ -133,7 +132,7 @@ update_unsupported: This deployment does not support executable updates
 update_size: The file is empty or exceeds the size limit
 update_archive_invalid: Could not read the release archive. Download the complete .tar.gz or .zip file and try again.
 update_archive_limit: The expanded archive or its directory is too large. Upload the executable directly.
-update_archive_program: The archive must contain exactly one regular file named taoSync or taoSync.exe.
+update_archive_program: The archive must contain exactly one regular file named opensync or opensync.exe.
 update_zip_unsupported: Use an unencrypted ZIP with stored or Deflate compression, or upload the executable directly.
 update_busy: A sync job or update is in progress. Try again later.
 update_stage_failed: Cannot stage the file. Check the installation directory permissions and free space.
@@ -150,16 +149,6 @@ update_source_unreachable: Could not reach any download source. Check your conne
 update_download_failed: Failed to download the update package. Try again or choose another source.
 update_version_mismatch: The downloaded file does not match the selected version. Update aborted.
 update_cancelled: Online update canceled
-update_apk_invalid: The downloaded file is not a valid Android APK package. Update aborted.
-update_android_no_package: No verified APK update package is ready. Download one first.
-update_android_installing: Package verified. Opening the Android installer…
-update_android_prompted: The APK has been downloaded and verified, and the Android installer was launched. If no prompt appeared, tap "Install now" or download the APK manually.
-update_android_permission_required: Allow TaoSync to install unknown apps in Android Settings, then return and tap "Install now" to continue.
-update_android_background_blocked: The APK has been downloaded and verified, but Android blocked launching the installer from the background. Open the TaoSync app and tap "Install now", or download the APK manually.
-update_android_install_cancelled: System installation was canceled. The verified APK is kept so you can tap "Install now" anytime.
-update_android_installed: The new version has been installed.
-update_android_install_failed: Could not launch the Android installer. Tap "Install now" to retry or download the APK manually.
-update_android_install_failed_detail: "Installation failed: {detail}"
 alist_incomplete_directory_page: "Incomplete directory listing for {} (page {})."
 destination_paths_overlap: "A sync destination contains another destination in this job."
 move_target_hash_mismatch: "The existing content hash changed at the move destination: {}."

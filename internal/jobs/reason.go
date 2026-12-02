@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"taosync/internal/repository"
-	"taosync/internal/settings"
+	"opensync/internal/repository"
+	"opensync/internal/settings"
 )
 
 // Retry reasons are stored as a JSON array of a locale key plus its parameters

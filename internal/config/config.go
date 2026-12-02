@@ -25,7 +25,6 @@ const (
 
 	ConfigKeyTaskSave            = "task_save"
 	ConfigKeyTimeout             = "timeout"
-	ConfigKeyAliyunAuthServer    = "aliyun_auth_server"
 	ConfigKeySourceFullScanDays  = "source_full_scan_days"
 	ConfigKeyAnonymousStats      = "anonymous_stats"
 )
@@ -54,11 +53,10 @@ var serverKeys = []struct {
 	{"timeout", kindInt},
 	{"anonymous_stats", kindBool},
 	{"source_full_scan_days", kindFloat},
-	{"aliyun_auth_server", kindString},
 }
 
 // EditableSettings is settings.EDITABLE in frozen Python order.
-var EditableSettings = []string{ConfigKeyTaskSave, ConfigKeyTimeout, ConfigKeyAliyunAuthServer,
+var EditableSettings = []string{ConfigKeyTaskSave, ConfigKeyTimeout,
 	ConfigKeySourceFullScanDays, ConfigKeyAnonymousStats}
 
 // Config holds the effective server configuration and the system secret.
@@ -218,8 +216,6 @@ func defaultFor(key string) any {
 		return true
 	case ConfigKeySourceFullScanDays:
 		return 15.0
-	case ConfigKeyAliyunAuthServer:
-		return "https://taoapi.dr34m.cn"
 	}
 	return nil
 }

@@ -200,6 +200,6 @@ Lark 卡片、模板化自定义请求（$title/$content 与 url/header/body 插
 各包全绿：apisession apisrv auth config cryptfmt engine engines httpapi notify openlist
 programupdate repository settings statscounter storage trustmanifest。
 
-internal/httpapi/testdata/w8-demo.sh 起真实 cmd/taosync + 回环替身（internal/httpapi/testdata/peers）逐条 curl；
+internal/httpapi/testdata/w8-demo.sh 起真实 cmd/opensync + 回环替身（internal/httpapi/testdata/peers）逐条 curl；
 internal/httpapi/testdata/w8-compat.sh 用 testdata/legacy-250608.db 启动，确认既有 alist_list / storage_mount /
 notify 行不被破坏且可继续增删。

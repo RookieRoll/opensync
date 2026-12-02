@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"taosync/internal/programupdate"
+	"opensync/internal/programupdate"
 )
 
 // updateInfo is controller/updateController.UpdateInfo -> programUpdate.info.
@@ -97,14 +97,6 @@ func (s *Server) onlineUpdate(w http.ResponseWriter, r *http.Request, ctx *Conte
 		return withMessage(s.update.CancelOnline(), "", ctx), nil
 	}
 	return nil, NotImplemented(ctx, "update online "+r.Method)
-}
-
-// onlineUpdatePackage is OnlineUpdatePackage. It serves a staged Android APK,
-// which v0.2 no longer produces, so the frozen "unsupported" answer is returned.
-func (s *Server) onlineUpdatePackage(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
-	w.Header().Set("Cache-Control", "no-store")
-	WriteJSON(w, http.StatusConflict, Result{Code: http.StatusConflict, Msg: ctx.Text("update_unsupported")})
-	return nil, handled
 }
 
 // programUpload is ProgramUpload: a manual desktop package upload.

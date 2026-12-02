@@ -36,7 +36,7 @@ func TestCustomWebhookMethodPathAndPayload(t *testing.T) {
 	}
 	encoded, _ := json.Marshal(params)
 	if err := service().Send(context.Background(), map[string]any{"method": 0, "params": string(encoded)},
-		"TaoSync Test", "hello", false); err != nil {
+		"opensync Test", "hello", false); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 	if seenMethod != "POST" || seenPath != "/hook" {
@@ -49,7 +49,7 @@ func TestCustomWebhookMethodPathAndPayload(t *testing.T) {
 	if err := json.Unmarshal([]byte(seenBody), &body); err != nil {
 		t.Fatalf("body %q: %v", seenBody, err)
 	}
-	if body["subject"] != "TaoSync Test" || body["text"] != "hello" {
+	if body["subject"] != "opensync Test" || body["text"] != "hello" {
 		t.Fatalf("body = %v", body)
 	}
 }
@@ -99,10 +99,10 @@ func TestTemplatedRequestReplacesTokensAndHeaders(t *testing.T) {
 	}
 	encoded, _ := json.Marshal(params)
 	if err := service().Send(context.Background(), map[string]any{"method": 5, "params": string(encoded)},
-		"TaoSync Test", "hello world", false); err != nil {
+		"opensync Test", "hello world", false); err != nil {
 		t.Fatalf("send: %v", err)
 	}
-	if seenPath != "/send/TaoSync%20Test" {
+	if seenPath != "/send/opensync%20Test" {
 		t.Fatalf("path = %q", seenPath)
 	}
 	if seenAuth != "abc" {

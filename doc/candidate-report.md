@@ -53,7 +53,7 @@
 | # | 端点 | 现状 |
 |---|---|---|
 | A1 | `POST /svr/settings/update/online/install` | `internal/httpapi/handler_notimpl.go` 里**唯一剩余路由**，v0.2 已退役的 Android 安装，返回 `update_unsupported`（本部署不支持可执行更新），不是静默成功。同一文案也用于 `handler_update.go` 的安装分支与 `internal/programupdate`。 |
-| A2 | 13 条路由 × 未定义方法 | 各 handler 方法 `switch` 的兜底分支（共 14 处 `NotImplemented(...)`）：`/svr/noAuth/login`、`/svr/user`、`/svr/settings`、`/svr/settings/api-key`、`/svr/language`、`/svr/settings/https`、`/svr/alist`、`/svr/storage`、`/svr/job`、`/svr/job/groups`、`/svr/job/links`、`/svr/notify`、`/svr/settings/update/online`。只对 PATCH/HEAD 之类未定义方法生效；`cmd/taosync` 总是注入 HTTPS 控制器，`s.https == nil` 的那一处分支只在测试构造下可达。 |
+| A2 | 13 条路由 × 未定义方法 | 各 handler 方法 `switch` 的兜底分支（共 14 处 `NotImplemented(...)`）：`/svr/noAuth/login`、`/svr/user`、`/svr/settings`、`/svr/settings/api-key`、`/svr/language`、`/svr/settings/https`、`/svr/alist`、`/svr/storage`、`/svr/job`、`/svr/job/groups`、`/svr/job/links`、`/svr/notify`、`/svr/settings/update/online`。只对 PATCH/HEAD 之类未定义方法生效；`cmd/opensync` 总是注入 HTTPS 控制器，`s.https == nil` 的那一处分支只在测试构造下可达。 |
 
 ## 3. 清单 B：已知未覆盖项（13 条）
 

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"taosync/internal/cryptfmt"
-	"taosync/internal/storage"
+	"opensync/internal/cryptfmt"
+	"opensync/internal/storage"
 )
 
 // TestCryptTargetRoundTrip syncs into an encrypted mount and reads the plaintext

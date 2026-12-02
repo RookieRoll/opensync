@@ -12,14 +12,14 @@ import (
 	"encoding/json"
 	"time"
 
-	"taosync/internal/config"
-	"taosync/internal/engine"
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
-	"taosync/internal/sync"
+	"opensync/internal/config"
+	"opensync/internal/engine"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
+	"opensync/internal/sync"
 )
 
-// Deps is what the adapter needs from its owner (cmd/taosync).
+// Deps is what the adapter needs from its owner (cmd/opensync).
 type Deps struct {
 	Store   *repository.Store
 	Engines EngineLookup

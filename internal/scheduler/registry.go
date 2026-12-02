@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
 )
 
 // Run admission outcomes, mirroring jobClient.tryAcquireRun's return values.

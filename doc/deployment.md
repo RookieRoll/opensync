@@ -1,14 +1,14 @@
 # 镜像与部署说明（Go 服务）
 
-## 主服务镜像 `dr34m/tao-sync`（Dockerfile）
+## 主服务镜像 `opensync`（Dockerfile）
 
 构建阶段：
 
 1. `node:22-alpine`（stage `web`）：`npm ci` 后 `npm run build`，产出 `/web/dist`。
 2. `golang:1.27`（stage `builder`）：先 `go mod download`，再把 `/web/dist` 拷到静态嵌入目录
    `internal/webfs/dist`，最后 `CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${...}`
-   `go build -trimpath -ldflags "-s -w" ./cmd/taosync`（arm 平台按 `TARGETVARIANT` 映射 `GOARM`）。
-3. `alpine:3.23`（运行阶段）：只保留 `ca-certificates`、`tzdata` 与 `/app/taosync` 二进制。
+   `go build -trimpath -ldflags "-s -w" ./cmd/opensync`（arm 平台按 `TARGETVARIANT` 映射 `GOARM`）。
+3. `alpine:3.23`（运行阶段）：只保留 `ca-certificates`、`tzdata` 与 `/app/opensync` 二进制。
    无 Node、无 Python、无前端源码、无 shell 之外的多余运行时。
 
 运行时约定（与旧镜像一致）：数据目录 `/app/data`（VOLUME），HTTP `8023`，HTTPS `8025`。
@@ -32,19 +32,19 @@
 
 ```sh
 # 默认安全保护（预期复现失败，本轮未执行）
-docker run --rm -it --platform linux/386 <镜像> /app/taosync
+docker run --rm -it --platform linux/386 <镜像> /app/opensync
 
 # 对照定位（不是部署建议，本轮未执行）
-docker run --rm -it --platform linux/386 --security-opt seccomp=unconfined <镜像> /app/taosync
+docker run --rm -it --platform linux/386 --security-opt seccomp=unconfined <镜像> /app/opensync
 ```
 
 证据位置：协调者 orca_session_id:8b16796a-28e9-4863-aa14-08baf47aac00 提供的上述四组本机实测记录；
 本工作区未重复复现（本机无 buildx，无法本地构建/运行 386 镜像）。
 
-## apiServer 镜像 `dr34m/tao-sync:api-server`（apiServer/Dockerfile）
+## apiServer 镜像 `opensync:api-server`（apiServer/Dockerfile）
 
-- 构建上下文是**仓库根目录**（Go 阶段需要 `go.mod`、`cmd/taosync-api`、`internal/**`）。
-- `golang:1.27` 阶段 `CGO_ENABLED=0` 编译 `cmd/taosync-api`；运行阶段只留 `/app/taosync-api`。
+- 构建上下文是**仓库根目录**（Go 阶段需要 `go.mod`、`cmd/opensync-api`、`internal/**`）。
+- `golang:1.27` 阶段 `CGO_ENABLED=0` 编译 `cmd/opensync-api`；运行阶段只留 `/app/opensync-api`。
 - `logo.ico` 已由 `go:embed` 打进二进制，镜像内不再拷贝该文件。
 - 三份更新元数据（`latest.json`、`auth.json`、`auth-dev.json`）由发布链生成（`auth` 分支 →
   Pages，同时是客户端读取的地址），服务启动时从配置目录下的 `release-metadata/` 只读加载。
@@ -57,6 +57,6 @@ docker run --rm -it --platform linux/386 --security-opt seccomp=unconfined <镜�
 
 - 11 个目标的交叉构建（windows/darwin/linux）由 W1 拥有的入口提供，工作流与发布流程只调用它：
   `scripts/build-go.sh --target <goos>/<goarch>[/<goarm>] --out <dir> --version <ver> --web-dist <dir>`。
-  产出 `<dir>/taosync`（windows 为 `taosync.exe`）。详见 `NOTES-w5.md` 第 6 节。
-- 发布工具（校验清单、collect/split、R2 推送）调用 `go run ./cmd/taosync-release ...`，尚未落地，
+  产出 `<dir>/opensync`（windows 为 `opensync.exe`）。详见 `NOTES-w5.md` 第 6 节。
+- 发布工具（校验清单、collect/split、R2 推送）调用 `go run ./cmd/opensync-release ...`，尚未落地，
   调用形式与 TODO 见 `NOTES-w5.md` 第 6 节。

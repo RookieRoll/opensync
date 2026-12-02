@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // CronFields are the columns a cron job may set (jobClient.doByTime).
@@ -111,10 +111,15 @@ func Plan(job *repository.Job, clock Clock) (Trigger, error) {
 // Anything the frozen APScheduler expression would accept must keep working, so
 // an unsupported field set is reported instead of approximated.
 func nextCronTime(cron map[string]string, from time.Time) (time.Time, bool) {
+	for _, field := range []string{"year", "month", "day", "week", "day_of_week"} {
+		if strings.TrimSpace(cron[field]) != "" {
+			return time.Time{}, false
+		}
+	}
 	second, okSeconds := cronInt(cron, "second")
 	minute, okMinutes := cronInt(cron, "minute")
 	hour, okHours := cronInt(cron, "hour")
-	if !okSeconds || !okMinutes || !okHours {
+	if !okSeconds || !okMinutes || !okHours || second < 0 || second > 59 || minute < 0 || minute > 59 || hour < 0 || hour > 23 {
 		return time.Time{}, false
 	}
 	candidate := time.Date(from.Year(), from.Month(), from.Day(), hour, minute, second, 0, from.Location())

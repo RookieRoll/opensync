@@ -23,8 +23,8 @@
         "version": "v0.5.2",
         "channel": "stable",
         "assets": {
-          "linux-amd64": "taoSync-v0.5.2-linux-amd64.tar.gz",
-          "windows-amd64": "taoSync-v0.5.2-windows-amd64.zip"
+          "linux-amd64": "opensync-v0.5.2-linux-amd64.tar.gz",
+          "windows-amd64": "opensync-v0.5.2-windows-amd64.zip"
         },
         "sources": [
           {
@@ -52,7 +52,7 @@
         "version": "v0.5.1",
         "channel": "stable",
         "assets": {
-          "linux-amd64": "taoSync-v0.5.1-linux-amd64.tar.gz"
+          "linux-amd64": "opensync-v0.5.1-linux-amd64.tar.gz"
         },
         "sources": [
           {
@@ -71,7 +71,7 @@
         "version": "v0.5.0",
         "channel": "stable",
         "assets": {
-          "linux-amd64": "taoSync-v0.5.0-linux-amd64.tar.gz"
+          "linux-amd64": "opensync-v0.5.0-linux-amd64.tar.gz"
         },
         "sources": [
           {
@@ -90,7 +90,7 @@
         "version": "v0.5.1-pre-build0",
         "channel": "dev",
         "assets": {
-          "linux-amd64": "taoSync-v0.5.1-pre-build0-linux-amd64.tar.gz"
+          "linux-amd64": "opensync-v0.5.1-pre-build0-linux-amd64.tar.gz"
         },
         "sources": [
           {

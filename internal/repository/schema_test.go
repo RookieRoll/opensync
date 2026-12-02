@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/auth"
+	"opensync/internal/auth"
 )
 
-// testPassword is the password stored in the frozen fixtures (testdata/gen_legacy_db.py).
+// testPassword is the password stored in the frozen fixtures.
 const testPassword = "Test-Passw0rd"
 
 func openTestStore(t *testing.T, path string) *Store {
@@ -30,7 +30,7 @@ func copyFixture(t *testing.T, name string) string {
 	source := filepath.Join("..", "..", "testdata", name)
 	data, err := os.ReadFile(source)
 	if err != nil {
-		t.Fatalf("read fixture %s: %v (run testdata/gen_legacy_db.py)", source, err)
+		t.Fatalf("read fixture %s: %v", source, err)
 	}
 	target := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(target, data, 0o644); err != nil {

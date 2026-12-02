@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/storage"
+	"opensync/internal/storage"
 )
 
 type fixedProvider struct {

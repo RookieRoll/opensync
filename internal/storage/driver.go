@@ -1,5 +1,5 @@
 // Package storage is the Go peer of the frozen Python storage layer: one driver
-// contract for local, FTP, SFTP, SMB, Aliyun Drive and crypt views, the driver
+// contract for local, FTP, SFTP, SMB and crypt views, the driver
 // registry, the virtual path rules and the cross-driver transfer helper.
 //
 // Drivers never hold a database transaction: the caller owns persistence and
@@ -24,7 +24,7 @@ import (
 // copies then work through StreamTransfer without pairwise adapters.
 type Driver interface {
 	// Type is the driver type recorded on a mount ("local", "ftp", "sftp",
-	// "smb", "aliyun", "crypt").
+	// "smb", "crypt").
 	Type() string
 	List(ctx context.Context, path string, details bool) ([]Entry, error)
 	Mkdir(ctx context.Context, path string) error

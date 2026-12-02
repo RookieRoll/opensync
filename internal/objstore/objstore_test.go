@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/objstore"
+	"opensync/internal/objstore"
 )
 
 // fakeS3 is an in-process S3-compatible endpoint: it implements the calls the

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/cryptfmt"
+	"opensync/internal/cryptfmt"
 )
 
 func newTestCrypt(t *testing.T) (*CryptDriver, *LocalDriver, string) {

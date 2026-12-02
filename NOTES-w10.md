@@ -29,7 +29,7 @@
 | 端点退役 | `internal/apisrv/server.go` | 去掉 `POST /v1/trust/manifest`，`New` 增加 metadata 参数 |
 | 端点退役 | `internal/apisrv/handlers_public.go` | 删 `trustPush`，`trustIndex` → 极简 `index`；`manifest` 改读文件 |
 | 端点退役 | `internal/apisrv/config.go` | 删 `trust.api_key` / `TrustDatabase`，新增 `ReleaseMetadataPath` |
-| 端点退役 | `cmd/taosync-api/main.go` | 启动时加载元数据，日志字段改为 `release_metadata` |
+| 端点退役 | `cmd/opensync-api/main.go` | 启动时加载元数据，日志字段改为 `release_metadata` |
 | 端点退役 | `internal/apisrv/{metadata_test,stats_test}.go`（新增，`trust_test.go` 删除） | 端点 404、元数据原样返回、旧库不被打开、统计校验 |
 | 发布链 | `scripts/publish-trust.sh` → `scripts/publish-release-meta.sh` | 只组三份元数据的树；快进/冲突重试/树幂等语义保留 |
 | 发布链 | `.github/workflows/publish-auth.yml` | 删 `mirror-auth`（Bearer 推送 + 状态校验）与 `apiServer/index.html` 触发路径 |
@@ -179,7 +179,7 @@ go test ./internal/releasemeta ./internal/apisrv
 bash scripts/run-backend-tests.sh          # 全量 17 个包，CI 同一入口
 
 # 2. 起一个本地实例：把 auth 分支的三份文件放进 data/release-metadata/ 再启动
-go build -o /tmp/taosync-api ./cmd/taosync-api
+go build -o /tmp/taosync-api ./cmd/opensync-api
 /tmp/taosync-api -config data/config.yaml
 curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Content-Type: application/json' \
   --data '{"entries":[]}' http://127.0.0.1:8030/v1/trust/manifest   # 404
@@ -209,11 +209,11 @@ git grep -n 'v1/trust/manifest\|TRUST_API_KEY\|publish-trust' -- .github scripts
 
 发布链的临时裸仓库演练（合成资产 → 生成三份文件 → 首跑/复跑/并发冲突后推送）用一次性脚本完成，
 未入库；其结论就是第 7 节列出的三件事，脚本逻辑与 `scripts/publish-release-meta.sh` 本身无关
-（演练里只把它当被测对象，用 stub 顶替 `cmd/taosync-release split`）。
+（演练里只把它当被测对象，用 stub 顶替 `cmd/opensync-release split`）。
 
 ## 10. 未完成 / 转交
 
-- ~~`cmd/taosync-release split` 三输出待改单输出~~：**已定不改**。业主确认三份元数据都必须发布
+- ~~`cmd/opensync-release split` 三输出待改单输出~~：**已定不改**。业主确认三份元数据都必须发布
   （客户端在 `latest.json` 未覆盖目标 arch 时会回退读 `auth.json` / `auth-dev.json`），
   `scripts/publish-release-meta.sh` 现有的三输出调用与 `mktree` 三件内容就是最终形态。
 - `publish-r2.py`、`release-checksums.py`、`controller/updateController.py`、

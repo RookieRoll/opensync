@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/releasechecks"
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasechecks"
+	"opensync/internal/releasemeta"
 )
 
 const fixtures = "../../testdata/release"
@@ -29,11 +29,10 @@ func TestManifestHashesTheExtractedProgram(t *testing.T) {
 		got[row.Arch] = row.SHA256
 	}
 	want := map[string]string{
-		"android-arm64-v8a+armeabi-v7a": "c4e5992c364a54023dfacbc40d1e2d3cfd3ba386ca88c66b5eaeb119bf47fbc0",
-		"darwin-arm64":                  "2eef43ddb632f3de89668544429c2c0efe2d6e19232b677f2a86df3308de8d99",
-		"linux-StaticX-amd64":           "d307f2a4ed97cb9c22e736b160b851d7ce33a2911610e1e2f266173a30c64611",
-		"linux-arm-v7":                  "4bafb9983b3dcb202600fe22cb54120bd536afae7bf30f33583d58fc6f1d7bd8",
-		"windows-amd64":                 "fbab34813435a671bb52079299618d335a4ffacec62e9b2829402f8e22dffae8",
+		"darwin-arm64":        "2eef43ddb632f3de89668544429c2c0efe2d6e19232b677f2a86df3308de8d99",
+		"linux-StaticX-amd64": "d307f2a4ed97cb9c22e736b160b851d7ce33a2911610e1e2f266173a30c64611",
+		"linux-arm-v7":        "4bafb9983b3dcb202600fe22cb54120bd536afae7bf30f33583d58fc6f1d7bd8",
+		"windows-amd64":       "fbab34813435a671bb52079299618d335a4ffacec62e9b2829402f8e22dffae8",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("architectures = %v, want %v", keys(got), keys(want))
@@ -105,7 +104,7 @@ func TestManifestRefusesAnInvalidVersion(t *testing.T) {
 }
 
 // TestCollectWritesTheDeltaManifest pins the CI delta document the trust split
-// consumes, including the APK row and one shared publication stamp.
+// consumes, including one shared publication stamp.
 func TestCollectWritesTheDeltaManifest(t *testing.T) {
 	// expected-delta.json is the untouched output of
 	// "python3 scripts/release-checksums.py collect testdata/release/dist v0.5.2".
@@ -144,7 +143,7 @@ func TestCollectWritesTheDeltaManifest(t *testing.T) {
 	for _, row := range rows {
 		ordered = append(ordered, row.Arch)
 	}
-	want := []string{"android-arm64-v8a+armeabi-v7a", "darwin-arm64", "linux-StaticX-amd64", "linux-arm-v7", "windows-amd64"}
+	want := []string{"darwin-arm64", "linux-StaticX-amd64", "linux-arm-v7", "windows-amd64"}
 	if strings.Join(ordered, ",") != strings.Join(want, ",") {
 		t.Fatalf("delta row order = %v, want %v", ordered, want)
 	}
@@ -242,7 +241,7 @@ func TestSplitIsIdempotent(t *testing.T) {
 // result: a confirmed hit adds the mirror, a confirmed miss removes it, and an
 // inconclusive probe must not invent an R2 source.
 func TestResolveVersionSourcesUsesReceiptsAndProbes(t *testing.T) {
-	sources, err := releasemeta.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources(filepath.Join(fixtures, "download_sources.json"))
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}
@@ -271,16 +270,16 @@ func TestResolveVersionSourcesUsesReceiptsAndProbes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if got := strings.Join(resolved["v0.5.2"], ","); got != "cnb,esa,github,r2" {
-		t.Errorf("v0.5.2 sources = %q, want cnb,esa,github,r2", got)
+	if got := strings.Join(resolved["v0.5.2"], ","); got != "github,r2" {
+		t.Errorf("v0.5.2 sources = %q, want github,r2", got)
 	}
 	// v0.5.1 was probed absent on both mirrors, so no source advertises it; the
 	// download catalog then keeps its stable GitHub fallback.
 	if got := strings.Join(resolved["v0.5.1"], ","); got != "" {
 		t.Errorf("v0.5.1 sources = %q, want none", got)
 	}
-	if got := strings.Join(resolved["v0.5.1-pre-build0"], ","); got != "esa,r2" {
-		t.Errorf("dev sources = %q, want esa,r2", got)
+	if got := strings.Join(resolved["v0.5.1-pre-build0"], ","); got != "r2" {
+		t.Errorf("dev sources = %q, want r2", got)
 	}
 
 	// An inconclusive probe keeps the legacy GitHub-only answer for stable
@@ -301,7 +300,7 @@ func TestResolveVersionSourcesUsesReceiptsAndProbes(t *testing.T) {
 // behaviour: with no prior state, receipts or probing the manifests carry no
 // versionSources section.
 func TestResolveVersionSourcesReturnsNothingToSay(t *testing.T) {
-	sources, err := releasemeta.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources(filepath.Join(fixtures, "download_sources.json"))
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}
@@ -373,7 +372,7 @@ func splitOnce(t *testing.T, inputs [][]string) splitOutput {
 	if err != nil {
 		t.Fatalf("merge: %v", err)
 	}
-	sources, err := releasemeta.LoadDownloadSources("")
+	sources, err := releasemeta.LoadDownloadSources(filepath.Join(fixtures, "download_sources.json"))
 	if err != nil {
 		t.Fatalf("sources: %v", err)
 	}

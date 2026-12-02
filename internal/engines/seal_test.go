@@ -56,3 +56,13 @@ func TestSealerRefusesForeignOrTamperedValues(t *testing.T) {
 		t.Fatal("a tampered token must be refused")
 	}
 }
+
+func TestUnsupportedMountHidesStoredConfiguration(t *testing.T) {
+	mount := MountRow{DriverType: "retired", Config: map[string]any{"credential": "sensitive"}}
+	if config := mount.Payload()["config"].(map[string]any); len(config) != 0 {
+		t.Fatal("unsupported mount exposed stored configuration")
+	}
+	if mount.Config["credential"] != "sensitive" {
+		t.Fatal("rendering the mount changed its stored configuration")
+	}
+}

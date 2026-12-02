@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/openlist"
-	"taosync/internal/storage"
+	"opensync/internal/openlist"
+	"opensync/internal/storage"
 )
 
 // Task states reported by both engines (the frozen AList numbering).
@@ -365,7 +365,7 @@ func (c *InternalClient) MoveFile(ctx context.Context, sourceDir, destinationDir
 	return c.startCopy(sourceDir, destinationDir, name, true)
 }
 
-// RelocateFile requires a backend with a native move (Aliyun Drive).
+// RelocateFile requires a backend with a native move.
 func (c *InternalClient) RelocateFile(ctx context.Context, source, destination string) (string, error) {
 	sourcePath, err := storage.NormalizePath(source, false)
 	if err != nil {
@@ -385,7 +385,7 @@ func (c *InternalClient) RelocateFile(ctx context.Context, source, destination s
 			return "", err
 		}
 		if _, ok := driver.(storage.Relocator); !ok || relative == "/" {
-			return "", errors.New("cloud operations require a path below an Aliyun storage root")
+			return "", errors.New("native moves require a path below a supported storage root")
 		}
 	}
 	return c.startRelocate(sourcePath, destinationPath)
@@ -475,7 +475,7 @@ func (c *InternalClient) run(ctx context.Context, task *copyTask, nativeOnly boo
 	if nativeOnly {
 		relocator, ok := sourceDriver.(storage.Relocator)
 		if !ok {
-			task.fail(errors.New("cloud operations require a path below an Aliyun storage root"))
+			task.fail(errors.New("native moves require a path below a supported storage root"))
 			return
 		}
 		if err := relocator.Move(ctx, sourceRelative, destinationRelative, nil, progress); err != nil {

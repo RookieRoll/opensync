@@ -1,7 +1,6 @@
 package sync
 
 import (
-	"sort"
 	gosync "sync"
 )
 
@@ -68,42 +67,6 @@ func (s *MemoryCacheStore) ForgetMount(mountID int64) error {
 	defer s.mutex.Unlock()
 	delete(s.rows, mountID)
 	return nil
-}
-
-// ByFolder implements CacheStore.
-func (s *MemoryCacheStore) ByFolder(mountID int64, folderID string) (string, bool, error) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	paths := make([]string, 0, len(s.rows[mountID]))
-	for path, row := range s.rows[mountID] {
-		if row.FolderID == folderID {
-			paths = append(paths, path)
-		}
-	}
-	sort.Strings(paths)
-	if len(paths) == 0 {
-		return "", false, nil
-	}
-	return paths[0], true, nil
-}
-
-// ByCloudFolder implements CacheStore.
-func (s *MemoryCacheStore) ByCloudFolder(cloud, folderID string) (int64, string, bool, error) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	for mountID, rows := range s.rows {
-		paths := make([]string, 0, len(rows))
-		for path, row := range rows {
-			if row.Cloud == cloud && row.FolderID == folderID {
-				paths = append(paths, path)
-			}
-		}
-		sort.Strings(paths)
-		if len(paths) > 0 {
-			return mountID, paths[0], true, nil
-		}
-	}
-	return 0, "", false, nil
 }
 
 // MountCache implements CacheStore.

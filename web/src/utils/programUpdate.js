@@ -154,13 +154,6 @@ export function resolveOnlinePollAction(state, activeId = null) {
   if (phase === 'restarting') {
     return { action: 'wait_restart', receiptId: state?.id || activeId || null, alreadyRestarted: false };
   }
-  if (phase === 'ready_to_install') {
-    return {
-      action: 'ready_to_install',
-      installStatus: state?.installStatus || 'prompted',
-      message: state?.message || '',
-    };
-  }
   if (phase === 'idle') {
     if (activeId) {
       return { action: 'wait_restart', receiptId: activeId, alreadyRestarted: true };
@@ -182,16 +175,15 @@ export function resolveOnlinePollErrorAction(
   activeId = null,
   consecutiveNetworkErrors = 1,
   maxReconnectAttempts = 15,
-  mode = 'executable',
 ) {
   if (error?.response || error?.isApiError || !activeId) {
     return { action: 'error' };
   }
-  if (mode !== 'android' && ['verifying', 'restarting'].includes(lastPhase)) {
+  if (['verifying', 'restarting'].includes(lastPhase)) {
     return { action: 'wait_restart', receiptId: activeId };
   }
   if (
-    (mode === 'android' ? ['downloading', 'verifying', 'installing'] : ['downloading']).includes(lastPhase)
+    lastPhase === 'downloading'
     && consecutiveNetworkErrors <= maxReconnectAttempts
   ) {
     return { action: 'retry' };

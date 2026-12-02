@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/openlist"
-	"taosync/internal/storage"
+	"opensync/internal/openlist"
+	"opensync/internal/storage"
 )
 
 // Persisted engine types and the built-in URL.
@@ -22,7 +22,7 @@ const (
 	EngineTypeAlist   = "alist"
 	EngineTypeTaosync = "taosync"
 	InternalURL       = "taosync://internal"
-	BuiltinUserName   = "TaoSync"
+	BuiltinUserName   = "opensync"
 )
 
 // Copy concurrency bounds shared with the API layer.

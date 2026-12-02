@@ -3,7 +3,7 @@
 #
 #   scripts/smoke-main-flow.sh [--binary <release-binary>] [--keep]
 #
-# Builds cmd/taosync or starts a supplied release binary against a throwaway data
+# Builds cmd/opensync or starts a supplied release binary against a throwaway data
 # directory. With --binary, it also checks the embedded React page and script.
 # It then walks the path a real user takes:
 #
@@ -92,10 +92,10 @@ step=1
 if [ "$CHECK_WEB" -eq 1 ]; then
   printf 'step 1  use release binary %s\n' "$(basename "$BIN")"
 else
-  printf 'step 1  build cmd/taosync\n'
-  BIN="$WORK/taosync"
+  printf 'step 1  build cmd/opensync\n'
+  BIN="$WORK/opensync"
   case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) BIN="$BIN.exe" ;; esac
-  if ! go build -o "$(cygpath -m "$BIN" 2>/dev/null || echo "$BIN")" ./cmd/taosync > "$WORK/build.log" 2>&1; then
+  if ! go build -o "$(cygpath -m "$BIN" 2>/dev/null || echo "$BIN")" ./cmd/opensync > "$WORK/build.log" 2>&1; then
     printf '\nFAIL at step 1: build failed\n' >&2
     cat "$WORK/build.log" >&2
     exit 1

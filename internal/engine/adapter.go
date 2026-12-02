@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"taosync/internal/openlist"
+	"opensync/internal/openlist"
 )
 
 // openlistAdapter gives the remote client the engine-level surface. Rename and

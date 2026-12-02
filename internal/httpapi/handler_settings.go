@@ -3,11 +3,9 @@ package httpapi
 import (
 	"math"
 	"net/http"
-	"net/url"
-	"strings"
 
-	"taosync/internal/auth"
-	"taosync/internal/config"
+	"opensync/internal/auth"
+	"opensync/internal/config"
 )
 
 // settings implements controller/systemController.Settings.
@@ -44,18 +42,6 @@ func normalizeSettings(values map[string]any, ctx *Context) (map[string]any, err
 				return nil, Errorf(ctx.Text("invalid_stats_setting"))
 			}
 			normalized[key] = boolean
-		case config.ConfigKeyAliyunAuthServer:
-			text, ok := value.(string)
-			if !ok {
-				return nil, Errorf("aliyun_auth_server must be an HTTP(S) URL")
-			}
-			text = strings.TrimRight(strings.TrimSpace(text), "/")
-			parsed, parseErr := url.Parse(text)
-			if parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
-				parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-				return nil, Errorf("aliyun_auth_server must be an HTTP(S) URL")
-			}
-			normalized[key] = text
 		case config.ConfigKeyTaskSave, config.ConfigKeyTimeout, config.ConfigKeySourceFullScanDays:
 			number, ok := numeric(value)
 			if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 {

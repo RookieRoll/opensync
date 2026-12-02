@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/bench"
+	"opensync/internal/bench"
 )
 
 // TestRunReportsTheFrozenMetricShape pins the JSON document the comparison stage
-// consumes: the same field names as scripts/benchmark-aliyun-transfer.py plus the
+// consumes: the same field names as the original transfer benchmark plus the
 // median and peak-memory fields the design asks for.
 func TestRunReportsTheFrozenMetricShape(t *testing.T) {
 	metrics, err := bench.Run(context.Background(), bench.Options{SizeMiB: 1, Workers: 2, Rounds: 1}, "working-tree")

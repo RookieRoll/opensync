@@ -141,7 +141,7 @@ func (s *Service) Delete(id int64) error {
 // Test is notifyService.testNotify: deliver one message to the configured
 // provider so a user can prove the settings work.
 func (s *Service) Test(ctx context.Context, payload map[string]any, message string) error {
-	return s.Send(ctx, payload, "TaoSync Test", message, false)
+	return s.Send(ctx, payload, "opensync Test", message, false)
 }
 
 // Send dispatches one notification. needNotSync suppresses providers that opted

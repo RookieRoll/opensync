@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"strings"
 
-	"taosync/internal/engine"
-	"taosync/internal/openlist"
-	"taosync/internal/storage"
+	"opensync/internal/engine"
+	"opensync/internal/openlist"
+	"opensync/internal/storage"
 )
 
 // mountResolver is implemented by the built-in engine: it turns a virtual path
@@ -146,21 +146,7 @@ func (r *run) recordCache(token *ScanToken, mount engine.Mount, relative string,
 		local[index] = entry
 		local[index].Path = strings.TrimPrefix(strings.TrimPrefix(entry.Path, options.Base), "/")
 	}
-	r.runner.Cache.Record(token, local, options.Strict, cloudIdentity(mount, relative))
-}
-
-// cloudIdentity keeps the cloud folder id a listing was taken from so a sibling
-// mount can be mapped onto it later.
-func cloudIdentity(mount engine.Mount, relative string) *CacheFolder {
-	driver, ok := mount.Driver.(*storage.AliyunDriver)
-	if !ok {
-		return nil
-	}
-	cloud, folder := driver.CachedFolderIdentity(relative)
-	if cloud == "" || folder == "" {
-		return nil
-	}
-	return &CacheFolder{Cloud: cloud, FolderID: folder}
+	r.runner.Cache.Record(token, local, options.Strict)
 }
 
 // invalidate tells the cache that one entry changed, so later listings re-read it.
@@ -178,9 +164,6 @@ func (r *run) invalidate(ctx context.Context, path, kind string, size *int64) {
 	}
 	if client, ok := r.runner.Client.(*engine.InternalClient); ok {
 		client.EachAlias(mount, relative, func(other engine.Mount, mapped string, unknown bool) {
-			if !unknown && mapped == "/" && mount.DriverType == "aliyun" && relative != "/" {
-				mapped = r.runner.Cache.AliasPath(mount.ID, relative, other.ID, other.Config.String("root_folder_id"), mount.Config.String("root_folder_id"))
-			}
 			change := kind
 			if unknown || mapped == "/" {
 				change = "unknown"

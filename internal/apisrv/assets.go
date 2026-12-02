@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 var errNoMetadata = fmt.Errorf("release metadata is not configured")

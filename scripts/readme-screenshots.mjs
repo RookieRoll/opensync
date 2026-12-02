@@ -16,7 +16,7 @@ const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
 const user = { id: 1, userName: '桃桃爸爸', createTime: time('2026-01-01T09:00:00') };
 const engines = [
-  { id: 1, engineType: 'taosync', displayName: 'TaoSync', remark: '家庭数据中心', directoryCount: 5 },
+  { id: 1, engineType: 'taosync', displayName: 'opensync', remark: '家庭数据中心', directoryCount: 4 },
   { id: 2, engineType: 'alist', userName: '家庭云盘', url: 'http://192.168.1.20:5244', remark: '家庭照片与旅行影像' },
   { id: 3, engineType: 'alist', userName: '工作资料库', url: 'http://192.168.1.30:5244', remark: '项目文档与设计素材' },
   { id: 4, engineType: 'alist', userName: '异地备份', url: 'https://家庭备份.example.com', remark: '每晚定时归档' },
@@ -26,10 +26,9 @@ const mounts = [
   { id: 12, name: '家庭备份', driverType: 'smb', config: { host: '192.168.1.10', port: 445, share: '家庭备份', root_path: '/相册', domain: '', username: '备份用户', password: '' }, secretState: { password: true } },
   { id: 13, name: '远程归档', driverType: 'sftp', config: { host: '192.168.1.50', port: 22, username: '归档用户', root_path: '/资料归档', timeout: 30, auth_type: 'password', password: '', host_key_fingerprint: '' }, secretState: { password: true } },
   { id: 14, name: '影像资料', driverType: 'ftp', config: { host: '192.168.1.60', port: 21, username: '影像管理员', root_path: '/旅行影像', passive: true, tls: true, password: '' }, secretState: { password: true } },
-  { id: 15, name: '阿里云相册', driverType: 'aliyun', config: { auth_mode: 'service', auth_service_url: '', drive_type: 'resource', root_folder_id: 'root', remove_way: 'trash' }, secretState: { refresh_token: true, refresh_proof: true } },
 ];
 const jobSpecs = [
-  ['家庭相册备份', '/家庭相册/桃桃成长', '/家庭备份/桃桃成长:/阿里云相册/桃桃成长', 0, 1, 0],
+  ['家庭相册备份', '/家庭相册/桃桃成长', '/家庭备份/桃桃成长:/远程归档/桃桃成长', 0, 1, 0],
   ['旅行影像归档', '/影像资料/秋日旅行', '/远程归档/旅行影像', 0, 1, 1],
   ['工作文档同步', '/工作资料/项目文档', '/家庭备份/工作文档', 1, 1, 0],
   ['摄影素材整理', '/影像资料/待整理', '/家庭备份/精选素材', 2, 1, 2],
@@ -86,7 +85,7 @@ function paginate(list, params) {
 function mockData(url, body, tick) {
   const params = url.searchParams;
   if (url.pathname === '/svr/user') return user;
-  if (url.pathname === '/svr/settings') return { task_save: 0, timeout: 72, source_full_scan_days: 15, anonymous_stats: true, aliyun_auth_server: 'https://taoapi.dr34m.cn' };
+  if (url.pathname === '/svr/settings') return { task_save: 0, timeout: 72, source_full_scan_days: 15, anonymous_stats: true };
   if (url.pathname === '/svr/settings/update') return { supported: true, architecture: 'AMD64', target: 'windows-amd64', maxBytes: 256 * MiB, container: false, result: {} };
   if (url.pathname === '/svr/settings/api-key') return { enabled: false };
   if (url.pathname === '/svr/settings/https') return { enabled: false, configured: false, autoStart: false, port: 8025 };
@@ -217,7 +216,7 @@ async function openJob(state, create = false) {
   const { page, mobile } = state;
   if (create) {
     await button(page, '新建作业').click();
-    await selectField(page, dialog(page), '引擎', 'TaoSync');
+    await selectField(page, dialog(page), '引擎', 'opensync');
     await dialog(page).getByPlaceholder('用来标识你的作业，选填').fill('家庭相册备份');
     await button(dialog(page), '选择目录').first().click();
     await dialog(page).getByText('家庭相册', { exact: true }).click();
@@ -309,7 +308,6 @@ export const scenes = [
     await s.dialog(page).getByText('家庭相册', { exact: true }).click();
     await s.page.waitForTimeout(3000);
   } },
-  { id: 'directory-aliyun', zh: '阿里云盘目录配置', en: 'Aliyun Drive Directory Settings', run: s => mount(s, 4) },
   { id: 'notifications', zh: '通知配置', en: 'Notification Settings', run: s => go(s, '/notify') },
   { id: 'notification-edit', zh: '编辑通知', en: 'Edit Notification', run: async s => { await go(s, '/notify'); await button(s.page.locator('.card-item').nth(1), '编辑').click(); } },
   { id: 'notification-webhook', zh: '自定义通知', en: 'Custom Notification', run: async s => { await go(s, '/notify'); await button(s.page.locator('.card-item').nth(4), '编辑').click(); } },

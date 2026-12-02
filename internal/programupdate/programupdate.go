@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 // Limits and origins are programUpdate's constants.
@@ -32,12 +32,12 @@ const (
 	MaxManifestBytes = 32 << 20
 )
 
-// TrustOrigins are the two release hosts a client may trust.
-var TrustOrigins = []string{"https://taoapi.dr34m.cn", "https://dr34m-cn.github.io/taosync"}
+// TrustOrigins are the release hosts a client may trust.
+var TrustOrigins = []string{"https://rookieroll.github.io/taosync"}
 
 // legacyStableSources list the historical stable mirrors used when a release
 // publishes no downloads catalog.
-var legacyStableSources = []string{"github", "taoapi"}
+var legacyStableSources = []string{"github"}
 
 // Error carries a locale key to the HTTP layer.
 type Error struct{ Key string }

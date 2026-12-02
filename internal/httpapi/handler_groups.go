@@ -3,7 +3,7 @@ package httpapi
 import (
 	"net/http"
 
-	"taosync/internal/jobs"
+	"opensync/internal/jobs"
 )
 
 // jobGroups dispatches controller/jobController.JobGroups.

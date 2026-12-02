@@ -5,7 +5,7 @@ import (
 	"errors"
 	"sync"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // SyncRunner is the seam to the synchronization body that a later slice

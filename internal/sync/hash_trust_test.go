@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/engine"
-	"taosync/internal/openlist"
+	"opensync/internal/engine"
+	"opensync/internal/openlist"
 )
 
 // TestHashesOnlyTrustWholeFileDigests covers the normalisation rule: only labelled

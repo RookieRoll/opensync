@@ -20,7 +20,7 @@ const landingPage = `<!doctype html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>TaoSync · 更新元数据</title>
+  <title>opensync · 更新元数据</title>
   <style>
     :root { color-scheme:light dark; --bg:#fbfcfb; --ink:#192822; --muted:#52645d; --accent:#006749; }
     @media(prefers-color-scheme:dark){ :root { --bg:#171c19; --ink:#edf3ed; --muted:#aec1b5; --accent:#86ddaf; } }
@@ -32,8 +32,8 @@ const landingPage = `<!doctype html>
 </head>
 <body>
 <main>
-  <h1>TaoSync · 更新元数据</h1>
-  <p>本服务只发布 TaoSync 客户端校验更新包所需的静态元数据。</p>
+  <h1>opensync · 更新元数据</h1>
+  <p>本服务只发布 opensync 客户端校验更新包所需的静态元数据。</p>
   <ul>
     <li><a href="./latest.json">latest.json</a>（最新正式版与下载目录）</li>
     <li><a href="./auth.json">auth.json</a>（正式版）</li>

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // This file is the contract between the job use cases (this package) and the

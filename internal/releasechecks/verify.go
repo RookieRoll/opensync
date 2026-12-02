@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 // VerifyRows checks that a published manifest carries exactly the builds that

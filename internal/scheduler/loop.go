@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // ErrShuttingDown is the cancellation cause used when the process stops. A run

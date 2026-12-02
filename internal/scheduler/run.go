@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
 )
 
 // RunOutcome is the terminal decision for one task. It is the same value the job

@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 // Receipt is one CI publish receipt: the source that accepted an upload and the

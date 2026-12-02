@@ -25,11 +25,11 @@ Always review and update README.md and README_EN.md together. Keep their user-fa
 
 Write `doc/changelog/` entries from the perspective of a user upgrading from the previous released version. When extending an existing entry, review commits since its last edit and merge related changes into the existing items. Use the previous release, not the individual commit messages, to classify the result: describe a feature introduced in this release once in its final form under 特性, including any refinements made before release. Use 优化 for improvements to previously released behavior and 修复 only for defects present in the previous release.
 
-Before finalizing a release changelog, perform a full check of `https://github.com/dr34m-cn/taosync/issues` (including open and closed issues, plus related PRs) to identify every issue associated with the release's changes.
+Before finalizing a release changelog, perform a full check of `https://github.com/RookieRoll/taosync/issues` (including open and closed issues, plus related PRs) to identify every issue associated with the release's changes.
 
-Within each category, present every item as a collapsible `<details>` block: put a short summary of a few words inside `<summary><strong>...</strong></summary>`, and place any related issue/PR links directly after the summary text inside `<summary>` using HTML anchor tags (`<a href="https://github.com/dr34m-cn/taosync/issues/<id>">#<id></a>` / `<a href="https://github.com/dr34m-cn/taosync/pull/<id>">#<id></a>`, because Markdown links inside raw HTML `<summary>` lines are not parsed in GFM). Leave a blank line after `</summary>`, and place the detailed behavior and upgrade notes in normal paragraph text inside the collapsed body.
+Within each category, present every item as a collapsible `<details>` block: put a short summary of a few words inside `<summary><strong>...</strong></summary>`, and place any related issue/PR links directly after the summary text inside `<summary>` using HTML anchor tags (`<a href="https://github.com/RookieRoll/taosync/issues/<id>">#<id></a>` / `<a href="https://github.com/RookieRoll/taosync/pull/<id>">#<id></a>`, because Markdown links inside raw HTML `<summary>` lines are not parsed in GFM). Leave a blank line after `</summary>`, and place the detailed behavior and upgrade notes in normal paragraph text inside the collapsed body.
 
-Include an uncollapsed download section (`## 📦 下载` / `## 📦 Downloads`) grouped concisely as one bullet line per platform with short, plain-language link labels separated by ` · ` (e.g. `- **Windows**：[64位（常见电脑）](https://github.com/dr34m-cn/taosync/releases/download/<version>/...) · [ARM64](...)`), rather than a verbose table. Cover every release asset published by `.github/workflows/build.yml` via direct GitHub Release hyperlinks (`https://github.com/dr34m-cn/taosync/releases/download/<version>/<filename>`), along with Docker image tags and the checksum file.
+Include an uncollapsed download section (`## 📦 下载` / `## 📦 Downloads`) grouped concisely as one bullet line per platform with short, plain-language link labels separated by ` · ` (e.g. `- **Windows**：[64位（常见电脑）](https://github.com/RookieRoll/taosync/releases/download/<version>/...) · [ARM64](...)`), rather than a verbose table. Cover every release asset published by `.github/workflows/build.yml` via direct GitHub Release hyperlinks (`https://github.com/RookieRoll/taosync/releases/download/<version>/<filename>`), along with Docker image tags and the checksum file.
 
 Write the complete Simplified Chinese changelog first, then append the complete English translation. Separate them with a single Markdown horizontal rule (`---`) and omit language headings. Keep the categories, item order, upgrade notes, issue links, and download links aligned across both languages. Exclude build-related changes, including CI, packaging workflows, and build matrices.
 
@@ -45,17 +45,15 @@ Numeric inputs must not show increment/decrement arrow controls. Use `:controls=
 
 # Backend Test Isolation
 
-The source-mode CI failure occurred because per-file snapshot persistence added a new `jobMapper.checkpointSourceFile` call, but existing unit tests mocked only snapshot reads and final snapshot replacement. The unmocked call reached real configuration/database initialization in CI's empty working directory, failed on missing `data/secret.key`, recorded a failed operation, and prevented final snapshot replacement. The resulting snapshot-call assertion failures were secondary symptoms. Local verification had also covered only `test/`, omitting the separate `tests/` suite used by CI.
-
 - When adding persistence, configuration, filesystem, network, or other external calls, review every affected unit-test fixture and mock each external entry point where the code under test looks it up. Mocking an older read or batch-write method does not isolate newly added calls. Scope patches to the test and restore them with cleanup.
 - Unit tests must run without local runtime data, secrets, initialized databases, or state left by other tests. Do not create real `data/secret.key` or initialize production configuration to conceal a missing mock. Integration tests should explicitly provide temporary configuration and databases and clean them up.
 - Assert the new behavior as well as mocking it: successful completion saves progress, incomplete multi-target delivery does not advance the file snapshot, and persistence failures are reported and prevent a successful full-snapshot commit. Keep real-database recovery coverage in integration tests.
-- Verify both backend test directories using the CI runner, which runs in an empty temporary working directory and rejects leaked files. Run all three commands below after changes affecting shared backend behavior; running only one directory is insufficient. Check `.github/workflows/test.yml` for changes to the required commands.
+- Run the Go backend checks from the repository root. CI uses the isolated package runner with race detection. The runner rejects leaked temporary files and empty test runs.
 
 ```sh
-python scripts/run-backend-tests.py test
-python scripts/run-backend-tests.py tests
-python scripts/run-backend-tests.py --shuffle-seed 42
+go build ./...
+go vet ./...
+bash scripts/run-backend-tests.sh --race
 ```
 
 # Code Summary Preferences

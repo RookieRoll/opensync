@@ -1,7 +1,7 @@
 set -u
 B=http://127.0.0.1:18097
 W=$(mktemp -d)
-go build -o "$W/taosync.exe" ./cmd/taosync || exit 1
+go build -o "$W/taosync.exe" ./cmd/opensync || exit 1
 mkdir -p "$W/data"; cp -r locales "$W/" 2>/dev/null
 cd "$W" || exit 1
 TAO_PORT=18097 TAO_PASSWORD=Test-Passw0rd ./taosync.exe --data "$W/data" > "$W/s.log" 2>&1 & SRV=$!

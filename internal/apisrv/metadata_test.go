@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/releasemeta"
+	"opensync/internal/releasemeta"
 )
 
 // releaseMetadataDir writes the three published documents the publisher produces and
@@ -31,7 +31,7 @@ func releaseMetadataDir(t *testing.T, stable, dev, latest string) string {
 // returns them in the order releaseMetadataDir expects.
 func publishedMetadata(t *testing.T) (stable, dev, latest string) {
 	t.Helper()
-	sources, err := releasemeta.DefaultDownloadSources()
+	sources, err := releasemeta.LoadDownloadSources("../../testdata/release/download_sources.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +94,7 @@ func catalogSummary(catalog *releasemeta.DownloadsCatalog) string {
 // links the three files without listing any registry contents.
 func TestPublishedMetadataChannels(t *testing.T) {
 	stable, dev, latest := publishedMetadata(t)
-	fake := newFakeAliyun(t)
-	config := testConfig(t, fake)
+	config := testConfig(t)
 	config.ReleaseMetadataPath = releaseMetadataDir(t, stable, dev, latest)
 	_, httpServer := newTestServer(t, config)
 	client := httpServer.Client()
@@ -146,8 +145,7 @@ func TestPublishedMetadataChannels(t *testing.T) {
 // the legacy fixture keeps its exact bytes across a start-up and every read endpoint.
 func TestRetiredRegistryLeavesLegacyDatabaseAlone(t *testing.T) {
 	stable, dev, latest := publishedMetadata(t)
-	fake := newFakeAliyun(t)
-	config := testConfig(t, fake)
+	config := testConfig(t)
 	config.StatsDatabase = copyFixture(t, "legacy-sync-stats.db")
 	config.ReleaseMetadataPath = releaseMetadataDir(t, stable, dev, latest)
 	legacyRegistry := copyFixture(t, "legacy-trust.db")
@@ -202,8 +200,7 @@ func TestRetiredRegistryLeavesLegacyDatabaseAlone(t *testing.T) {
 // directory, no copy step, and the three endpoints still answer 200 with the frozen empty
 // documents (an empty entries list, not an error).
 func TestEmptyMetadataDirectoryStartsWithEmptyManifests(t *testing.T) {
-	fake := newFakeAliyun(t)
-	config := testConfig(t, fake)
+	config := testConfig(t)
 	// The directory does not exist at all: the service must still start.
 	config.ReleaseMetadataPath = filepath.Join(t.TempDir(), "absent")
 	_, httpServer := newTestServer(t, config)

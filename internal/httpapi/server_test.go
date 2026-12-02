@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/auth"
-	"taosync/internal/config"
-	"taosync/internal/programupdate"
-	"taosync/internal/repository"
-	"taosync/internal/settings"
-	"taosync/internal/webfs"
+	"opensync/internal/auth"
+	"opensync/internal/config"
+	"opensync/internal/programupdate"
+	"opensync/internal/repository"
+	"opensync/internal/settings"
+	"opensync/internal/webfs"
 )
 
 const testPassword = "Test-Passw0rd"
@@ -359,11 +359,9 @@ func TestAcceptLanguageIsPerRequest(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.login(t)
 
-	// The Android installer is the remaining gap, and it answers with a localized
-	// unsupported-update text.
-	_, chinese := f.call(t, http.MethodGet, "/svr/settings/update/online/install", nil,
+	_, chinese := f.call(t, http.MethodGet, "/svr/settings/update/upload", nil,
 		merge(cookieHeader(cookie), map[string]string{"Accept-Language": "zh-CN"}))
-	_, english := f.call(t, http.MethodGet, "/svr/settings/update/online/install", nil,
+	_, english := f.call(t, http.MethodGet, "/svr/settings/update/upload", nil,
 		merge(cookieHeader(cookie), map[string]string{"Accept-Language": "en"}))
 
 	zhMsg, _ := chinese["msg"].(string)
@@ -376,7 +374,7 @@ func TestAcceptLanguageIsPerRequest(t *testing.T) {
 	done := make(chan string, 2)
 	for _, lang := range []string{"zh-CN", "en"} {
 		go func(lang string) {
-			_, envelope := f.call(t, http.MethodGet, "/svr/settings/update/online/install", nil,
+			_, envelope := f.call(t, http.MethodGet, "/svr/settings/update/upload", nil,
 				merge(cookieHeader(cookie), map[string]string{"Accept-Language": lang}))
 			msg, _ := envelope["msg"].(string)
 			done <- msg
@@ -474,38 +472,6 @@ func TestReadOnlyEndpoints(t *testing.T) {
 		t.Fatalf("count notify: %v", err)
 	} else if remaining != 0 {
 		t.Fatalf("notify rows = %d, want 0", remaining)
-	}
-}
-
-// TestUnimplementedEndpointsAreExplicit proves a gap never looks like success.
-func TestUnimplementedEndpointsAreExplicit(t *testing.T) {
-	f := newFixture(t)
-	cookie := f.login(t)
-
-	attempts := []struct {
-		method string
-		path   string
-		body   any
-	}{
-		// With the job domain (W1) and the storage/notify/update controllers
-		// (W8) merged, the only route left is the Android installer, retired by
-		// v0.2 and refused with an explicit message.
-		{http.MethodGet, "/svr/settings/update/online/install", nil},
-	}
-	for _, attempt := range attempts {
-		resp, envelope := f.call(t, attempt.method, attempt.path, attempt.body, cookieHeader(cookie))
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("%s %s: HTTP status = %d, want 200", attempt.method, attempt.path, resp.StatusCode)
-			continue
-		}
-		if envelope["code"] != float64(500) {
-			t.Errorf("%s %s: code = %v, want 500", attempt.method, attempt.path, envelope["code"])
-			continue
-		}
-		msg, _ := envelope["msg"].(string)
-		if msg == "" || msg == "操作成功" {
-			t.Errorf("%s %s: not-implemented message missing: %q", attempt.method, attempt.path, msg)
-		}
 	}
 }
 

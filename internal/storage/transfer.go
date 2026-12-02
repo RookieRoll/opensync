@@ -82,14 +82,6 @@ func Copy(ctx context.Context, source Driver, sourcePath string, destination Dri
 
 // CopyResult also reports a confirmed rapid-upload hit.
 func CopyResult(ctx context.Context, source Driver, sourcePath string, destination Driver, destinationPath string, size *int64, progress Progress) (bool, error) {
-	if src, ok := source.(*AliyunDriver); ok {
-		if dst, ok := destination.(*AliyunDriver); ok && src.apiURL == dst.apiURL {
-			handled, err := src.copyWithinDrive(ctx, sourcePath, dst, destinationPath, progress)
-			if handled || err != nil {
-				return false, err
-			}
-		}
-	}
 	if copier, ok := source.(interface {
 		CopyTo(ctx context.Context, destination Driver, sourcePath, destinationPath string, size *int64, progress Progress) error
 	}); ok && source == destination {

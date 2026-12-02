@@ -3,42 +3,33 @@
 </p>
 
 <div align="center">
-  <a href="https://github.com/dr34m-cn/taosync">
-    <img height="64" alt="TaoSync" src="./taosync-logo.svg"/>
+  <a href="https://github.com/RookieRoll/taosync">
+    <img height="64" alt="opensync" src="./opensync-logo.svg"/>
   </a>
-  <p><em>TaoSync 是一个支持内置存储引擎与 OpenList/AList v3+ 的自动化同步工具。</em></p>
+  <p><em>opensync 是一个支持内置存储引擎与 OpenList/AList v3+ 的自动化同步工具。</em></p>
   <div>
-    <a href="https://github.com/dr34m-cn/taosync/blob/main/LICENSE">
-      <img src="https://img.shields.io/github/license/dr34m-cn/taosync" alt="License" />
+    <a href="https://github.com/RookieRoll/taosync/blob/main/LICENSE">
+      <img src="https://img.shields.io/github/license/RookieRoll/taosync" alt="License" />
     </a>
-    <a href="https://github.com/dr34m-cn/taosync/actions/workflows/build.yml">
-      <img src="https://img.shields.io/github/actions/workflow/status/dr34m-cn/taosync/build.yml?branch=main" alt="Build status" />
+    <a href="https://github.com/RookieRoll/taosync/actions/workflows/build.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/RookieRoll/taosync/build.yml?branch=main" alt="Build status" />
     </a>
-    <a href="https://www.python.org/">
-      <img src="https://img.shields.io/badge/backend-python-326c9c.svg" alt="Python" />
+    <a href="https://go.dev/">
+      <img src="https://img.shields.io/badge/backend-go-326c9c.svg" alt="Go" />
     </a>
-    <a href="https://vuejs.org/">
-      <img src="https://img.shields.io/badge/frontend-vue-42b883.svg" alt="Vue" />
+    <a href="https://react.dev/">
+      <img src="https://img.shields.io/badge/frontend-react-42b883.svg" alt="React" />
     </a>
-    <a href="https://github.com/dr34m-cn/taosync/releases">
-      <img src="https://img.shields.io/github/release/dr34m-cn/taosync" alt="latest version" />
+    <a href="https://github.com/RookieRoll/taosync/releases">
+      <img src="https://img.shields.io/github/release/RookieRoll/taosync" alt="latest version" />
     </a>
-    <a href="https://github.com/dr34m-cn/taosync/releases">
-      <img src="https://img.shields.io/github/downloads/dr34m-cn/taosync/total?color=%239F7AEA&logo=github" alt="Downloads" />
-    </a>
-    <a href="https://hub.docker.com/r/dr34m/tao-sync">
-      <img src="https://img.shields.io/docker/pulls/dr34m/tao-sync?color=%2348BB78&logo=docker&label=pulls" alt="DockerHub" />
+    <a href="https://github.com/RookieRoll/taosync/releases">
+      <img src="https://img.shields.io/github/downloads/RookieRoll/taosync/total?color=%239F7AEA&logo=github" alt="Downloads" />
     </a>
   </div>
 </div>
 
 ---
-
-桃桃是我女儿的乳名。
-
-本程序开发之初，主要是为了保存桃桃成长的照片，故名`taoSync`
-
-**如果好用，请Star！非常感谢！**  [GitHub](https://github.com/dr34m-cn/taosync) [Gitee](https://gitee.com/dr34m/taosync) [DockerHub](https://hub.docker.com/r/dr34m/tao-sync)
 
 <details>
 <summary>点击展开桌面端截图</summary>
@@ -143,10 +134,6 @@
 
 <img src="./README/screenshots/sftp-browser-desktop.png" alt="浏览 SFTP 目录 - PC" width="100%" />
 
-**阿里云盘目录配置**
-
-<img src="./README/screenshots/directory-aliyun-desktop.png" alt="阿里云盘目录配置 - PC" width="100%" />
-
 **通知配置**
 
 <img src="./README/screenshots/notifications-desktop.png" alt="通知配置 - PC" width="100%" />
@@ -231,7 +218,6 @@
   </tr>
   <tr>
     <td width="50%" valign="top"><strong>浏览 SFTP 目录</strong><br /><img src="./README/screenshots/sftp-browser-mobile.png" alt="浏览 SFTP 目录 - 手机" width="100%" /></td>
-    <td width="50%" valign="top"><strong>阿里云盘目录配置</strong><br /><img src="./README/screenshots/directory-aliyun-mobile.png" alt="阿里云盘目录配置 - 手机" width="100%" /></td>
   </tr>
   <tr>
     <td width="50%" valign="top"><strong>通知配置</strong><br /><img src="./README/screenshots/notifications-mobile.png" alt="通知配置 - 手机" width="100%" /></td>
@@ -255,13 +241,8 @@
 
 ## 须知
 
-> [!CAUTION]
-> **Android 端升级提示**：由于 Android 端环境特殊性以及本程序早期安卓端的设计缺陷，**v0.5.2 之前的 Android 版本在更新后会丢失 TaoSync 的配置数据**（从 v0.5.2 起已修复，后续版本可直接覆盖升级保留数据）。升级前请先做好备份；由于 Android 端存储隔离的特殊性，目前暂无便捷的自动备份方式，建议提前手动记录重要配置（如加密目录密钥、作业与存储设置等）。
->
-> **请放心，更新不会影响或丢失你的网盘文件与本地文件**，仅会丢失 TaoSync 自身的配置数据。**Windows、macOS、Linux、Docker 等其他平台完全不受影响，可放心更新。**
-
 > [!IMPORTANT]
-> 内置 TaoSync 引擎目前为**测试版**，可直接连接本地目录、SMB、FTP、SFTP 和阿里云盘，无需部署 OpenList。**目前仍推荐使用 OpenList/AList 等外部引擎**；请另行部署 [OpenList](https://docs.oplist.org/)/AList 并添加外部引擎。
+> 内置 opensync 引擎目前为**测试版**，可直接连接本地目录、SMB、FTP 和 SFTP，无需部署 OpenList。**目前仍推荐使用 OpenList/AList 等外部引擎**；请另行部署 [OpenList](https://docs.oplist.org/)/AList 并添加外部引擎。
 
 > [!WARNING]
 > **警告！不要在外网暴露本系统，否则后果自负！**
@@ -294,16 +275,15 @@
   * linux-arm-v7
   * linux-s390x
   * linux-ppc64le
-  * Android
 * [Github Actions](https://docs.github.com/zh/actions)自动打包与发布构建好的可执行程序，过程公开透明，无投毒风险
 * 支持Docker，下载即用
 * 适配PC&移动端显示，方便易用
 * 干净卸载，不用的时候删掉即可，无任何残留或依赖，不影响系统里其他程序
 * 数据库内的登录密码以 PBKDF2 加盐散列保存，支持重置密码；如通过配置文件或环境变量设置初始密码，请妥善保护相关配置
-* 服务在本地运行，按配置连接存储、外部引擎和通知服务；阿里云盘扫码授权与令牌刷新会连接授权服务，文件传输直接连接阿里云盘；匿名同步统计默认开启（仅上报每次成功同步的文件数和总大小，不含任何用户、设备或文件信息，可在系统设置中随时关闭）
+* 服务在本地运行，按配置连接存储、外部引擎和通知服务；匿名同步统计默认开启（仅上报每次成功同步的文件数和总大小，不含任何用户、设备或文件信息，可在系统设置中随时关闭）
 * 完善的错误处理，稳定可靠，逻辑自洽；可能出错，但永不崩溃（我猜的）
 * 完善的日志，所有错误都会被记录
-* 内置 TaoSync 引擎支持本地目录、SMB、FTP、SFTP 和阿里云盘，也可管理外部 `OpenList/AList` 引擎
+* 内置 opensync 引擎支持本地目录、SMB、FTP 和 SFTP，也可管理外部 `OpenList/AList` 引擎
 * 作业列表显示上次执行结果和传输量，支持新增、删除、启用、禁用、编辑和手动执行。已启用的作业空闲时可直接编辑。桌面端支持批量操作
 * 支持排除项规则，可以排除指定目录或文件不同步
 * 支持按文件大小过滤，可分别设置最小和最大值
@@ -322,12 +302,13 @@
 
 * 可执行程序
 
-前往[Release](https://github.com/dr34m-cn/taosync/releases)下载对应平台的可执行程序，直接执行
+前往[Release](https://github.com/RookieRoll/taosync/releases)下载对应平台的可执行程序，解压后运行 `./opensync`（Windows 使用 `opensync.exe`）。
 
 * docker
 
 ```sh
-docker run -d --restart=always -p 8023:8023 -v /opt/data:/app/data --name=taoSync dr34m/tao-sync:latest
+docker build -t opensync:local .
+docker run -d --restart=always -p 8023:8023 -v /opt/data:/app/data --name=opensync opensync:local
 ```
 
 或docker-compose
@@ -336,9 +317,10 @@ docker run -d --restart=always -p 8023:8023 -v /opt/data:/app/data --name=taoSyn
 version: '3.8'
 
 services:
-  tao-sync:
-    image: dr34m/tao-sync:latest
-    container_name: taoSync
+  opensync:
+    build: .
+    image: opensync:local
+    container_name: opensync
     restart: always
     ports:
       - "8023:8023"
@@ -348,11 +330,11 @@ services:
 
 把其中`/opt/data`替换为你实际的目录，在部分NAS(如绿联NAS)中，可以使用相对目录，如`./config:/app/data`
 
-使用内置引擎同步宿主机文件时，还需挂载对应目录，例如增加 `-v /mnt/photos:/storage/photos`，再在 TaoSync 中选择容器内的 `/storage/photos`；Compose 中可在 `volumes` 下增加同样的路径映射。
+使用内置引擎同步宿主机文件时，还需挂载对应目录，例如增加 `-v /mnt/photos:/storage/photos`，再在 opensync 中选择容器内的 `/storage/photos`；Compose 中可在 `volumes` 下增加同样的路径映射。
 
 #### 与 OpenList 一起部署的 Docker Compose
 
-使用以下 Compose 配置可以同时启动 TaoSync 和 OpenList：
+使用以下 Compose 配置可以同时启动 opensync 和 OpenList：
 
 ```yaml
 services:
@@ -369,9 +351,10 @@ services:
     volumes:
       - ./openlist-data:/opt/openlist/data
 
-  tao-sync:
-    image: dr34m/tao-sync:latest
-    container_name: taoSync
+  opensync:
+    build: .
+    image: opensync:local
+    container_name: opensync
     restart: unless-stopped
     depends_on:
       - openlist
@@ -381,7 +364,7 @@ services:
       - ./taosync-data:/app/data
 ```
 
-启动后，可通过 `http://127.0.0.1:5244` 访问 OpenList，通过 `http://127.0.0.1:8023` 访问 TaoSync。在 TaoSync 中添加引擎时，OpenList 地址应填写 `http://openlist:5244`；Compose 网络内可以直接使用服务名作为主机名。
+启动后，可通过 `http://127.0.0.1:5244` 访问 OpenList，通过 `http://127.0.0.1:8023` 访问 opensync。在 opensync 中添加引擎时，OpenList 地址应填写 `http://openlist:5244`；Compose 网络内可以直接使用服务名作为主机名。
 
 当前 OpenList 镜像已不再使用 `PUID` 和 `PGID` 环境变量。此示例使用 `user: "0:0"` 以获得较广泛的兼容性；如需按最小权限运行，请将其替换为用于运行 OpenList 的宿主机 UID/GID，并确保该用户对 `./openlist-data` 具有写权限。详情请参阅 [OpenList Docker 文档](https://doc.oplist.org/guide/installation/docker)。
 
@@ -389,19 +372,18 @@ services:
 
 访问`http://127.0.0.1:8023`
 
-默认账号为`admin`。当初始密码配置为`RANDOM`时，密码请到日志中查看；如果手动配置了密码，请直接使用该值登录。登录后请立即通过用户菜单修改密码，也可在该菜单修改用户名。忘记密码可在登录页凭 `data/secret.key` 重置；Android 客户端也可在应用内日志工具栏直接点击「重置密码」一键生成并复制新密码。
+默认账号为`admin`。当初始密码配置为`RANDOM`时，密码请到日志中查看；如果手动配置了密码，请直接使用该值登录。登录后请立即通过用户菜单修改密码，也可在该菜单修改用户名。忘记密码可在登录页凭 `data/secret.key` 重置。
 
 > [!NOTE]
 > 如果没有显示这个日志，可以到同级目录的`data/log/sys_xxx.log`文件查看，通常在第一行
 
-登录后，在「引擎管理」中选择内置 TaoSync 引擎，通过「目录管理」添加存储目录，或添加外部 OpenList/AList 引擎。随后在「作业管理」创建作业。源目录和所有目标须属于同一引擎，各路径不能相同或互相包含。旧作业的目标若有重叠，需先调整才能执行或重试。
+登录后，在「引擎管理」中选择内置 opensync 引擎，通过「目录管理」添加存储目录，或添加外部 OpenList/AList 引擎。随后在「作业管理」创建作业。源目录和所有目标须属于同一引擎，各路径不能相同或互相包含。旧作业的目标若有重叠，需先调整才能执行或重试。
 
 在源或目标目录选择器中可直接新建子目录，引擎根目录除外。如需在目标端保留源目录名，请在目标端新建并选中同名目录。
 
 ### 内置存储与并发设置
 
-* 本地目录选择 TaoSync 进程可访问的路径，程序目录和运行数据目录受保护。SMB 支持发现设备、选择共享或手动填写；SMB、FTP 和 SFTP 均支持通过目录选择器浏览并选择根目录。SFTP 支持密码和密钥认证。
-* 阿里云盘默认通过公共授权服务扫码登录，也可使用 **[自建授权服务](./apiServer/README.md)（更推荐，安全性更高）** 或自行配置应用凭据。支持目录选择、在目录选择器中新建子目录、云端重命名和移动。开启秒传后，可自定义尝试秒传的文件大小门槛并选择 `KB`、`MB` 或 `GB` 单位（默认 `10 MB`，设为 `0` 时所有非空文件均可尝试）。任务详情可筛选秒传成功的文件，任务历史单列其数量和大小。
+* 本地目录选择 opensync 进程可访问的路径，程序目录和运行数据目录受保护。SMB 支持发现设备、选择共享或手动填写；SMB、FTP 和 SFTP 均支持通过目录选择器浏览并选择根目录。SFTP 支持密码和密钥认证。
 * 每个内置挂载目录默认开启 30 天「扫描缓存保留天数」（设为 `0` 关闭并立即清除，设为 `-1` 永不过期），可跨作业和重启复用以减少远程列举请求；定期完整比对及全同步清理目标多余文件前仍会实时核对存储，外部直接修改需待缓存过期、关闭缓存或重新扫描后生效。
 * 并行复制数默认 5，范围 1～100。内置引擎在目录管理中按目标存储目录设置，外部 OpenList/AList 在引擎设置中配置；多个作业共享对应额度。
 
@@ -409,13 +391,13 @@ services:
 
 在内置引擎的「目录管理」添加「加密目录」，选择已有存储上的专用备份目录（支持在目录选择器中直接新建子目录），设置密钥，并选择是否加密目录名。保存后，将这个加密目录选为作业目标。写入的文件内容和文件名会加密，已有明文文件不会自动转换。恢复时，将同一加密目录作为作业源，复制到普通目录即可得到原名和明文内容。
 
-**单独备份加密密钥。密钥和 TaoSync 数据库同时丢失时，备份将无法解密。** 保存后密钥、底层路径和目录名加密选项会锁定。迁移底层备份时，请复制整个目录，包括长文件名和长目录名配套的名称记录。
+**单独备份加密密钥。密钥和 opensync 数据库同时丢失时，备份将无法解密。** 保存后密钥、底层路径和目录名加密选项会锁定。迁移底层备份时，请复制整个目录，包括长文件名和长目录名配套的名称记录。
 
 ### 同步行为
 
 源目录模式首次运行完整比对目标，此后通过源快照判断变化，并默认每 15 天在作业执行时重新完整比对。变化检测依赖存储提供的哈希、修改时间等元数据，不保证识别元数据未变化的同大小文件修改。每个文件在所有目标完成后保存进度，失败文件在后续执行中继续重试。
 
-比对源和目标的同名文件时，若双方已提供可信、同算法的整文件哈希（如内置阿里云盘的 SHA-1），会用它识别等长文件的差异。缺少可比哈希时仍按大小判断，不额外读取文件计算哈希。OpenList/AList 的哈希仅用于识别同一源路径的变化，避免因不同存储返回不同哈希而反复同步。
+比对源和目标的同名文件时，若双方已提供可信、同算法的整文件哈希，会用它识别等长文件的差异。缺少可比哈希时仍按大小判断，不额外读取文件计算哈希。OpenList/AList 的哈希仅用于识别同一源路径的变化，避免因不同存储返回不同哈希而反复同步。
 
 若希望目标端手动删除的文件不再补传，可使用“仅新增 + 源目录模式”，完成首次同步后将完整比对周期设为 0。此行为适用于源文件未变化的情况；源文件变化仍会触发同步，修改作业导致快照重建时也会重新比对。
 
@@ -427,15 +409,15 @@ services:
 
 在「系统设置」上传或粘贴 PEM 证书链和未加密的 PEM 私钥，即可启用 HTTPS 或换证。HTTPS 默认端口为 `8025`，可改为当前 HTTP 端口和保留端口 `8024` 以外的端口。Docker 使用默认 HTTPS 端口时，在 `docker run` 中添加 `-p 8025:8025`，或在 Compose 的 `ports` 下添加 `"8025:8025"`。访问证书对应的 HTTPS 地址后需单独登录。关闭 HTTPS 会保留证书和私钥，下次可直接启用。
 
-从脚本触发同步，可在「系统设置」生成执行作业专用密钥，通过 `Authorization` 请求头立即执行指定作业或全部作业。作业 ID 可在作业列表查看。通用 API 密钥具有管理员权限。两种密钥默认关闭，仅在生成时显示，重置或禁用后对应的旧密钥立即失效。[curl 调用示例](./web/src/views/pages/setting/api-key.md)
+从脚本触发同步，可在「系统设置」生成执行作业专用密钥，通过 `Authorization` 请求头立即执行指定作业或全部作业。作业 ID 可在作业列表查看。通用 API 密钥具有管理员权限。两种密钥默认关闭，仅在生成时显示，重置或禁用后对应的旧密钥立即失效。[curl 调用示例](./web/src/content/api-key.zh-CN.md)
 
 ### 从旧版升级
 
 升级前备份完整 `data` 目录。**从 v0.5.1 或更早版本首次升级到 v0.5.2，请使用手动更新或沿用原安装方式**：Docker 拉取新镜像并用原数据卷重建容器，独立部署则停止服务并替换可执行文件（v0.5.1 可直接通过「系统设置 → 程序更新」手动上传发布包）。从 v0.5.0 之前的版本升级后需重新登录，旧密码在成功登录时自动升级为 PBKDF2 散列。如需降级，请同时恢复旧程序和升级前的数据备份。
 
-打开「系统设置」会自动检查官方最新正式版并在有新版本时提示。从 v0.5.2 起，Docker 和可执行文件部署可在「系统设置 → 程序更新」直接使用**在线更新**（默认选中最新正式版与自动选择可用源，也支持切换正式版或开发/测试版及下载源，实时显示进度并支持中途取消），也可使用**手动更新**上传对应平台的可执行文件、ZIP 或 tar.gz 发布包。TaoSync 按平台、版本号和程序 SHA-256 核对官方授信清单，校验通过后自动重启，新程序启动失败会自动回退到上一版本。页面更新在 Docker 容器重启后保留，重建容器会恢复为镜像自带版本，长期升级建议拉取新镜像。
+打开「系统设置」会自动检查官方最新正式版并在有新版本时提示。从 v0.5.2 起，Docker 和可执行文件部署可在「系统设置 → 程序更新」直接使用**在线更新**（默认选中最新正式版与自动选择可用源，也支持切换正式版或开发/测试版及下载源，实时显示进度并支持中途取消），也可使用**手动更新**上传对应平台的可执行文件、ZIP 或 tar.gz 发布包。opensync 按平台、版本号和程序 SHA-256 核对官方授信清单，校验通过后自动重启，新程序启动失败会自动回退到上一版本。页面更新在 Docker 容器重启后保留，重建容器会恢复为镜像自带版本，长期升级建议拉取新镜像。
 
-Android 客户端从 v0.5.2 起固定签名密钥并将运行数据存放在持久化私有目录，后续版本可直接覆盖安装升级并保留全部数据；从 v0.5.1 或更早版本升级到 v0.5.2 需先按需备份并卸载旧版后重新安装。源码部署请沿用原安装方式更新。
+源码部署请沿用原安装方式更新。
 
 ## 配置项
 
@@ -444,7 +426,7 @@ Android 客户端从 v0.5.2 起固定签名密钥并将运行数据存放在持�
 
 配置按每个选项应用优先级：`data/config.ini` > `环境变量` > `默认值`。文件中缺失的选项仍读取环境变量；无效的数值配置会记录错误并保留已读取的较低优先级值。手动修改配置文件或环境变量后需重启程序或容器。
 
-系统设置可在线修改任务记录保留时间、任务超时、源目录完整比对周期、阿里云盘授权服务地址和匿名统计开关，保存后无需重启，并将这五项当前值写入 `data/config.ini`。后续启动时，这些已保存的值优先于环境变量。
+系统设置可在线修改任务记录保留时间、任务超时、源目录完整比对周期和匿名统计开关，保存后无需重启，并将这四项当前值写入 `data/config.ini`。后续启动时，这些已保存的值优先于环境变量。
 
 `data/config.ini`文件示例（如该文件存在，则**优先级最高**）
 
@@ -468,15 +450,11 @@ task_save=0
 task_timeout=72
 # 源目录模式的完整比对周期，单位天，可用小数；0关闭定期比对，首次仍完整比对
 source_full_scan_days=15
-# 阿里云盘扫码授权和令牌刷新服务地址
-aliyun_auth_server=https://taoapi.dr34m.cn
 # 匿名同步统计开关：true开启，false关闭；仅上报每次成功同步的文件数和总大小
 anonymous_stats=true
 ```
 
 首次启动不要求存在此文件。可在程序工作目录的 `data` 下创建 UTF-8 编码的 `config.ini`，或通过系统设置自动生成；Docker 内路径为 `/app/data/config.ini`。
-
-`aliyun_auth_server` 用于阿里云盘扫码授权及令牌刷新，可填写 **自建授权服务（更推荐，安全性更高）** 的 HTTPS 地址。配置文件中省略该项或留空时沿用 `TAO_ALIYUN_AUTH_SERVER`；环境变量也未设置或为空时，使用 `https://taoapi.dr34m.cn`。在线设置需填写完整地址；切换授权服务后，应重新为相关阿里云盘目录扫码授权。
 
 超时也支持 `timeout`，在线设置使用此键保存；若文件中同时存在 `task_timeout` 和 `timeout`，前者优先。完整比对周期兼容旧的 `source_full_scan_hours` / `TAO_SOURCE_FULL_SCAN_HOURS`（小时），同一来源优先使用新的天数配置。`password` 留空仍表示随机密码，不会沿用环境变量中的密码。
 
@@ -491,7 +469,6 @@ anonymous_stats=true
 | task_save     | TAO_TASK_SAVE     | 任务记录保留天数，该天数之前的记录会自动清理，单位天，0表示不自动清理 | 0             |
 | task_timeout / timeout | TAO_TASK_TIMEOUT | 任务执行超时时间，单位小时；0表示不限制 | 72 |
 | source_full_scan_days | TAO_SOURCE_FULL_SCAN_DAYS | 源目录模式完整比对周期，单位天，可用小数；0关闭定期比对 | 15 |
-| aliyun_auth_server | TAO_ALIYUN_AUTH_SERVER | 阿里云盘扫码授权及令牌刷新服务地址，可使用 **自建 HTTPS 服务（更推荐，安全性更高）** | https://taoapi.dr34m.cn |
 | anonymous_stats | TAO_ANONYMOUS_STATS | 匿名同步统计开关（仅后台上报成功同步的文件数和总大小，不含用户或文件信息） | true |
 | -             | TZ                | 时区                                                         | Asia/Shanghai |
 
@@ -501,12 +478,12 @@ anonymous_stats=true
 
 [v0.5.2 更新说明](./doc/changelog/v0.5.2.md) · [全部更新日志](./doc/changelog/)
 
-如想体验研发中的版本(可能存在明显错误或严重bug，不建议小白尝试)，可以尝试到[DockerHub](https://hub.docker.com/r/dr34m/tao-sync)或[Release](https://github.com/dr34m-cn/taosync/releases)找最新的含`dev`或`pre`的tag，例如`v0.1.0-dev-build0`
+如想体验研发中的版本(可能存在明显错误或严重bug，不建议小白尝试)，可以尝试到[Release](https://github.com/RookieRoll/taosync/releases)找最新的含`dev`或`pre`的tag，例如`v0.1.0-dev-build0`
 
 ### 规划中（随时改变or因太难不做了，概不负责）
 
-* windows版本优化（开机自启，隐藏页面，启动停止等）[#13](https://github.com/dr34m-cn/taosync/issues/13)
-* OpenList支持加密同步 [#18](https://github.com/dr34m-cn/taosync/issues/18)
+* windows版本优化（开机自启，隐藏页面，启动停止等）
+* OpenList支持加密同步
 * 保留历史N个版本（N可自定义，可无限）
 * 配置导入导出
 * linux一键安装、更新与卸载脚本

@@ -33,7 +33,7 @@ for attempt in {1..10}; do
   if [[ -n "$receipts_dir" && -d "$receipts_dir" ]]; then
     split_args+=(--receipts "$receipts_dir")
   fi
-  go run ./cmd/taosync-release split "${split_args[@]}" "$tmp/auth.json" "$tmp/auth-dev.json" "$tmp/latest.json" ${inputs[@]+"${inputs[@]}"}
+  go run ./cmd/opensync-release split "${split_args[@]}" "$tmp/auth.json" "$tmp/auth-dev.json" "$tmp/latest.json" ${inputs[@]+"${inputs[@]}"}
   auth_json=$(git hash-object -w "$tmp/auth.json")
   dev_json=$(git hash-object -w "$tmp/auth-dev.json")
   latest_json=$(git hash-object -w "$tmp/latest.json")

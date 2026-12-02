@@ -62,11 +62,11 @@ func TestDriverRegistryRejectsUnknownAndKeepsSecrets(t *testing.T) {
 		t.Fatal("crypt needs a backing driver")
 	}
 	types := DriverTypes()
-	if len(types) != 6 || types[5] != "crypt" {
+	if len(types) != 5 || types[4] != "crypt" {
 		t.Fatalf("driver types = %v", types)
 	}
 	secrets := SecretFields()
-	for _, driverType := range []string{"smb", "ftp", "sftp", "aliyun"} {
+	for _, driverType := range []string{"smb", "ftp", "sftp"} {
 		if len(secrets[driverType]) == 0 {
 			t.Fatalf("%s must declare secret fields", driverType)
 		}

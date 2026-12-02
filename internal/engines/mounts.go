@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	"taosync/internal/engine"
-	"taosync/internal/storage"
+	"opensync/internal/engine"
+	"opensync/internal/storage"
 )
 
 // cryptFields are the only settings a crypt view may carry.
@@ -51,7 +51,10 @@ func (m MountRow) Payload() map[string]any {
 		config[key] = value
 	}
 	secretState := map[string]any{}
-	fields := storage.SecretFields()[m.DriverType]
+	fields, supported := storage.SecretFields()[m.DriverType]
+	if !supported {
+		config = storage.Config{}
+	}
 	explicit := map[string]bool{}
 	for _, field := range fields {
 		explicit[field] = true
@@ -168,11 +171,6 @@ func (s *Service) AddMount(ctx context.Context, payload map[string]any) (int64, 
 		if err != nil {
 			return 0, err
 		}
-	case "aliyun":
-		config, err = s.prepareAliyunConfig(rawConfig, nil)
-		if err != nil {
-			return 0, err
-		}
 	default:
 		for key, value := range rawConfig {
 			config[key] = value
@@ -284,8 +282,6 @@ func (s *Service) UpdateMount(ctx context.Context, payload map[string]any) error
 		config, err = s.cryptConfig(rawConfig, old.Config)
 	case "sftp":
 		config, err = prepareSftpConfig(rawConfig, &old)
-	case "aliyun":
-		config, err = s.prepareAliyunConfig(rawConfig, &old)
 	default:
 		for key, value := range old.Config {
 			config[key] = value
@@ -643,12 +639,7 @@ func backingLocation(driverType string, config storage.Config) string {
 			return value
 		}
 		return config.String("path")
-	case "aliyun":
-		return strings.Join([]string{
-			config.String("auth_mode"), config.String("drive_type", "resource"),
-			config.String("root_folder_id", "root"), config.String("api_url"),
-			config.String("oauth_url"), config.String("auth_service_url"), config.String("client_id"),
-		}, "|")
+
 	}
 	port := map[string]string{"smb": "445", "ftp": "21", "sftp": "22"}[driverType]
 	host := config.String("host", "server")

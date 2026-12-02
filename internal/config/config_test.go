@@ -47,7 +47,6 @@ func TestDefaults(t *testing.T) {
 		{"timeout", 72},
 		{"anonymous_stats", true},
 		{"source_full_scan_days", 15.0},
-		{"aliyun_auth_server", "https://taoapi.dr34m.cn"},
 	}
 	for _, check := range checks {
 		if got := cfg.Value(check.key); got != check.want {
@@ -160,12 +159,6 @@ func TestPrecedence(t *testing.T) {
 			name: "invalid float keeps the previous value",
 			ini:  "[tao]\nsource_full_scan_days = later\n",
 			checks: map[string]any{"source_full_scan_days": 15.0},
-			password: DefaultPassword,
-		},
-		{
-			name: "empty string value falls back for text settings",
-			ini:  "[tao]\naliyun_auth_server = \n",
-			checks: map[string]any{"aliyun_auth_server": "https://taoapi.dr34m.cn"},
 			password: DefaultPassword,
 		},
 		{

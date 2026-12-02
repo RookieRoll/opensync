@@ -5,8 +5,6 @@ import {
   openListGet,
   openListPost,
   openListPut,
-  storageAliyunAuthPoll,
-  storageAliyunAuthStart,
   storageDelete,
   storageGet,
   storageLocalBrowse,
@@ -17,7 +15,6 @@ import {
   storageSftpTest,
 } from "@/api/job";
 import { Button, Dialog, Empty, Form, FormItem, Input, Select, Switch, Table, Tag, confirm, focusFirstInvalid, message, type Column } from "@/ui";
-import { CloudFiles } from "./CloudFiles";
 import { t } from "@/i18n";
 
 interface OpenListEngine {
@@ -41,7 +38,7 @@ interface Mount {
   secretState?: Record<string, boolean>;
 }
 
-const DRIVERS = ["local", "smb", "ftp", "sftp", "aliyun", "crypt"] as const;
+const DRIVERS = ["local", "smb", "ftp", "sftp", "crypt"] as const;
 
 const driverDefaults = (driverType: string): Record<string, any> =>
   ({
@@ -60,7 +57,6 @@ const driverDefaults = (driverType: string): Record<string, any> =>
       private_key_passphrase: "",
       host_key_fingerprint: "",
     },
-    aliyun: { auth_mode: "service", client_id: "", client_secret: "", refresh_token: "", drive_type: "resource", root_folder_id: "root", remove_way: "trash", rapid_upload: true },
     crypt: { target_mount_id: null, target_path: "/", encryption_key: "", encrypt_dir_names: false },
   })[driverType] ?? {};
 
@@ -72,7 +68,6 @@ export default function EnginePage() {
   const [engineErrors, setEngineErrors] = useState<Record<string, string | undefined>>({});
   const [mounts, setMounts] = useState<Mount[]>([]);
   const [mountsOpen, setMountsOpen] = useState(false);
-  const [cloudMount, setCloudMount] = useState<Mount | null>(null);
   const [currentEngine, setCurrentEngine] = useState<OpenListEngine | null>(null);
   const [mountForm, setMountForm] = useState<Mount | null>(null);
   const [mountErrors, setMountErrors] = useState<Record<string, string | undefined>>({});
@@ -88,7 +83,6 @@ export default function EnginePage() {
   const [smbDevices, setSmbDevices] = useState<string[]>([]);
   const [smbShares, setSmbShares] = useState<string[]>([]);
   const [sftpTestResult, setSftpTestResult] = useState("");
-  const [aliyun, setAliyun] = useState<{ handle: string; qrCode: string; url: string; status: string } | null>(null);
 
   const loadEngines = useCallback(async () => {
     try {
@@ -187,7 +181,6 @@ export default function EnginePage() {
   const openMountForm = (mount: Mount | null) => {
     setMountErrors({});
     setSftpTestResult("");
-    setAliyun(null);
     if (!currentEngine) return;
     if (mount) {
       setMountForm({
@@ -305,38 +298,6 @@ export default function EnginePage() {
     }
   };
 
-  const startAliyunAuth = async () => {
-    if (!mountForm) return;
-    setBusy(true);
-    try {
-      const res = await storageAliyunAuthStart(mountForm.engineId);
-      const data = res.data ?? {};
-      setAliyun({ handle: data.handle, qrCode: data.qrCode, url: data.authorizationUrl ?? "", status: data.status ?? "pending" });
-    } catch {
-      /* reported globally */
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!aliyun || aliyun.status !== "pending" || !mountForm) return undefined;
-    const timer = window.setInterval(async () => {
-      try {
-        const res = await storageAliyunAuthPoll(mountForm.engineId, aliyun.handle);
-        const data = res.data ?? {};
-        if (data.status === "authorized") {
-          setAliyun({ ...aliyun, status: "authorized" });
-          setMountForm((form) => (form ? { ...form, config: { ...form.config, ...(data.config ?? {}) } } : form));
-          message.success(t("engine.aliyunAuthSuccess"));
-        }
-      } catch {
-        setAliyun({ ...aliyun, status: "failed" });
-      }
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [aliyun, mountForm]);
-
   const config = mountForm?.config ?? {};
   const setConfig = (patch: Record<string, unknown>) => setMountForm((form) => (form ? { ...form, config: { ...form.config, ...patch } } : form));
 
@@ -394,11 +355,6 @@ export default function EnginePage() {
       title: t("common.operate"),
       render: (mount) => (
         <div className="row">
-          {mount.driverType === "aliyun" && currentEngine?.engineType === "taosync" ? (
-            <Button size="small" onClick={() => setCloudMount(mount)}>
-              {t("engine.cloudFiles")}
-            </Button>
-          ) : null}
           <Button size="small" onClick={() => openMountForm(mount)}>
             {t("common.edit")}
           </Button>
@@ -647,35 +603,6 @@ export default function EnginePage() {
               </>
             ) : null}
 
-            {mountForm.driverType === "aliyun" ? (
-              <>
-                <FormItem label={t("engine.clientId")} htmlFor="mount-client-id">
-                  <Input id="mount-client-id" value={config.client_id ?? ""} onChange={(event) => setConfig({ client_id: event.target.value })} />
-                </FormItem>
-                <FormItem label={t("engine.clientSecret")} htmlFor="mount-client-secret">
-                  <Input id="mount-client-secret" type="password" autoComplete="new-password" value={config.client_secret ?? ""} onChange={(event) => setConfig({ client_secret: event.target.value })} />
-                </FormItem>
-                <FormItem label={t("engine.refreshToken")} htmlFor="mount-refresh-token">
-                  <Input id="mount-refresh-token" type="password" autoComplete="new-password" value={config.refresh_token ?? ""} onChange={(event) => setConfig({ refresh_token: event.target.value })} />
-                </FormItem>
-                <FormItem label={t("engine.scanAuthorization")}>
-                  <div className="row">
-                    <Button loading={busy} onClick={startAliyunAuth}>
-                      {t("engine.startAuthorization")}
-                    </Button>
-                    {aliyun?.status === "authorized" ? <Tag variant="success">{t("engine.authorized")}</Tag> : null}
-                    {aliyun?.status === "failed" ? <Tag variant="danger">{t("engine.authorizationFailed")}</Tag> : null}
-                  </div>
-                  {aliyun?.qrCode ? <img src={aliyun.qrCode} alt={t("engine.aliyunQrCode")} style={{ maxWidth: 200, marginTop: 8 }} /> : null}
-                  {aliyun?.url ? (
-                    <a href={aliyun.url} target="_blank" rel="noreferrer noopener">
-                      {t("engine.openAuthorizationPage")}
-                    </a>
-                  ) : null}
-                </FormItem>
-              </>
-            ) : null}
-
             <FormItem label={t("engine.copyConcurrency")} htmlFor="mount-concurrency">
               <Input id="mount-concurrency" type="number" min={1} value={mountForm.copyConcurrency ?? 5} onChange={(event) => setMountForm({ ...mountForm, copyConcurrency: Number(event.target.value) })} />
             </FormItem>
@@ -686,13 +613,6 @@ export default function EnginePage() {
         ) : null}
       </Dialog>
 
-      <CloudFiles
-        open={cloudMount !== null}
-        engineId={currentEngine?.id ?? 0}
-        mount={cloudMount}
-        mounts={mounts}
-        onClose={() => setCloudMount(null)}
-      />
 
       <Dialog
         open={concurrency !== null}

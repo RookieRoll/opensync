@@ -30,8 +30,6 @@ type CacheRow struct {
 	Strict      bool
 	SourceReady bool
 	Entries     []CacheEntry
-	Cloud       string
-	FolderID    string
 	Epoch       int64
 }
 
@@ -43,10 +41,6 @@ type CacheStore interface {
 	Forget(mountID int64, path string) error
 	// ForgetMount drops every listing of one mount.
 	ForgetMount(mountID int64) error
-	// ByFolder returns the first cached path of a cloud folder id on a mount.
-	ByFolder(mountID int64, folderID string) (string, bool, error)
-	// ByCloudFolder finds any mount that cached a cloud folder id.
-	ByCloudFolder(cloud, folderID string) (int64, string, bool, error)
 	// MountCache reads the configured lifetime and identity epoch of a mount.
 	MountCache(mountID int64) (days float64, epoch int64, ok bool, err error)
 }
@@ -152,7 +146,7 @@ func (c *DirectoryCache) Read(mountID int64, path string, strict, source bool) (
 }
 
 // Record stores a listing unless something changed while it was being read.
-func (c *DirectoryCache) Record(token *ScanToken, entries []Entry, strict bool, identity *CacheFolder) {
+func (c *DirectoryCache) Record(token *ScanToken, entries []Entry, strict bool) {
 	if token == nil {
 		return
 	}
@@ -172,18 +166,12 @@ func (c *DirectoryCache) Record(token *ScanToken, entries []Entry, strict bool, 
 		}
 		return strings.ToLower(row.Entries[i].Name) < strings.ToLower(row.Entries[j].Name)
 	})
-	if identity != nil {
-		row.Cloud, row.FolderID = identity.Cloud, identity.FolderID
-	}
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	if !token.stale && c.revision == token.revision {
 		_ = c.store.Save(row)
 	}
 }
-
-// CacheFolder is the cloud identity a listing was taken from.
-type CacheFolder struct{ Cloud, FolderID string }
 
 // Change patches the cache after one entry changed. kind is "file", "directory",
 // "delete" or "unknown"; size is the new file size.
@@ -296,48 +284,4 @@ func cacheSplit(path string) (string, string) {
 		return "/", strings.TrimPrefix(path, "/")
 	}
 	return path[:cut], path[cut+1:]
-}
-
-// AliasPath maps path from one mount onto a sibling mount of the same cloud
-// drive, using previously listed folders only (no drive I/O). It returns "/"
-// when no mapping is known, because a wrong alias is worse than a cache miss.
-func (c *DirectoryCache) AliasPath(sourceMount int64, path string, otherMount int64, otherRootFolder, sourceRootFolder string) string {
-	path = normalizeCachePath(path)
-	if root, ok, err := c.store.ByFolder(sourceMount, folderOrRoot(otherRootFolder)); err == nil && ok {
-		if relative, mapped := relativeTo(root, path); mapped {
-			return relative
-		}
-	}
-	if root, ok, err := c.store.ByFolder(otherMount, folderOrRoot(sourceRootFolder)); err == nil && ok {
-		return normalizeCachePath(root + "/" + strings.TrimPrefix(path, "/"))
-	}
-	for at := path; at != "/"; at, _ = cacheSplit(at) {
-		row, found, err := c.store.Load(sourceMount, at)
-		if err != nil || !found || row.Cloud == "" || row.FolderID == "" {
-			continue
-		}
-		if mountID, mapped, ok, err := c.store.ByCloudFolder(row.Cloud, row.FolderID); err == nil && ok && mountID == otherMount {
-			remainder := strings.TrimPrefix(path, at)
-			return normalizeCachePath(mapped + "/" + strings.TrimPrefix(remainder, "/"))
-		}
-	}
-	return "/"
-}
-
-func folderOrRoot(folder string) string {
-	if strings.TrimSpace(folder) == "" {
-		return "root"
-	}
-	return folder
-}
-
-func relativeTo(parent, child string) (string, bool) {
-	if child == parent || strings.HasPrefix(parent, strings.TrimSuffix(child, "/")+"/") {
-		return "/", true
-	}
-	prefix := strings.TrimSuffix(parent, "/") + "/"
-	if strings.HasPrefix(child, prefix) {
-		return normalizeCachePath("/" + strings.TrimPrefix(child, prefix)), true
-	}
-	return "", false
 }

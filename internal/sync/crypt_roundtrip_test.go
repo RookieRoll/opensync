@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"taosync/internal/cryptfmt"
-	"taosync/internal/storage"
+	"opensync/internal/cryptfmt"
+	"opensync/internal/storage"
 )
 
 // TestCryptSyncRoundTripWithLongName is the acceptance check for an encrypted

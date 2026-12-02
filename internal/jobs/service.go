@@ -8,7 +8,7 @@ import (
 	"sort"
 	"time"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // Service is the job use-case layer. It owns the ordering rules of

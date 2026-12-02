@@ -3,7 +3,7 @@ package jobs
 import (
 	"encoding/json"
 
-	"taosync/internal/repository"
+	"opensync/internal/repository"
 )
 
 // Tasks is the task history use-case layer (service/syncJob/taskService.py).

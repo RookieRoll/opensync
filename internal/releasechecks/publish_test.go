@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/objstore"
-	"taosync/internal/releasechecks"
+	"opensync/internal/objstore"
+	"opensync/internal/releasechecks"
 )
 
 // retentionFake is the S3-compatible subset Publish needs: put, paginated list and

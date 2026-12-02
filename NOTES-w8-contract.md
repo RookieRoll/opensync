@@ -37,4 +37,4 @@
 - 一处观察（非缺陷）：前端从不调用 GET /svr/storage?types=1，驱动类型疑似写死在前端常量里；若以后要支持按后端能力渲染，应改为读该端点。
 
 ### 主链路实跑
-internal/httpapi/testdata/w8-contract.sh：临时 data 目录起 cmd/taosync，用 cookie 走前端真实会发的请求。登录 200 返回 {id,userName}；/svr/user、/svr/settings、/svr/storage?engineId=1、/svr/storage?types=1、/svr/alist、/svr/notify、/svr/settings/update、/svr/settings/update/online 均 200 且字段与前端读取的一致；/svr/job?pageNum=1&pageSize=20 返回 code 500 not-implemented（如上）；POST /svr/settings/update/online 无头 403、带头 409（非打包构建），与冻结一致。
+internal/httpapi/testdata/w8-contract.sh：临时 data 目录起 cmd/opensync，用 cookie 走前端真实会发的请求。登录 200 返回 {id,userName}；/svr/user、/svr/settings、/svr/storage?engineId=1、/svr/storage?types=1、/svr/alist、/svr/notify、/svr/settings/update、/svr/settings/update/online 均 200 且字段与前端读取的一致；/svr/job?pageNum=1&pageSize=20 返回 code 500 not-implemented（如上）；POST /svr/settings/update/online 无头 403、带头 409（非打包构建），与冻结一致。

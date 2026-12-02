@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"taosync/internal/jobs"
-	"taosync/internal/repository"
-	"taosync/internal/settings"
+	"opensync/internal/jobs"
+	"opensync/internal/repository"
+	"opensync/internal/settings"
 )
 
 // TaskCompleted delivers the configured completion messages after the task has committed.

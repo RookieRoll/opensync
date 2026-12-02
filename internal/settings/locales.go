@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"taosync/locales"
+	"opensync/locales"
 )
 
 const (

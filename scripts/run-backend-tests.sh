@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Thin wrapper over cmd/taosync-testrun. Replaces the retired
-# scripts/run-backend-tests.py: every package runs in its own empty temp dir,
-# leftover files fail the run, and an empty run is never green.
+# Run Go packages with isolated temporary directories and check for leaked files.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,5 +7,5 @@ cd "$(dirname "$0")/.."
 # any non-zero child exit).
 bin=$(mktemp -d)/taosync-testrun
 trap 'rm -rf "$(dirname "$bin")"' EXIT
-go build -o "$bin" ./cmd/taosync-testrun
+go build -o "$bin" ./cmd/opensync-testrun
 exec "$bin" "$@"

@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"taosync/internal/auth"
-	"taosync/internal/config"
-	"taosync/internal/repository"
-	"taosync/internal/scheduler"
-	"taosync/internal/settings"
-	"taosync/internal/webfs"
+	"opensync/internal/auth"
+	"opensync/internal/config"
+	"opensync/internal/repository"
+	"opensync/internal/scheduler"
+	"opensync/internal/settings"
+	"opensync/internal/webfs"
 )
 
 // jobFixture is a server with a scheduler, so the job domain is exercised end to

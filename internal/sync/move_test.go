@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"taosync/internal/openlist"
+	"opensync/internal/openlist"
 )
 
 // TestMoveDeletesSourceAfterVerification is a real move between two temporary

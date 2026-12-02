@@ -13,7 +13,7 @@ package jobs
 //	// NewSyncRunner returns the production SyncRunner built from the sync engine.
 //	func NewSyncRunner(deps SyncDeps) SyncRunner { return syncing.NewRunner(deps...) }
 //
-// and switch cmd/taosync to pass it in scheduler.Options{Runner: ...}. Do NOT import
+// and switch cmd/opensync to pass it in scheduler.Options{Runner: ...}. Do NOT import
 // the sync package from this file before it exists: no placeholder import is kept
 // here on purpose, so this package has no dependency on a package that is not yet in
 // the tree.

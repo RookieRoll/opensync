@@ -10,13 +10,12 @@ package engines
 
 import (
 	"context"
-	"net/http"
 	"strconv"
 	"strings"
 
-	"taosync/internal/engine"
-	"taosync/internal/openlist"
-	"taosync/internal/storage"
+	"opensync/internal/engine"
+	"opensync/internal/openlist"
+	"opensync/internal/storage"
 )
 
 // Error carries a locale key - or a literal message - to the HTTP layer.
@@ -42,8 +41,6 @@ type Service struct {
 	store      Store
 	registry   *engine.Registry
 	sealer     *sealer
-	authServer string
-	client     *http.Client
 }
 
 // New builds the service. secret is the app passphrase used to open the sealed

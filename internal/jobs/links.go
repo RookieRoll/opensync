@@ -1,6 +1,6 @@
 package jobs
 
-import "taosync/internal/repository"
+import "opensync/internal/repository"
 
 // Links is the job-link use-case layer (service/syncJob/jobLinks.py).
 type Links struct {
