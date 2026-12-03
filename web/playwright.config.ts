@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.TAO_E2E_PORT || 4173);
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -36,7 +37,7 @@ export default defineConfig({
   ],
   webServer: {
     // Built assets only: the same static bundle the Go service serves.
-    command: `npm run build && npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `"${process.execPath}" "${fileURLToPath(new URL("./node_modules/vite/bin/vite.js", import.meta.url))}" preview --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: BASE_URL,
     // A locally started preview server is reused; CI always builds its own.
     reuseExistingServer: !process.env.CI,

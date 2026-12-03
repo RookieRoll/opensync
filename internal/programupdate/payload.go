@@ -4,12 +4,10 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
-	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -212,76 +210,4 @@ func (r *readBudget) Read(p []byte) (int, error) {
 		return read, fail("update_archive_limit")
 	}
 	return read, err
-}
-
-// Download streams one release into uploadPath, enforcing the declared size and
-// returning the payload digest. A short or oversized body is a failure.
-func (s *Service) Download(ctx context.Context, endpoint, uploadPath string, limit int64, progress func(float64)) (string, error) {
-	return s.download(ctx, endpoint, uploadPath, limit, func(loaded, total int64) {
-		if progress != nil && total > 0 {
-			progress(float64(loaded) / float64(total))
-		}
-	})
-}
-
-func (s *Service) download(ctx context.Context, endpoint, uploadPath string, limit int64, progress func(int64, int64)) (string, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return "", &Error{Key: "update_source_unreachable"}
-	}
-	request.Header.Set("User-Agent", "opensync-Updater/1.0")
-	response, err := s.client().Do(request)
-	if err != nil {
-		return "", fail("update_download_failed")
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", fail("update_download_failed")
-	}
-	total := response.ContentLength
-	if total > limit {
-		return "", fail("update_size")
-	}
-	target, err := os.OpenFile(uploadPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return "", fail("update_stage_failed")
-	}
-	hash := sha256.New()
-	writer := io.MultiWriter(target, hash)
-	var downloaded int64
-	buffer := make([]byte, payloadChunk)
-	for {
-		read, readErr := response.Body.Read(buffer)
-		if read > 0 {
-			downloaded += int64(read)
-			if downloaded > limit {
-				_ = target.Close()
-				return "", fail("update_size")
-			}
-			if _, writeErr := writer.Write(buffer[:read]); writeErr != nil {
-				_ = target.Close()
-				return "", fail("update_write_failed")
-			}
-			if progress != nil {
-				progress(downloaded, total)
-			}
-		}
-		if errors.Is(readErr, io.EOF) {
-			break
-		}
-		if readErr != nil {
-			_ = target.Close()
-			return "", fail("update_download_failed")
-		}
-	}
-	if err := target.Close(); err != nil {
-		return "", fail("update_write_failed")
-	}
-	if downloaded <= 0 {
-		return "", fail("update_size")
-	}
-	if total > 0 && downloaded != total {
-		return "", fail("update_download_failed")
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
 }

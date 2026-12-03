@@ -35,10 +35,6 @@ const (
 // TrustOrigins are the release hosts a client may trust.
 var TrustOrigins = []string{"https://rookieroll.github.io/taosync"}
 
-// legacyStableSources list the historical stable mirrors used when a release
-// publishes no downloads catalog.
-var legacyStableSources = []string{"github"}
-
 // Error carries a locale key to the HTTP layer.
 type Error struct{ Key string }
 
@@ -62,8 +58,6 @@ type Options struct {
 	UpdateDir string
 	// ChannelDir is TAO_UPDATE_CHANNEL: where the request/result markers live.
 	ChannelDir string
-	// Sources is the published mirror catalogue; nil loads the embedded copy.
-	Sources *releasemeta.DownloadSources
 	// Client is the HTTP client used for downloads.
 	Client *http.Client
 	// Fetch retrieves one trust document; tests replace it.
@@ -73,10 +67,6 @@ type Options struct {
 // Service is the update use-case layer.
 type Service struct {
 	options Options
-
-	mutex         sync.Mutex
-	state         *OnlineState
-	attemptCancel context.CancelFunc
 }
 
 // New returns the service.
@@ -139,7 +129,6 @@ func (s *Service) Info() map[string]any {
 		"target":          s.Target(),
 		"version":         s.Version(),
 		"supported":       supported,
-		"onlineSupported": supported,
 		"manualSupported": supported,
 		"mode":            mode,
 		"maxBytes":        MaxBytes,
@@ -172,197 +161,6 @@ func (s *Service) readResult() map[string]any {
 		return map[string]any{}
 	}
 	return decoded
-}
-
-// Check is programUpdate.check_latest_version.
-func (s *Service) Check(ctx context.Context) map[string]any {
-	current := s.Version()
-	doc, err := s.firstLatest(ctx)
-	if err != nil {
-		return map[string]any{
-			"currentVersion": current,
-			"latestVersion":  nil,
-			"hasUpdate":      false,
-			"checked":        false,
-		}
-	}
-	return map[string]any{
-		"currentVersion": current,
-		"latestVersion":  doc.version,
-		"hasUpdate":      doc.version != "" && current != "" && releasemeta.IsNewerVersion(doc.version, current),
-		"checked":        true,
-	}
-}
-
-// Releases is programUpdate.get_online_releases. A failure to reach any trust
-// origin is reported as update_trust_unavailable (HTTP 503).
-func (s *Service) Releases(ctx context.Context) (map[string]any, error) {
-	doc, err := s.firstLatest(ctx)
-	if err != nil {
-		return nil, fail("update_trust_unavailable")
-	}
-	return s.BuildCatalog(doc.version, doc.rows, doc.downloads), nil
-}
-
-// BuildCatalog is programUpdate.build_online_releases.
-func (s *Service) BuildCatalog(latestVersion string, latestRows []releasemeta.Build, downloads *releasemeta.DownloadsCatalog) map[string]any {
-	target := s.Target()
-	current := s.Version()
-	versions := make([]map[string]any, 0, 4)
-	switch {
-	case downloads != nil && len(downloads.Versions) > 0:
-		for _, item := range downloads.Versions {
-			if !releasemeta.IsNewerVersion(item.Version, current) {
-				continue
-			}
-			filename := item.Assets[target]
-			if filename == "" {
-				continue
-			}
-			sources := resolveSources(item.Version, filename, target, item.Sources)
-			if len(sources) == 0 {
-				continue
-			}
-			versions = append(versions, map[string]any{
-				"version":        item.Version,
-				"channel":        item.Channel,
-				"isLatestStable": latestVersion != "" && item.Version == latestVersion && item.Channel == "stable",
-				"publishedAt":    nilIfBlank(item.PublishedAt),
-				"filename":       filename,
-				"sources":        sources,
-			})
-		}
-	default:
-		matches := false
-		for _, row := range latestRows {
-			if row.Arch == target {
-				matches = true
-				break
-			}
-		}
-		if latestVersion != "" && releasemeta.IsNewerVersion(latestVersion, current) && matches {
-			if filename := releasemeta.ArtifactFilename(latestVersion, target); filename != "" {
-				published := s.sources().Stable
-				legacy := make([]releasemeta.DownloadSource, 0, len(legacyStableSources))
-				for _, source := range published {
-					for _, id := range legacyStableSources {
-						if source.ID == id {
-							legacy = append(legacy, source)
-						}
-					}
-				}
-				versions = append(versions, map[string]any{
-					"version":        latestVersion,
-					"channel":        "stable",
-					"isLatestStable": true,
-					"publishedAt":    nil,
-					"filename":       filename,
-					"sources":        resolveSources(latestVersion, filename, target, legacy),
-				})
-			}
-		}
-	}
-	latestAvailable := false
-	for _, item := range versions {
-		if item["isLatestStable"] == true {
-			latestAvailable = true
-			break
-		}
-	}
-	return map[string]any{
-		"currentVersion":  current,
-		"latestVersion":   nilIfBlank(latestVersion),
-		"latestAvailable": latestAvailable,
-		"target":          target,
-		"versions":        versions,
-	}
-}
-
-// resolveSources is programUpdate._resolve_version_sources.
-func resolveSources(version, filename, target string, sources []releasemeta.DownloadSource) []map[string]any {
-	resolved := make([]map[string]any, 0, len(sources))
-	for _, source := range sources {
-		endpoint, err := releasemeta.RenderDownloadURL(source.URLTemplate, version, filename, target)
-		if err != nil {
-			continue
-		}
-		entry := map[string]any{"id": source.ID, "name": source.Name, "url": endpoint}
-		if len(source.Labels) > 0 {
-			entry["labels"] = source.Labels
-		}
-		resolved = append(resolved, entry)
-	}
-	return resolved
-}
-
-// Select is programUpdate.resolve_online_selection.
-func Select(catalog map[string]any, versionChoice, sourceChoice string) (map[string]any, []map[string]any, bool, error) {
-	versionKey := strings.TrimSpace(versionChoice)
-	if versionKey == "" {
-		versionKey = "latest"
-	}
-	sourceKey := strings.TrimSpace(sourceChoice)
-	if sourceKey == "" {
-		sourceKey = "auto"
-	}
-	versions, _ := catalog["versions"].([]map[string]any)
-	current := strings.TrimSpace(stringOf(catalog["currentVersion"]))
-	latest := strings.TrimSpace(stringOf(catalog["latestVersion"]))
-
-	checkVersion := func(candidate string) error {
-		if current == "" || candidate == "" {
-			return nil
-		}
-		comparison, known := releasemeta.CompareVersions(candidate, current)
-		if candidate == current || (known && comparison == 0) {
-			return fail("update_already_running")
-		}
-		if known && comparison < 0 {
-			return fail("update_downgrade_not_allowed")
-		}
-		return nil
-	}
-	var selected map[string]any
-	if versionKey == "latest" {
-		if err := checkVersion(latest); err != nil {
-			return nil, nil, false, err
-		}
-		for _, item := range versions {
-			if item["isLatestStable"] == true {
-				selected = item
-				break
-			}
-		}
-	} else {
-		if err := checkVersion(versionKey); err != nil {
-			return nil, nil, false, err
-		}
-		for _, item := range versions {
-			if stringOf(item["version"]) == versionKey {
-				selected = item
-				break
-			}
-		}
-	}
-	if selected == nil {
-		return nil, nil, false, fail("update_version_unavailable")
-	}
-	if err := checkVersion(stringOf(selected["version"])); err != nil {
-		return nil, nil, false, err
-	}
-	sources, _ := selected["sources"].([]map[string]any)
-	if len(sources) == 0 {
-		return nil, nil, false, fail("update_source_unavailable")
-	}
-	if sourceKey == "auto" {
-		return selected, sources, true, nil
-	}
-	for _, source := range sources {
-		if stringOf(source["id"]) == sourceKey {
-			return selected, []map[string]any{source}, false, nil
-		}
-	}
-	return nil, nil, false, fail("update_source_unavailable")
 }
 
 // VerifyDigest is programUpdate.verify_digest: the digest must appear in
@@ -518,19 +316,6 @@ func (s *Service) client() *http.Client {
 	return &http.Client{Timeout: DownloadTimeout}
 }
 
-// sources returns the published mirror catalogue, loading the embedded copy on
-// first use.
-func (s *Service) sources() releasemeta.DownloadSources {
-	if s.options.Sources != nil {
-		return *s.options.Sources
-	}
-	loaded, err := releasemeta.DefaultDownloadSources()
-	if err != nil {
-		return releasemeta.DownloadSources{}
-	}
-	return loaded
-}
-
 // --- install ---------------------------------------------------------------
 
 // InstallVerified is programUpdate.install_verified: move the verified payload
@@ -602,20 +387,6 @@ func DigestFile(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
-}
-
-func nilIfBlank(value string) any {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	return value
-}
-
-func stringOf(value any) string {
-	if typed, ok := value.(string); ok {
-		return typed
-	}
-	return ""
 }
 
 func sortStrings(values []string) {

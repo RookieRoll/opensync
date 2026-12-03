@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	gosync "sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,10 +73,32 @@ func TestTaskTimeoutStopsRunAndKeepsFinishedFiles(t *testing.T) {
 	built := newEngine(t, localMount(t, 1, "src", source), localMount(t, 2, "dst", target))
 	hangingClient := &stuckTasks{spy: &spy{Client: built}, stickName: "hanging.bin"}
 	runner, rec := testRunner(t, hangingClient, Job{ID: 4, SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodFullSync})
-	rec.timeout = 250 * time.Millisecond
+	rec.timeout = time.Hour
 	rec.concurrency = 2
 	started := time.Now()
-	result, err := rec.run(context.Background(), runner, 90)
+	task := rec.task(90)
+	// Advance the task clock only once the fast file has been delivered and
+	// the other copy has started, independent of filesystem or scheduler speed.
+	var delivered atomic.Bool
+	task.Report = func(item Item) error {
+		err := rec.report(item)
+		if err == nil && item.Name() == "done.txt" && item.Status == StatusSuccess {
+			delivered.Store(true)
+		}
+		return err
+	}
+	task.Now = func() time.Time {
+		hangingClient.mutex.Lock()
+		running := len(hangingClient.stuck) > 0
+		hangingClient.mutex.Unlock()
+		if running && delivered.Load() {
+			return started.Add(task.Timeout)
+		}
+		return started
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := runner.Run(ctx, task)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { Button, cx } from "./base";
+import { Icon } from "./icons";
 import { t } from "@/i18n";
 
 /* ---------------- toasts ---------------- */
@@ -67,6 +69,17 @@ export function ToastHost() {
 
 /* ---------------- confirm ---------------- */
 
+function containTab(event: KeyboardEvent, panel: HTMLElement | null) {
+  if (event.key !== "Tab" || !panel) return;
+  const controls = [...panel.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], summary, [tabindex='0']")].filter(control => control.getClientRects().length > 0);
+  const first = controls[0], last = controls[controls.length - 1];
+  if (!first) { event.preventDefault(); panel.focus(); return; }
+  if (!panel.contains(document.activeElement) || (event.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  }
+}
+
 interface ConfirmRequest {
   title?: string;
   message: ReactNode;
@@ -104,36 +117,40 @@ function subscribeConfirm(listener: () => void) {
 export function ConfirmHost() {
   const state = useSyncExternalStore(subscribeConfirm, () => confirmState, () => confirmState);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!state) return undefined;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const timer = window.setTimeout(() => confirmRef.current?.focus(), 0);
     const onKeyDown = (event: KeyboardEvent) => {
+      containTab(event, panelRef.current);
       if (event.key === "Escape") settleConfirm(false);
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus();
     };
   }, [state]);
 
   if (!state) return null;
-  return (
+  return createPortal(
     <div className="ui-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && settleConfirm(false)}>
-      <div className="ui-modal ui-modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="ui-confirm-title">
+      <div ref={panelRef} tabIndex={-1} className="ui-modal ui-modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="ui-confirm-title">
         <h2 className="ui-modal__title" id="ui-confirm-title">
           {state.title ?? ""}
         </h2>
         <div className="ui-modal__body">{state.message}</div>
         <div className="ui-modal__footer">
-          <Button onClick={() => settleConfirm(false)}>{state.cancelText ?? "取消"}</Button>
-          <Button ref={confirmRef} variant={state.danger ? "danger" : "primary"} onClick={() => settleConfirm(true)}>
-            {state.confirmText ?? "确定"}
+          <Button ref={confirmRef} onClick={() => settleConfirm(false)}>{state.cancelText ?? t("common.cancel")}</Button>
+          <Button variant={state.danger ? "danger" : "primary"} onClick={() => settleConfirm(true)}>
+            {state.confirmText ?? t("common.confirm")}
           </Button>
         </div>
       </div>
-    </div>
+    </div>, document.body
   );
 }
 
@@ -158,6 +175,9 @@ export function Dialog({ open, title, onClose, children, footer, size = "md", cl
     if (!open) return undefined;
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const onKeyDown = (event: KeyboardEvent) => {
+      const overlays = document.querySelectorAll(".ui-overlay");
+      if (panelRef.current?.parentElement !== overlays[overlays.length - 1]) return;
+      containTab(event, panelRef.current);
       if (event.key === "Escape") {
         event.stopPropagation();
         onCloseRef.current();
@@ -178,8 +198,8 @@ export function Dialog({ open, title, onClose, children, footer, size = "md", cl
   }, [open]);
 
   if (!open) return null;
-  return (
-    <div className="ui-overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+  return createPortal(
+    <div className="ui-overlay" role="presentation">
       <div
         ref={panelRef}
         tabIndex={-1}
@@ -192,31 +212,31 @@ export function Dialog({ open, title, onClose, children, footer, size = "md", cl
           <header className="ui-modal__header">
             <h2 className="ui-modal__title">{title}</h2>
             <button type="button" className="ui-modal__close" aria-label={t("common.close")} onClick={onClose}>
-              ×
+              <Icon name="close" />
             </button>
           </header>
         ) : null}
         <div className="ui-modal__body">{children}</div>
         {footer ? <div className="ui-modal__footer">{footer}</div> : null}
       </div>
-    </div>
+    </div>, document.body
   );
 }
 
 export function Drawer({ open, title, onClose, children, footer }: DialogProps) {
   if (!open) return null;
-  return (
+  return createPortal(
     <div className="ui-overlay ui-overlay--drawer" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
       <div className="ui-drawer" role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
         <header className="ui-modal__header">
           <h2 className="ui-modal__title">{title}</h2>
           <button type="button" className="ui-modal__close" aria-label={t("common.close")} onClick={onClose}>
-            ×
+            <Icon name="close" />
           </button>
         </header>
         <div className="ui-modal__body">{children}</div>
         {footer ? <div className="ui-modal__footer">{footer}</div> : null}
       </div>
-    </div>
+    </div>, document.body
   );
 }

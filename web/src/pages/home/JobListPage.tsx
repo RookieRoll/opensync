@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { getJobGroups, jobDelete, jobGetJob, jobPost, jobPut, openListGet } from "@/api/job";
+import { getJobGroups, jobDelete, jobGetJob, jobPost, jobPut, openListGet, updateJobGroup } from "@/api/job";
 import { FileSizeRange, validateFileSizeRange } from "@/components/FileSizeRange";
 import { JobGroupsDialog, type JobGroup } from "@/components/JobGroupsDialog";
 import { JobLastRun, type LastTask } from "@/components/JobLastRun";
@@ -18,7 +18,7 @@ import {
 } from "@/utils/jobGroupFilter";
 import { JOB_PAGE_SIZES, loadJobPageSize, saveJobPageSize } from "@/utils/jobPagination";
 import { parseSize, parseTime } from "@/utils/utils";
-import { Button, Dialog, Form, FormItem, Input, Pagination, Select, Table, Textarea, Tabs, Tag, confirm, focusFirstInvalid, message, type Column } from "@/ui";
+import { Button, Dialog, Form, FormItem, Input, Pagination, Select, Switch, Table, Tag, confirm, focusFirstInvalid, message, type Column } from "@/ui";
 import { t } from "@/i18n";
 
 export interface OpenListEngine {
@@ -114,6 +114,7 @@ export default function JobListPage() {
   const [groups, setGroups] = useState<JobGroup[]>([]);
   const [summary, setSummary] = useState({ totalCount: 0, ungroupedCount: 0 });
   const [selectedGroup, setSelectedGroup] = useState(() => loadSelectedJobGroup());
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [engines, setEngines] = useState<OpenListEngine[]>([]);
   const [editor, setEditor] = useState<EditJob | null>(null);
@@ -124,7 +125,9 @@ export default function JobListPage() {
   const [pathTarget, setPathTarget] = useState<null | "src" | "dst">(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
+  const [helpTopic, setHelpTopic] = useState<"cron" | "exclude" | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const listRequest = useRef(0);
 
   const groupName = useMemo(() => {
     if (selectedGroup === JOB_GROUP_UNGROUPED) return t("jobGroups.ungrouped");
@@ -151,8 +154,10 @@ export default function JobListPage() {
 
   const loadJobs = useCallback(
     async (options: { signal?: AbortSignal } = {}) => {
+      const request = ++listRequest.current;
       const params = { pageNum, pageSize, ...buildJobGroupQuery(selectedGroup) };
       const res = await jobGetJob(params, options.signal);
+      if (options.signal?.aborted || request !== listRequest.current) return;
       const data = res.data as { dataList: Job[]; count: number };
       const rows = data?.dataList ?? [];
       if (pageNum > 1 && rows.length === 0 && (data?.count ?? 0) > 0) {
@@ -180,6 +185,27 @@ export default function JobListPage() {
   useEffect(() => {
     void loadGroups();
   }, [loadGroups]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const controller = new AbortController();
+    const interval = 5273;
+    let timer: number;
+    const tick = async () => {
+      try {
+        await loadJobs({ signal: controller.signal });
+      } catch {
+        // Request errors are surfaced by the API client.
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(tick, interval);
+      }
+    };
+    timer = window.setTimeout(tick, interval);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [autoRefresh, loadJobs]);
 
   const refreshAll = async () => {
     await loadGroups();
@@ -382,7 +408,7 @@ export default function JobListPage() {
       render: (row) => (
         <div>
           <div>{row.remark || `#${row.id}`}</div>
-          <div className="small muted">{row.groupName || t("jobGroups.ungrouped")}</div>
+          {row.groupName ? <div className="small muted">{row.groupName}</div> : null}
         </div>
       ),
     },
@@ -393,12 +419,12 @@ export default function JobListPage() {
         <Tag variant={row.enable ? "success" : "info"}>{row.enable ? t("common.enabled") : t("common.disabled")}</Tag>
       ),
     },
-    { key: "srcPath", title: t("home.sourcePath"), render: (row) => <div className="mono small">{row.srcPath}</div> },
+    { key: "srcPath", title: t("home.sourcePath"), render: (row) => <div className="job-path job-path--source">{row.srcPath}</div> },
     {
       key: "dstPath",
       title: t("home.targetPath"),
       render: (row) => (
-        <div className="mono small">
+        <div className="job-path job-path--target">
           {String(row.dstPath ?? "")
             .split(":")
             .filter(Boolean)
@@ -413,91 +439,86 @@ export default function JobListPage() {
       title: t("common.operate"),
       render: (row) => (
         <div className="row">
-          <Button size="small" variant="primary" disabled={busy} onClick={() => putJob(row)}>
+          <Button icon="play" size="small" variant="primary" disabled={busy} onClick={() => putJob(row)}>
             {t("home.manualRun")}
           </Button>
-          <Button size="small" onClick={() => navigate(`/home/task?jobId=${row.id}`)}>
+          <Button icon="view" variant="success" size="small" onClick={() => navigate(`/home/task?jobId=${row.id}`)}>
             {t("home.detail")}
           </Button>
-          <Button size="small" onClick={() => openEdit(row)}>
-            {t("home.editJob")}
-          </Button>
-          <Button size="small" onClick={() => putJob(row, !row.enable)}>
-            {row.enable ? t("common.disabled") : t("common.enabled")}
-          </Button>
-          <Button size="small" variant="danger" onClick={() => removeJob(row)}>
-            {t("common.delete")}
-          </Button>
+
         </div>
       ),
     },
   ];
 
+  const allExpanded = jobs.length > 0 && jobs.every(job => expanded.has(job.id));
+  const assignGroup = async (row: Job, value: string) => {
+    setBusy(true);
+    try {
+      await updateJobGroup({ action: "assignJobs", groupId: value === "" ? null : Number(value), jobIds: [row.id] });
+      await refreshAll();
+    } catch { /* reported globally */ }
+    finally { setBusy(false); }
+  };
+
   const expandRow = (row: Job) => (
-    <div className="form-box" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
-      <Detail label={t("home.engine")} value={engines.find((engine) => engine.id === row.alistId)?.remark || row.alistId} />
-      <Detail label={t("home.method")} value={methodText(Number(row.method))} />
-      <Detail label={t("home.sourceMode")} value={Number(row.sourceMode) === 1 ? t("common.enabled") : t("common.disabled")} />
-      <Detail label={t("home.targetScan")} value={`${Number(row.useCacheT) ? t("home.useCache") : t("home.noCache")} · ${t("home.operateInterval", { seconds: row.scanIntervalT })}`} />
-      <Detail label={t("home.sourceScan")} value={`${Number(row.useCacheS) ? t("home.useCache") : t("home.noCache")} · ${t("home.operateInterval", { seconds: row.scanIntervalS })}`} />
+    <div className="form-box job-expanded-details">
+      <Detail label={t("home.jobId")} value={row.id} />
+      <Detail label={t("home.jobGroup")} value={groups.length ? <Select size="small" aria-label={t("home.jobGroup")} style={{ width: 168 }} value={row.groupId ?? ""} placeholder={t("jobGroups.ungrouped")} options={groups.map(group => ({ label: group.name, value: group.id }))} disabled={busy} onChange={event => void assignGroup(row, event.target.value)} /> : t("jobGroups.ungrouped")} />
+      <Detail label={t("home.methodView")} value={methodText(Number(row.method))} />
+      <Detail label={t("home.targetScan")} value={`${Number(row.useCacheT) ? t("home.useCache") : t("home.noCache")}，${t("home.operateInterval", { seconds: row.scanIntervalT })}`} />
+      <Detail label={t("home.sourceScan")} value={`${Number(row.useCacheS) ? t("home.useCache") : t("home.noCache")}，${t("home.operateInterval", { seconds: row.scanIntervalS })}`} />
       <Detail label={t("home.callType")} value={cronText(Number(row.isCron))} />
-      <Detail label={t("home.excludeRules")} value={row.exclude || t("home.noLimit")} />
+      {Number(row.isCron) === 0 ? <Detail label={t("home.syncInterval")} value={`${row.interval} ${t("home.minute")}`} /> : null}
+      {Number(row.isCron) === 1 ? CRON_FIELDS.map(field => <Detail key={field.key} label={field.key} value={String(row[field.key] || "-")} />) : null}
+      <Detail label={t("home.excludeRules")} value={row.exclude || "-"} />
       <Detail label={t("home.fileSizeFilter")} value={sizeText(row)} />
       <Detail label={t("common.createdAt")} value={row.createTime ? parseTime(row.createTime as number) : "--"} />
-      <div style={{ gridColumn: "1 / -1" }}>
-        <div className="small muted" style={{ marginBottom: 4 }}>
-          {t("home.lastRun")}
-        </div>
-        <JobLastRun task={row.lastTask} />
-      </div>
+      <Detail label={t("home.lastRun")} value={<JobLastRun task={row.lastTask} />} />
+      <Detail label={t("home.more")} value={<div className="row job-expanded-actions">
+        {Number(row.isCron) !== 2 ? <Button size="small" variant={row.enable ? "warning" : "success"} disabled={busy} onClick={() => putJob(row, !row.enable)}>{row.enable ? t("common.disabled") : t("common.enabled")}</Button> : null}
+        <Button size="small" variant="danger" disabled={busy} onClick={() => removeJob(row)}>{t("common.delete")}</Button>
+        <Button size="small" variant="primary" disabled={busy} onClick={() => openEdit(row)}>{t("common.edit")}</Button>
+      </div>} />
     </div>
   );
 
   return (
-    <div className="stack">
-      <div className="card">
-        <div className="row row--between">
-          <div className="row">
-            <Button variant="success" size="small" onClick={openCreate}>
-              {t("home.newJob")}
-            </Button>
-            <Button size="small" disabled={busy} onClick={runAll}>
-              {t("home.runAll")}
-            </Button>
-            <Button size="small" disabled={busy} onClick={() => toggleAll(true)}>
-              {t("home.enableAll")}
-            </Button>
-            <Button size="small" disabled={busy} onClick={() => toggleAll(false)}>
-              {t("home.disableAll")}
-            </Button>
-            <Button size="small" onClick={() => navigate("/home/task")}>
-              {t("task.records")}
-            </Button>
-          </div>
-          <div className="row">
-            <Select
-              aria-label={t("home.jobGroup")}
-              style={{ width: 200 }}
-              value={String(selectedGroup)}
-              onChange={(event) => changeGroup(event.target.value)}
-              options={[
-                { label: `${t("jobGroups.all")} (${summary.totalCount})`, value: JOB_GROUP_ALL },
-                { label: `${t("jobGroups.ungrouped")} (${summary.ungroupedCount})`, value: JOB_GROUP_UNGROUPED },
-                ...groups.map((group) => ({ label: `${group.name} (${group.jobCount ?? 0})`, value: String(group.id) })),
-              ]}
-            />
-            <Button size="small" onClick={() => setGroupsOpen(true)}>
-              {t("jobGroups.title")}
-            </Button>
-            <Button size="small" onClick={() => setLinksOpen(true)}>
-              {t("jobLinks.title")}
-            </Button>
-            <Button size="small" onClick={refreshAll}>
-              {t("common.refresh")}
-            </Button>
-          </div>
+    <div className="stack jobs-workspace">
+      <div className="jobs-workspace__toolbar">
+        <div className="row jobs-toolbar-actions">
+          <Button icon="plus" variant="success" size="small" onClick={openCreate}>{t("home.newJob")}</Button>
+          <Button icon="play" variant="primary" size="small" disabled={busy} onClick={runAll}>{t("home.runAll")}</Button>
+          <Button icon="stop" variant="warning" size="small" disabled={busy} onClick={() => toggleAll(false)}>{t("home.disableAll")}</Button>
+          <Button icon="check" variant="success" size="small" disabled={busy} onClick={() => toggleAll(true)}>{t("home.enableAll")}</Button>
+          <Button icon="link" variant="primary" size="small" onClick={() => setLinksOpen(true)}>{t("jobLinks.title")}</Button>
+          <Button icon="folder" size="small" onClick={() => setGroupsOpen(true)}>{t("jobGroups.title")}</Button>
+        </div>
+        <div className="row jobs-toolbar-refresh">
+          <label className="row" htmlFor="jobs-auto-refresh">{t("home.autoRefresh")}
+            <Switch id="jobs-auto-refresh" label={t("home.autoRefresh")} checked={autoRefresh} onChange={setAutoRefresh} />
+          </label>
+          <Button icon="refresh" variant="text" size="small" aria-label={t("common.refresh")} title={t("common.refresh")} onClick={refreshAll} />
         </div>
       </div>
+      {groups.length > 0 || selectedGroup !== JOB_GROUP_ALL ? (
+        <div className="job-group-bar" role="tablist" aria-label={t("jobGroups.title")} onKeyDown={event => {
+          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+          const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+          const current = tabs.indexOf(document.activeElement as HTMLButtonElement);
+          const index = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (current + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+          event.preventDefault(); tabs[index]?.focus(); tabs[index]?.click();
+        }}>
+          {[
+            { label: t("jobGroups.all"), count: summary.totalCount, value: JOB_GROUP_ALL },
+            ...groups.map(group => ({ label: group.name, count: group.jobCount ?? 0, value: String(group.id) })),
+            { label: t("jobGroups.ungrouped"), count: summary.ungroupedCount, value: JOB_GROUP_UNGROUPED },
+          ].map(group => {
+            return <button key={group.value} type="button" role="tab" aria-selected={String(selectedGroup) === String(group.value)} tabIndex={String(selectedGroup) === String(group.value) ? 0 : -1} className={`group-pill${String(selectedGroup) === String(group.value) ? " is-active" : ""}`} onClick={() => changeGroup(group.value)}><span className="group-pill-name">{group.label}</span><span className="group-pill-count">{group.count}</span></button>;
+          })}
+          <Button icon="plus" size="small" className="group-add-btn" aria-label={t("jobGroups.create")} onClick={() => setGroupsOpen(true)} />
+        </div>
+      ) : null}
 
       <Table
         columns={columns}
@@ -505,6 +526,7 @@ export default function JobListPage() {
         rowKey={(row) => row.id}
         empty={t("common.noData")}
         expandable={() => true}
+        expandHeader={<Button icon="expandRows" className={allExpanded ? "ui-expand-all is-expanded" : "ui-expand-all"} variant="text" size="small" disabled={!jobs.length} aria-pressed={allExpanded} aria-label={allExpanded ? t("home.collapseAll") : t("home.expandAll")} title={allExpanded ? t("home.collapseAll") : t("home.expandAll")} onClick={() => setExpanded(allExpanded ? new Set() : new Set(jobs.map(job => job.id)))} />}
         expandedRender={expandRow}
         expandedKeys={expanded}
         onToggleExpand={(key) =>
@@ -532,27 +554,23 @@ export default function JobListPage() {
 
       <Dialog
         open={editor !== null}
-        title={editor?.id ? t("home.editJob") : t("home.newJob")}
+        className="job-editor-dialog"
+        title={editor?.id ? t("home.editJob") : t("home.addJob")}
         onClose={() => setEditor(null)}
         size="lg"
         footer={
           <>
             <Button onClick={() => setEditor(null)}>{t("common.cancel")}</Button>
             <Button variant="primary" loading={saving} onClick={submit}>
-              {t("common.save")}
+              {t("common.confirm")}
             </Button>
           </>
         }
       >
         {editor ? (
           <Form>
-            <FormItem label={t("home.jobName")} htmlFor={FIELD_IDS.jobRemark}>
-              <Input
-                id={FIELD_IDS.jobRemark}
-                value={editor.remark ?? ""}
-                placeholder={t("home.jobRemarkPlaceholder")}
-                onChange={(event) => setEditor({ ...editor, remark: event.target.value })}
-              />
+            <FormItem label={t("common.enabled")}>
+              {editor.isCron === 2 ? t("common.enabled") : <Switch label={t("common.enabled")} checked={Boolean(editor.enable)} onChange={checked => setEditor({ ...editor, enable: checked ? 1 : 0 })} />}
             </FormItem>
             <FormItem label={t("home.engine")} htmlFor={FIELD_IDS.alistId} required error={errors.alistId}>
               <Select
@@ -565,30 +583,25 @@ export default function JobListPage() {
                 options={engines.map((engine) => ({ label: engineLabel(engine), value: engine.id }))}
               />
             </FormItem>
-            <FormItem label={t("home.srcPath")} htmlFor={FIELD_IDS.srcPath} required error={errors.srcPath}>
-              <div className="row">
-                <Input id={FIELD_IDS.srcPath} value={editor.srcPath} onChange={(event) => setEditor({ ...editor, srcPath: event.target.value })} />
-                <Button onClick={() => setPathTarget("src")} disabled={!editor.alistId}>
-                  {t("home.selectDir")}
-                </Button>
-              </div>
+            <FormItem label={t("home.srcPath")} required error={errors.srcPath}>
+              {!editor.alistId ? <span>{t("home.selectEngineFirst")}</span> : <div className="job-directory-value">
+                {editor.srcPath ? <span>{editor.srcPath}</span> : null}
+                <Button variant="primary" size="small" onClick={() => setPathTarget("src")}>{t(editor.srcPath ? "home.changeDir" : "home.selectDir")}</Button>
+              </div>}
             </FormItem>
             <FormItem label={t("home.dstPath")} required error={errors.dstPath}>
-              <div className="stack">
-                {editor.dstPathList.map((path) => (
-                  <div className="row" key={path}>
-                    <span className="mono small">{path}</span>
-                    <Button size="small" variant="danger" onClick={() => setEditor({ ...editor, dstPathList: editor.dstPathList.filter((item) => item !== path) })}>
-                      {t("home.deleteDir")}
-                    </Button>
-                  </div>
-                ))}
-                <div>
-                  <Button size="small" onClick={() => setPathTarget("dst")} disabled={!editor.alistId}>
-                    {t("home.addDir")}
-                  </Button>
-                </div>
-              </div>
+              {!editor.alistId ? <span>{t("home.selectEngineFirst")}</span> : <div className="job-directory-value">
+                {editor.dstPathList.map(path => <div className="job-directory-chip" key={path}><span className="job-path job-path--target">{path}</span><Button variant="danger" size="small" onClick={() => setEditor({ ...editor, dstPathList: editor.dstPathList.filter(item => item !== path) })}>{t("home.deleteDir")}</Button></div>)}
+                <Button variant="primary" size="small" onClick={() => setPathTarget("dst")}>{t(editor.dstPathList.length ? "home.addDir" : "home.selectDir")}</Button>
+              </div>}
+            </FormItem>
+            <FormItem label={t("home.jobRemark")} htmlFor={FIELD_IDS.jobRemark}>
+              <Input
+                id={FIELD_IDS.jobRemark}
+                value={editor.remark ?? ""}
+                placeholder={t("home.jobRemarkPlaceholder")}
+                onChange={(event) => setEditor({ ...editor, remark: event.target.value })}
+              />
             </FormItem>
             <FormItem label={t("home.jobGroup")} htmlFor="job-group">
               <Select
@@ -599,7 +612,7 @@ export default function JobListPage() {
                 options={groups.map((group) => ({ label: group.name, value: group.id }))}
               />
             </FormItem>
-            <FormItem label={t("home.method")} hint={t("home.methodView")}>
+            <FormItem label={t("home.method")}>
               <Select
                 value={editor.method}
                 onChange={(event) => setEditor({ ...editor, method: Number(event.target.value) })}
@@ -611,109 +624,23 @@ export default function JobListPage() {
               />
             </FormItem>
             <FormItem label={t("home.sourceMode")} hint={t("home.sourceModeTip")}>
-              <Tabs
-                label={t("home.sourceMode")}
-                value={String(editor.sourceMode)}
-                onChange={(value) => setEditor({ ...editor, sourceMode: Number(value) })}
-                options={[
-                  { label: t("common.disabled"), value: "0" },
-                  { label: t("common.enabled"), value: "1" },
-                ]}
-              />
+              <Switch label={t("home.sourceMode")} checked={Boolean(editor.sourceMode)} onChange={checked => setEditor({ ...editor, sourceMode: checked ? 1 : 0 })} />
+            </FormItem>
+            <FormItem label={t("home.targetCache")}>
+              <Select aria-label={t("home.targetCache")} value={editor.useCacheT} onChange={event => setEditor({ ...editor, useCacheT: Number(event.target.value) })} options={[{ label: t("home.cacheEnabled"), value: 1 }, { label: t("home.cacheDisabled"), value: 0 }]} />
             </FormItem>
             <FormItem label={t("home.targetInterval")} htmlFor={FIELD_IDS.scanIntervalT} error={errors.scanIntervalT}>
-              <div className="row">
-                <Select
-                  aria-label={t("home.targetCache")}
-                  style={{ width: 140 }}
-                  value={editor.useCacheT}
-                  onChange={(event) => setEditor({ ...editor, useCacheT: Number(event.target.value) })}
-                  options={[
-                    { label: t("home.useCache"), value: 1 },
-                    { label: t("home.noCache"), value: 0 },
-                  ]}
-                />
-                <Input
-                  id={FIELD_IDS.scanIntervalT}
-                  type="number"
-                  min={0}
-                  style={{ width: 120 }}
-                  value={editor.scanIntervalT}
-                  onChange={(event) => setEditor({ ...editor, scanIntervalT: Number(event.target.value) })}
-                />
-                <span className="muted small">{t("home.second")}</span>
-              </div>
+              <div className="input-with-unit"><Input id={FIELD_IDS.scanIntervalT} type="number" min={0} value={editor.scanIntervalT} onChange={event => setEditor({ ...editor, scanIntervalT: Number(event.target.value) })} /><span>{t("home.second")}</span></div>
+            </FormItem>
+            <FormItem label={t("home.sourceCache")}>
+              <Select aria-label={t("home.sourceCache")} value={editor.useCacheS} onChange={event => setEditor({ ...editor, useCacheS: Number(event.target.value) })} options={[{ label: t("home.cacheEnabled"), value: 1 }, { label: t("home.cacheDisabled"), value: 0 }]} />
             </FormItem>
             <FormItem label={t("home.sourceInterval")} htmlFor={FIELD_IDS.scanIntervalS} error={errors.scanIntervalS}>
-              <div className="row">
-                <Select
-                  aria-label={t("home.sourceCache")}
-                  style={{ width: 140 }}
-                  value={editor.useCacheS}
-                  onChange={(event) => setEditor({ ...editor, useCacheS: Number(event.target.value) })}
-                  options={[
-                    { label: t("home.useCache"), value: 1 },
-                    { label: t("home.noCache"), value: 0 },
-                  ]}
-                />
-                <Input
-                  id={FIELD_IDS.scanIntervalS}
-                  type="number"
-                  min={0}
-                  style={{ width: 120 }}
-                  value={editor.scanIntervalS}
-                  onChange={(event) => setEditor({ ...editor, scanIntervalS: Number(event.target.value) })}
-                />
-                <span className="muted small">{t("home.second")}</span>
-              </div>
+              <div className="input-with-unit"><Input id={FIELD_IDS.scanIntervalS} type="number" min={0} value={editor.scanIntervalS} onChange={event => setEditor({ ...editor, scanIntervalS: Number(event.target.value) })} /><span>{t("home.second")}</span></div>
             </FormItem>
-            <FormItem label={t("home.callType")}>
+            <FormItem label={t("home.excludeRules")}>
               <div className="stack">
-                <Tabs
-                  label={t("home.callType")}
-                  value={String(editor.isCron)}
-                  onChange={(value) => setEditor({ ...editor, isCron: Number(value) })}
-                  options={[
-                    { label: t("home.intervalCall"), value: "0" },
-                    { label: t("home.cronCall"), value: "1" },
-                    { label: t("home.manualOnly"), value: "2" },
-                  ]}
-                />
-                {editor.isCron === 0 ? (
-                  <div className="row">
-                    <Input
-                      id="job-interval"
-                      type="number"
-                      min={1}
-                      style={{ width: 140 }}
-                      value={editor.interval ?? ""}
-                      invalid={Boolean(errors.interval)}
-                      onChange={(event) => setEditor({ ...editor, interval: event.target.value === "" ? null : Number(event.target.value) })}
-                    />
-                    <span className="muted small">{t("time.minute")}</span>
-                    {errors.interval ? <span className="ui-form-error">{errors.interval}</span> : null}
-                  </div>
-                ) : null}
-                {editor.isCron === 1 ? (
-                  <div className="row">
-                    {CRON_FIELDS.map((field) => (
-                      <label key={field.key} className="stack" style={{ width: 150 }}>
-                        <span className="small muted">{field.key}</span>
-                        <Input
-                          aria-label={field.key}
-                          placeholder={field.place}
-                          value={(editor[field.key] as string) ?? ""}
-                          onChange={(event) => setEditor({ ...editor, [field.key]: event.target.value })}
-                        />
-                      </label>
-                    ))}
-                    {errors.cron ? <p className="ui-form-error">{errors.cron}</p> : null}
-                  </div>
-                ) : null}
-              </div>
-            </FormItem>
-            <FormItem label={t("home.excludeRules")} hint={t("home.excludeSyntaxTip")}>
-              <div className="stack">
+                <div className="job-exclude-help"><span>{t("home.excludeSyntaxTip")}</span> <Button variant="text" size="small" onClick={() => setHelpTopic("exclude")}>{t("home.excludeGuide")}</Button></div>
                 {editor.excludeList.map((item) => (
                   <div className="row" key={item}>
                     <span className="mono small">{item}</span>
@@ -722,13 +649,12 @@ export default function JobListPage() {
                     </Button>
                   </div>
                 ))}
-                <div className="row">
-                  <Textarea
+                <div className="job-exclude-input">
+                  <Input
                     aria-label={t("home.excludeRules")}
                     placeholder={t("home.excludePlaceholder")}
                     value={excludeInput}
                     onChange={(event) => setExcludeInput(event.target.value)}
-                    style={{ minHeight: 60 }}
                   />
                   <Button
                     onClick={() => {
@@ -742,7 +668,7 @@ export default function JobListPage() {
                 </div>
               </div>
             </FormItem>
-            <FormItem label={t("home.fileSizeFilter")} error={errors.fileSize}>
+            <FormItem className="form-span-2" label={t("home.fileSizeFilter")} error={errors.fileSize}>
               <FileSizeRange
                 idPrefix="job-size"
                 min={editor.minFileSize}
@@ -750,16 +676,51 @@ export default function JobListPage() {
                 onChange={({ min, max }) => setEditor({ ...editor, minFileSize: min, maxFileSize: max })}
               />
             </FormItem>
-            <FormItem label={t("common.enabled")}>
-              <Select
-                value={editor.enable ? 1 : 0}
-                onChange={(event) => setEditor({ ...editor, enable: Number(event.target.value) })}
-                options={[
-                  { label: t("common.enabled"), value: 1 },
-                  { label: t("common.disabled"), value: 0 },
-                ]}
-              />
+            <FormItem label={t("home.callType")}>
+                <Select
+                  aria-label={t("home.callType")}
+                  value={String(editor.isCron)}
+                  onChange={event => setEditor({ ...editor, isCron: Number(event.target.value) })}
+                  options={[
+                    { label: t("home.intervalCall"), value: "0" },
+                    { label: t("home.cronCall"), value: "1" },
+                    { label: t("home.manualOnly"), value: "2" },
+                  ]}
+                />
             </FormItem>
+            {editor.isCron === 0 ? (
+              <FormItem label={t("home.syncInterval")} htmlFor="job-interval" error={errors.interval}>
+                  <div className="input-with-unit">
+                    <Input
+                      id="job-interval"
+                      type="number"
+                      min={1}
+                      value={editor.interval ?? ""}
+                      invalid={Boolean(errors.interval)}
+                      onChange={(event) => setEditor({ ...editor, interval: event.target.value === "" ? null : Number(event.target.value) })}
+                    />
+                    <span>{t("time.minute")}</span>
+                  </div>
+              </FormItem>
+            ) : null}
+            {editor.isCron === 0 ? <p className="job-form-tip form-span-2">{t("home.intervalTip")}</p> : null}
+            {editor.isCron === 1 ? (
+              <>
+                <FormItem label={t("common.tips")} error={errors.cron}>
+                  <Button variant="text" size="small" onClick={() => setHelpTopic("cron")}>{t("home.cronGuide")}</Button>
+                </FormItem>
+                {CRON_FIELDS.map((field) => (
+                      <FormItem key={field.key} label={field.key} htmlFor={`job-cron-${field.key}`}>
+                        <Input
+                          id={`job-cron-${field.key}`}
+                          placeholder={field.place}
+                          value={(editor[field.key] as string) ?? ""}
+                          onChange={(event) => setEditor({ ...editor, [field.key]: event.target.value })}
+                        />
+                      </FormItem>
+                ))}
+              </>
+            ) : null}
           </Form>
         ) : null}
       </Dialog>
@@ -767,6 +728,7 @@ export default function JobListPage() {
       <PathPicker
         open={pathTarget !== null}
         alistId={editor?.alistId ?? null}
+        physicalRoot={engines.find(engine => engine.id === editor?.alistId)?.engineType !== "taosync"}
         onClose={() => setPathTarget(null)}
         onSelect={(path) => {
           if (!editor) return;
@@ -783,15 +745,18 @@ export default function JobListPage() {
 
       <JobGroupsDialog open={groupsOpen} onClose={() => setGroupsOpen(false)} onChanged={refreshAll} />
       <JobLinksDialog open={linksOpen} onClose={() => setLinksOpen(false)} />
+      <Dialog open={helpTopic !== null} title={t(helpTopic === "cron" ? "home.cronGuide" : "home.excludeGuide")} onClose={() => setHelpTopic(null)} footer={<Button onClick={() => setHelpTopic(null)}>{t("common.close")}</Button>}>
+        <p>{t(helpTopic === "cron" ? "home.cronSyntaxTip" : "home.excludeSyntaxHelp")}</p>
+      </Dialog>
     </div>
   );
 }
 
 function Detail({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div>
-      <div className="small muted">{label}</div>
-      <div>{value ?? "--"}</div>
+    <div className="form-box-item">
+      <div className="form-box-item-label">{label}</div>
+      <div className="form-box-item-value">{value ?? "--"}</div>
     </div>
   );
 }

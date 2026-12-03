@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"sort"
@@ -100,6 +101,26 @@ func NewInternalClient(ctx context.Context, row Engine, provider MountProvider) 
 	}
 	sort.Strings(client.order)
 	return client, nil
+}
+
+// Close releases physical mount connections. Crypt views share these drivers.
+func (c *InternalClient) Close() error {
+	c.mutex.Lock()
+	tasks := make([]*copyTask, 0, len(c.tasks))
+	for _, task := range c.tasks {
+		tasks = append(tasks, task)
+	}
+	c.mutex.Unlock()
+	for _, task := range tasks {
+		<-task.done
+	}
+	var result error
+	for _, mount := range c.mounts {
+		if closer, ok := mount.Driver.(io.Closer); ok {
+			result = errors.Join(result, closer.Close())
+		}
+	}
+	return result
 }
 
 // User reports the built-in engine's display name.
@@ -619,8 +640,10 @@ func (c *InternalClient) CopyTaskClearSucceeded(ctx context.Context) error {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	for id, task := range c.tasks {
-		if state := task.report().State; state == TaskSucceeded || state == TaskCancelled || state == TaskFailed {
+		select {
+		case <-task.done:
 			delete(c.tasks, id)
+		default:
 		}
 	}
 	return nil
@@ -631,10 +654,12 @@ func (c *InternalClient) CopyTaskDelete(ctx context.Context, taskID string) erro
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	if task, ok := c.tasks[taskID]; ok {
-		if state := task.report().State; state == TaskWaiting || state == TaskRunning {
+		select {
+		case <-task.done:
+			delete(c.tasks, taskID)
+		default:
 			return errors.New("a running internal copy task cannot be deleted")
 		}
-		delete(c.tasks, taskID)
 	}
 	return nil
 }
@@ -645,18 +670,13 @@ func (c *InternalClient) CopyTaskCancel(ctx context.Context, taskID string) erro
 	if err != nil {
 		return err
 	}
-	task.mutex.Lock()
-	cancel := task.cancel
-	state := task.state
-	task.mutex.Unlock()
-	if state == TaskSucceeded || state == TaskFailed || state == TaskCancelled {
+	task.cancelIfSet()
+	select {
+	case <-task.done:
 		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	if cancel != nil {
-		cancel()
-	}
-	task.update(TaskCancelled, task.report().Progress, "cancelled", "")
-	return nil
 }
 
 // WaitTask blocks until a task settles or the timeout elapses.

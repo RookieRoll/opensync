@@ -59,10 +59,6 @@ echo "### notify edit with an out-of-range onlyFailed"
 $C -X POST "$B/svr/notify" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d "{\"notify\":{\"enable\":1,\"method\":0,\"params\":$(printf '%s' "$PARAMS" | sed 's/"/\\"/g' | sed 's/^/"/;s/$/"/'),\"onlyFailed\":5}}"; echo
 echo "### update info"
 $C "$B/svr/settings/update"; echo
-echo "### update check (no trust origin reachable, so checked=false)"
-$C "$B/svr/settings/update/check"; echo
-echo "### update releases (503 when no trust origin answers)"
-$C -w ' HTTP=%{http_code}' "$B/svr/settings/update/releases"; echo
 echo "### update upload without the update headers"
 $C -X POST "$B/svr/settings/update/upload" -H 'Content-Type: application/json' -H 'X-TaoSync-Update: 1' -d '{}' -w ' HTTP=%{http_code}'; echo
 echo "### storage delete"

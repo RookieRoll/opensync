@@ -582,3 +582,72 @@ func TestInterruptedDispatchIsNotReplayed(t *testing.T) {
 }
 
 func stringPointer(value string) *string { return &value }
+
+func TestCronJobLifecycleAndInvalidEdit(t *testing.T) {
+	f := newFixture(t, nil)
+	at := time.Date(2025, time.January, 6, 10, 7, 0, 0, time.UTC)
+	f.clock.Set(at)
+	service := jobs.New(f.store, f.registry)
+	payload := map[string]any{
+		"srcPath": "/src/", "dstPath": "/dst/", "alistId": int64(1),
+		"isCron": int64(1), "minute": "*/15", "day_of_week": "mon-fri",
+		"end_date": "2025-01-06T10:30:00Z",
+	}
+	created, err := service.AddJob(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created["id"].(int64)
+	status, ok := f.registry.Status(id)
+	if !ok {
+		t.Fatal("job was not registered")
+	}
+	checkNext := func(want time.Time) {
+		t.Helper()
+		if got := status.Trigger().Next; !got.Equal(want) {
+			t.Fatalf("next = %v, want %v", got, want)
+		}
+	}
+	first := at.Add(8 * time.Minute)
+	last := first.Add(15 * time.Minute)
+	checkNext(first)
+
+	payload["id"] = id
+	payload["minute"] = "*/0"
+	if _, err := service.EditJob(payload); err == nil {
+		t.Fatal("invalid edit succeeded")
+	}
+	stored, err := f.store.JobByID(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Minute == nil || *stored.Minute != "*/15" {
+		t.Fatalf("stored cron changed after rejected edit: %v", stored.Minute)
+	}
+	checkNext(first)
+
+	if err := service.PauseJob(id); err != nil {
+		t.Fatal(err)
+	}
+	checkNext(time.Time{})
+	if err := service.ContinueJob(id); err != nil {
+		t.Fatal(err)
+	}
+	checkNext(first)
+
+	f.clock.Set(first)
+	if len(f.registry.DueJobs()) != 1 {
+		t.Fatal("first occurrence did not become due")
+	}
+	f.registry.AdvanceTrigger(id)
+	checkNext(last)
+	f.clock.Set(last)
+	if len(f.registry.DueJobs()) != 1 {
+		t.Fatal("inclusive end occurrence did not become due")
+	}
+	f.registry.AdvanceTrigger(id)
+	checkNext(time.Time{})
+	if len(f.registry.DueJobs()) != 0 {
+		t.Fatal("exhausted schedule remained due")
+	}
+}

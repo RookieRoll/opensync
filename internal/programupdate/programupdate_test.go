@@ -10,14 +10,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
+
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // A published digest must be a full SHA-256, so the fixtures use real ones.
@@ -50,71 +47,6 @@ func serviceWithDocuments(documents map[string]string) *Service {
 	return service
 }
 
-func TestCheckReportsUpdateFromLatestJSON(t *testing.T) {
-	service := serviceWithDocuments(map[string]string{
-		"/latest.json": latestJSON("1.1.0", [][3]string{{"1.1.0", "linux-amd64", goodDigest}}),
-	})
-	result := service.Check(context.Background())
-	if result["checked"] != true || result["latestVersion"] != "1.1.0" || result["hasUpdate"] != true {
-		t.Fatalf("check = %v", result)
-	}
-}
-
-func TestCheckReportsUncheckedWhenNoOriginAnswers(t *testing.T) {
-	service := serviceWithDocuments(map[string]string{})
-	result := service.Check(context.Background())
-	if result["checked"] != false || result["latestVersion"] != nil || result["hasUpdate"] != false {
-		t.Fatalf("check = %v", result)
-	}
-	if result["currentVersion"] != "1.0.0" {
-		t.Fatalf("currentVersion = %v", result["currentVersion"])
-	}
-}
-
-func TestReleasesFailsAsTrustUnavailable(t *testing.T) {
-	service := serviceWithDocuments(map[string]string{})
-	_, err := service.Releases(context.Background())
-	if err == nil || keyOf(err) != "update_trust_unavailable" {
-		t.Fatalf("error = %v", err)
-	}
-}
-
-func TestCatalogAndSelection(t *testing.T) {
-	service := serviceWithDocuments(map[string]string{
-		"/latest.json": latestJSON("1.1.0", [][3]string{{"1.1.0", "linux-amd64", goodDigest}}),
-	})
-	catalog, err := service.Releases(context.Background())
-	if err != nil {
-		t.Fatalf("releases: %v", err)
-	}
-	if catalog["target"] != "linux-amd64" || catalog["latestVersion"] != "1.1.0" {
-		t.Fatalf("catalog = %v", catalog)
-	}
-	versions, _ := catalog["versions"].([]map[string]any)
-	if len(versions) != 1 || versions[0]["isLatestStable"] != true {
-		t.Fatalf("versions = %v", versions)
-	}
-	sources, _ := versions[0]["sources"].([]map[string]any)
-	if len(sources) == 0 || !strings.Contains(stringOf(sources[0]["url"]), "1.1.0") {
-		t.Fatalf("sources = %v", sources)
-	}
-
-	if _, _, _, err := Select(catalog, "latest", "auto"); err != nil {
-		t.Fatalf("select latest: %v", err)
-	}
-	if _, _, _, err := Select(catalog, "1.0.0", "auto"); keyOf(err) != "update_already_running" {
-		t.Fatalf("select current = %v", keyOf(err))
-	}
-	if _, _, _, err := Select(catalog, "2.0.0", "auto"); keyOf(err) != "update_version_unavailable" {
-		t.Fatalf("select unknown = %v", keyOf(err))
-	}
-	if _, _, _, err := Select(catalog, "latest", "no-such-mirror"); keyOf(err) != "update_source_unavailable" {
-		t.Fatalf("select source = %v", keyOf(err))
-	}
-}
-
-// TestVerifyDigestRequiresThisTargetAndThisDigest covers the three failure paths
-// the release rules depend on: wrong architecture, wrong digest, missing row.
 func TestVerifyDigestRequiresThisTargetAndThisDigest(t *testing.T) {
 	service := serviceWithDocuments(map[string]string{
 		"/latest.json":   latestJSON("1.1.0", [][3]string{{"1.1.0", "linux-amd64", goodDigest}}),
@@ -249,7 +181,7 @@ func TestInstallVerifiedRollsBackWhenTheMarkerCannotBeWritten(t *testing.T) {
 		t.Fatal("a failed install must not leave an executable behind")
 	}
 }
-func TestOnlineTrustUsesOnlySelectedChannel(t *testing.T) {
+func TestVersionSpecificTrustUsesOnlySelectedChannel(t *testing.T) {
 	for _, tc := range []struct{ version, manifest string }{
 		{"v2.0.0", ""}, {"v1.5.0", "/auth.json"}, {"v2.1.0-dev-build1", "/auth-dev.json"},
 	} {
@@ -276,36 +208,10 @@ func TestOnlineTrustUsesOnlySelectedChannel(t *testing.T) {
 	}
 }
 
-func TestAutoMirrorRequiresAPackageByte(t *testing.T) {
-	slowCanceled := make(chan struct{})
-	slowStarted := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Range") != "bytes=0-0" {
-			t.Error("probe must request a single byte")
-		}
-		switch r.URL.Path {
-		case "/slow":
-			close(slowStarted)
-			<-r.Context().Done()
-			close(slowCanceled)
-		case "/html":
-			w.Header().Set("Content-Type", "text/html")
-			_, _ = io.WriteString(w, "<html>")
-		case "/ok":
-			<-slowStarted
-			w.WriteHeader(http.StatusPartialContent)
-			_, _ = w.Write([]byte{1})
-		}
-	}))
-	defer server.Close()
-	svc := New(Options{Client: server.Client()})
-	winner, latency, err := svc.fastestSource(context.Background(), []map[string]any{{"url": server.URL + "/slow"}, {"url": server.URL + "/html"}, {"url": server.URL + "/ok"}})
-	if err != nil || winner["url"] != server.URL+"/ok" || latency < 1 {
-		t.Fatalf("winner=%v latency=%d err=%v", winner, latency, err)
+func keyOf(err error) string {
+	var keyed interface{ LocaleKey() string }
+	if errors.As(err, &keyed) {
+		return keyed.LocaleKey()
 	}
-	select {
-	case <-slowCanceled:
-	case <-time.After(time.Second):
-		t.Fatal("unused probe still running")
-	}
+	return err.Error()
 }

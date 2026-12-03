@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { delNotify, getNotifyList, postAddNotify, putEditNotify, putEnableNotify } from "@/api/notify";
+import { delNotify, getNotifyList, postAddNotify, postTestNotify, putEditNotify, putEnableNotify } from "@/api/notify";
 import notifyMethod, { notifyMethodKeys } from "@/utils/notifyMethod";
-import { Button, Checkbox, Dialog, Form, FormItem, Input, Select, Switch, Table, Tag, Textarea, confirm, focusFirstInvalid, message, type Column } from "@/ui";
+import { Button, Dialog, Form, FormItem, Icon, Input, Select, Switch, Tag, Textarea, confirm, focusFirstInvalid, message } from "@/ui";
 import { t } from "@/i18n";
 
 interface NotifyRow {
@@ -24,13 +24,13 @@ const emptyParamsFor = (method: number): Record<string, any> => {
     case 2:
       return { url: "", notSendNull: false };
     case 3:
-      return { corpid: "", agentid: "", corpsecret: "", notSendNull: false };
+      return { corpid: "", agentid: "", corpsecret: "", touser: "@all", notSendNull: false };
     case 4:
       return { url: "", notSendNull: false };
     case 5:
-      return { url: "", method: "POST", contentType: "application/json", headers: "", body: "" };
+      return { url: "", method: "POST", contentType: "application/json", headers: "", body: '{\n  "title": "$title",\n  "content": "$content"\n}' };
     case 6:
-      return { push: "", isArchive: 1, group: "", sound: "", icon: "", level: "", url: "" };
+      return { push: "", isArchive: 1, group: "opensync", sound: "", icon: "", level: "active", url: "" };
     case 7:
       return { token: "", topic: "", template: "html", channel: "wechat", webhook: "", callbackUrl: "", to: "" };
     default:
@@ -55,9 +55,25 @@ const FIELD_IDS: Record<string, string> = {
   sendKey: "notify-send-key",
   corpid: "notify-corpid",
   token: "notify-token",
-  push: "notify-bark-push",
-  pushkey: "notify-pushdeer-key",
+  push: "notify-push",
+  pushkey: "notify-pushkey",
+  agentid: "notify-agentid",
+  corpsecret: "notify-corpsecret",
+  titleName: "notify-titleName",
+  contentName: "notify-contentName",
 };
+
+function providerHint(method: number) {
+  if (method < 1 || method > 4) return undefined;
+  const links: Record<string, string> = method === 1 ? { serverChanT: "https://sct.ftqq.com/", serverChan3: "https://sc3.ft07.com/" } : {
+    configGuide: ["", "", "https://open.dingtalk.com/document/orgapp/custom-bot-creation-and-installation", "https://sct.ftqq.com/forward", "https://open.larksuite.com/document/client-docs/bot-v3/add-custom-bot"][method],
+  };
+  const key = ["", "serverChanTip", "dingTalkTip", "weComTip", "larkTip"][method];
+  return t(`notify.${key}`).split(/(\{\w+\})/).map((part, index) => {
+    const name = part.slice(1, -1);
+    return links[name] ? <a key={index} href={links[name]} target="_blank" rel="noopener noreferrer">{t(`notify.${name}`)}</a> : part;
+  });
+}
 
 export default function NotifyPage() {
   const [rows, setRows] = useState<NotifyRow[]>([]);
@@ -100,15 +116,9 @@ export default function NotifyPage() {
 
   const validate = () => {
     const next: Record<string, string | undefined> = {};
-    const method = draft?.method ?? 0;
-    if (method === 0 || method === 2 || method === 4 || method === 5) {
-      if (!String(params.url ?? "").trim()) next.url = t("engine.addressRule");
+    for (const [key, label] of Object.entries(requiredFields)) {
+      if (!String(params[key] ?? "").trim()) next[key] = t(label);
     }
-    if (method === 1 && !String(params.sendKey ?? "").trim()) next.sendKey = t("notify.sendKey");
-    if (method === 3 && !String(params.corpid ?? "").trim()) next.corpid = t("notify.corpid");
-    if (method === 6 && !String(params.push ?? "").trim()) next.push = t("notify.barkPush");
-    if (method === 7 && !String(params.token ?? "").trim()) next.token = t("notify.pushPlusToken");
-    if (method === 8 && !String(params.pushkey ?? "").trim()) next.pushkey = t("notify.pushDeerKey");
     setErrors(next);
     return Object.keys(next).length === 0 ? null : next;
   };
@@ -145,9 +155,13 @@ export default function NotifyPage() {
       focusFirstInvalid(FIELD_IDS, invalid);
       return;
     }
+    await testNotification({ ...draft, params: JSON.stringify(params) });
+  };
+
+  const testNotification = async (row: NotifyRow) => {
     setTesting(true);
     try {
-      await postAddNotify(payloadFor(draft));
+      await postTestNotify({ ...row, params: typeof row.params === "string" ? row.params : JSON.stringify(row.params) });
       message.success(t("notify.testSent"));
     } catch {
       /* reported globally */
@@ -176,38 +190,20 @@ export default function NotifyPage() {
     }
   };
 
-  const columns: Column<NotifyRow>[] = [
-    { key: "remark", title: t("notify.remark"), render: (row) => row.remark || `#${row.id}` },
-    { key: "method", title: t("notify.method"), render: (row) => <Tag>{notifyMethod(row.method)}</Tag> },
-    { key: "onlyFailed", title: t("notify.onlyFailed"), render: (row) => (row.onlyFailed ? t("common.enabled") : t("common.disabled")) },
-    {
-      key: "enable",
-      title: t("common.enabled"),
-      render: (row) => <Switch label={t("common.enabled")} checked={Boolean(row.enable)} onChange={() => toggle(row)} />,
-    },
-    {
-      key: "operate",
-      title: t("common.operate"),
-      render: (row) => (
-        <div className="row">
-          <Button size="small" onClick={() => openEditor(row)}>
-            {t("common.edit")}
-          </Button>
-          <Button size="small" variant="danger" onClick={() => remove(row)}>
-            {t("common.delete")}
-          </Button>
-        </div>
-      ),
-    },
-  ];
-
   const method = draft?.method ?? 0;
+  const requiredFields: Record<string, string> = [
+    { url: "notify.requestUrl", titleName: "notify.titleName", ...(params.needContent ? { contentName: "notify.contentName" } : {}) },
+    { sendKey: "notify.sendKey" }, { url: "notify.webhook" },
+    { corpid: "notify.corpid", agentid: "notify.agentid", corpsecret: "notify.corpsecret" },
+    { url: "notify.webhook" }, { url: "notify.requestUrl" }, { push: "notify.barkPush" }, { token: "notify.pushPlusToken" }, { pushkey: "notify.pushDeerKey" },
+  ][method];
 
   const text = (label: string, key: string, type = "text") => (
-    <FormItem key={key} label={label} htmlFor={`notify-${key}`} error={errors[key]}>
+    <FormItem key={key} label={label} htmlFor={`notify-${key}`} required={Boolean(requiredFields[key])} error={errors[key]}>
       <Input
         id={`notify-${key}`}
         type={type}
+        placeholder={requiredFields[key] ? label : t("notify.optional")}
         value={params[key] ?? ""}
         invalid={Boolean(errors[key])}
         onChange={(event) => setParam(key, event.target.value)}
@@ -223,25 +219,28 @@ export default function NotifyPage() {
 
   return (
     <div className="stack">
-      <div className="card">
-        <div className="row row--between">
-          <h1 className="card__title" style={{ margin: 0 }}>
-            {t("menu.notify")}
-          </h1>
-          <div className="row">
-            <Button size="small" variant="success" onClick={() => openEditor()}>
-              {t("notify.add")}
-            </Button>
-            <Button size="small" onClick={load}>
-              {t("common.refresh")}
-            </Button>
-          </div>
-        </div>
+      <div className="notify-cards">
+        {rows.map(row => (
+          <article className="card notify-card" key={row.id}>
+            <div className="notify-card__heading">
+              {row.method === 5 ? <Icon name="link" /> : <img src={`/notify/${row.method}.png`} alt="" width="60" height="60" />}
+              <div><h2>{row.remark || notifyMethod(row.method)}</h2>{row.remark ? <span className="muted small">{notifyMethod(row.method)}</span> : null}<div className={`notify-card__status ${row.enable ? "is-enabled" : "is-disabled"}`}>{t(row.enable ? "notify.enabled" : "notify.disabled")}</div></div>
+            </div>
+            <div className="row row--end">
+              <Button variant="primary" size="small" onClick={() => openEditor(row)}>{t("common.edit")}</Button>
+              <Button variant={row.enable ? "warning" : "success"} size="small" onClick={() => toggle(row)}>{t(row.enable ? "common.disable" : "common.enable")}</Button>
+              <Button variant="primary" size="small" loading={testing} onClick={() => testNotification(row)}>{t("common.test")}</Button>
+              <Button variant="danger" size="small" onClick={() => remove(row)}>{t("common.delete")}</Button>
+            </div>
+          </article>
+        ))}
+        <button type="button" className="workspace-add-card notify-empty-card" onClick={() => openEditor()}>
+          {rows.length === 0 ? t("notify.empty") : t("notify.add")}
+        </button>
       </div>
 
-      <Table columns={columns} data={rows} rowKey={(row) => row.id as number} empty={t("notify.empty")} />
-
       <Dialog
+        className="notify-editor-dialog"
         open={draft !== null}
         title={draft?.id ? t("notify.edit") : t("notify.add")}
         onClose={() => setDraft(null)}
@@ -249,21 +248,27 @@ export default function NotifyPage() {
         footer={
           <>
             <Button onClick={() => setDraft(null)}>{t("common.cancel")}</Button>
-            <Button loading={testing} onClick={sendTest}>
-              {t("notify.testSent") === "" ? t("common.test") : t("common.test")}
+            <Button variant="success" loading={testing} onClick={sendTest}>
+              {t("common.test")}
             </Button>
             <Button variant="primary" loading={busy} onClick={save}>
-              {t("common.save")}
+              {t("common.confirm")}
             </Button>
           </>
         }
       >
         {draft ? (
           <Form>
-            <FormItem label={t("notify.remark")} htmlFor="notify-remark">
-              <Input id="notify-remark" value={draft.remark} onChange={(event) => setDraft({ ...draft, remark: event.target.value })} />
+            <FormItem label={t("common.enabled")} htmlFor="notify-enable">
+              <Switch id="notify-enable" label={t("common.enabled")} checked={Boolean(draft.enable)} onChange={(checked) => setDraft({ ...draft, enable: checked ? 1 : 0 })} />
             </FormItem>
-            <FormItem label={t("notify.method")} htmlFor="notify-method">
+            <FormItem label={t("notify.onlyFailed")} htmlFor="notify-only-failed">
+              <Switch id="notify-only-failed" label={t("notify.onlyFailed")} checked={Boolean(draft.onlyFailed)} onChange={(checked) => setDraft({ ...draft, onlyFailed: checked ? 1 : 0 })} />
+            </FormItem>
+            <FormItem label={t("notify.remark")} htmlFor="notify-remark">
+              <Input id="notify-remark" placeholder={t("notify.optional")} value={draft.remark} onChange={(event) => setDraft({ ...draft, remark: event.target.value })} />
+            </FormItem>
+            <FormItem label={t("notify.method")} htmlFor="notify-method" hint={providerHint(method)}>
               <Select
                 id="notify-method"
                 value={draft.method}
@@ -271,18 +276,13 @@ export default function NotifyPage() {
                   const next = Number(event.target.value);
                   setDraft({ ...draft, method: next });
                   setParams(emptyParamsFor(next));
+                  setErrors({});
                 }}
                 options={notifyMethodKeys.map((key, index) => ({ label: t(key), value: index }))}
               />
             </FormItem>
-            <FormItem label={t("common.enabled")} htmlFor="notify-enable">
-              <Switch id="notify-enable" label={t("common.enabled")} checked={Boolean(draft.enable)} onChange={(checked) => setDraft({ ...draft, enable: checked ? 1 : 0 })} />
-            </FormItem>
-            <FormItem label={t("notify.onlyFailed")} htmlFor="notify-only-failed">
-              <Checkbox id="notify-only-failed" label={t("notify.onlyFailed")} checked={Boolean(draft.onlyFailed)} onChange={(checked) => setDraft({ ...draft, onlyFailed: checked ? 1 : 0 })} />
-            </FormItem>
 
-            {method === 0 ? (
+            {method === 0 || method === 5 ? (
               <>
                 {text(t("notify.requestUrl"), "url")}
                 <FormItem label={t("notify.requestMethod")} htmlFor="notify-method-http">
@@ -290,10 +290,10 @@ export default function NotifyPage() {
                     id="notify-method-http"
                     value={params.method ?? "POST"}
                     onChange={(event) => setParam("method", event.target.value)}
-                    options={["GET", "POST", "PUT"].map((value) => ({ label: value, value }))}
+                    options={(method === 5 ? ["POST", "PUT", "GET", "PATCH", "DELETE", "HEAD"] : ["POST", "PUT", "GET"]).map((value) => ({ label: value, value }))}
                   />
                 </FormItem>
-                <FormItem label={t("notify.contentType")} htmlFor="notify-content-type">
+                {method === 5 || params.method !== "GET" ? <FormItem label={t("notify.contentType")} htmlFor="notify-content-type">
                   <Select
                     id="notify-content-type"
                     value={params.contentType ?? "application/json"}
@@ -301,13 +301,18 @@ export default function NotifyPage() {
                     options={[
                       { label: "application/json", value: "application/json" },
                       { label: "application/x-www-form-urlencoded", value: "application/x-www-form-urlencoded" },
+                      ...(method === 5 ? [{ label: "text/plain", value: "text/plain" }] : []),
                     ]}
                   />
-                </FormItem>
-                {text(t("notify.titleName"), "titleName")}
-                {text(t("notify.contentName"), "contentName")}
-                {flag(t("notify.needContent"), "needContent")}
-                {flag(t("notify.notSendNull"), "notSendNull")}
+                </FormItem> : null}
+                {method === 0 ? <>
+                  {text(t("notify.titleName"), "titleName")}
+                  <FormItem label={t("notify.needContent")} htmlFor="notify-need-content"><Select id="notify-need-content" value={params.needContent ? "1" : "0"} onChange={event => setParam("needContent", event.target.value === "1")} options={[{ label: t("notify.need"), value: "1" }, { label: t("notify.notNeed"), value: "0" }]} /></FormItem>
+                  {params.needContent ? text(t("notify.contentName"), "contentName") : null}
+                </> : <>
+                  <FormItem label={t("notify.requestHeaders")} htmlFor="notify-headers"><Textarea id="notify-headers" rows={3} value={params.headers ?? ""} placeholder={t("notify.headersPlaceholder")} onChange={event => setParam("headers", event.target.value)} /></FormItem>
+                  <FormItem label={t("notify.requestBody")} htmlFor="notify-body"><Textarea id="notify-body" rows={7} value={params.body ?? ""} placeholder={t("notify.bodyPlaceholder")} onChange={event => setParam("body", event.target.value)} /></FormItem>
+                </>}
               </>
             ) : null}
 
@@ -319,18 +324,6 @@ export default function NotifyPage() {
                 {text(t("notify.agentid"), "agentid")}
                 {text(t("notify.corpsecret"), "corpsecret", "password")}
                 {text(t("notify.touser"), "touser")}
-                {flag(t("notify.notSendNull"), "notSendNull")}
-              </>
-            ) : null}
-            {method === 5 ? (
-              <>
-                {text(t("notify.requestUrl"), "url")}
-                <FormItem label={t("notify.requestHeaders")} htmlFor="notify-headers">
-                  <Textarea id="notify-headers" value={params.headers ?? ""} placeholder={t("notify.headersPlaceholder")} onChange={(event) => setParam("headers", event.target.value)} />
-                </FormItem>
-                <FormItem label={t("notify.requestBody")} htmlFor="notify-body">
-                  <Textarea id="notify-body" value={params.body ?? ""} placeholder={t("notify.bodyPlaceholder")} onChange={(event) => setParam("body", event.target.value)} />
-                </FormItem>
               </>
             ) : null}
             {method === 6 ? (
@@ -339,15 +332,20 @@ export default function NotifyPage() {
                 {text(t("notify.bark_group"), "group")}
                 {text(t("notify.bark_sound"), "sound")}
                 {text(t("notify.bark_icon"), "icon")}
-                {text(t("notify.bark_level"), "level")}
                 {text(t("notify.bark_url"), "url")}
+                <FormItem label={t("notify.bark_level")}><Select aria-label={t("notify.bark_level")} value={params.level || "active"} options={["passive", "active", "timeSensitive", "critical"].map(value => ({ label: t(`notify.barkLevels.${value}`), value }))} onChange={event => setParam("level", event.target.value)} /></FormItem>
+                <FormItem label={t("notify.bark_isArchive")}><Switch label={t("notify.bark_isArchive")} checked={Boolean(params.isArchive)} onChange={checked => setParam("isArchive", checked ? 1 : 0)} /></FormItem>
               </>
             ) : null}
             {method === 7 ? (
               <>
                 {text(t("notify.pushPlusToken"), "token", "password")}
                 {text(t("notify.pushPlusTopic"), "topic")}
+                <FormItem label={t("notify.pushPlusTemplate")} htmlFor="notify-template"><Select id="notify-template" value={params.template || "html"} options={["html", "txt", "json", "markdown", "cloudMonitor", "jenkins", "route", "pay"].map(value => ({ label: value, value }))} onChange={event => setParam("template", event.target.value)} /></FormItem>
+                <FormItem label={t("notify.pushPlusChannel")}><Select aria-label={t("notify.pushPlusChannel")} value={params.channel || "wechat"} options={["wechat", "webhook", "cp", "mail", "sms"].map(value => ({ label: t(`notify.pushPlusChannels.${value}`), value }))} onChange={event => setParam("channel", event.target.value)} /></FormItem>
                 {text(t("notify.pushPlusWebhook"), "webhook")}
+                {text(t("notify.pushPlusCallback"), "callbackUrl")}
+                {text(t("notify.pushPlusTo"), "to")}
               </>
             ) : null}
             {method === 8 ? (
@@ -356,6 +354,7 @@ export default function NotifyPage() {
                 {text(t("notify.pushDeerUrl"), "url")}
               </>
             ) : null}
+            {flag(t("notify.notSendNull"), "notSendNull")}
           </Form>
         ) : null}
       </Dialog>

@@ -65,7 +65,8 @@ function interpolate(template: string, params?: Record<string, unknown>) {
 export function translate(key: string, params?: Record<string, unknown>): string {
   const value = lookup(LANGS[currentLocale].value, key) ?? lookup(LANGS["zh-CN"].value, key);
   if (typeof value === "string") {
-    return interpolate(value, params);
+    const forms = params?.count != null ? value.split(" | ") : [value];
+    return interpolate(forms.length === 2 ? forms[Number(params?.count) === 1 ? 0 : 1] : value, params);
   }
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);

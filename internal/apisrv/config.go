@@ -13,7 +13,6 @@ type ServerConfig struct {
 }
 type Config struct {
 	Server              ServerConfig
-	StatsDatabase       string
 	ReleaseMetadataPath string
 }
 
@@ -29,7 +28,6 @@ func LoadConfig(path string) (Config, error) {
 	}
 	config.Server = document.Server
 	directory := filepath.Dir(path)
-	config.StatsDatabase = filepath.Join(directory, "sync-stats.db")
 	config.ReleaseMetadataPath = filepath.Join(directory, "release-metadata")
 	return config, nil
 }

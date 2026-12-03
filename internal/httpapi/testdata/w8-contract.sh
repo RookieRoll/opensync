@@ -27,11 +27,5 @@ echo "## GET /svr/notify"
 $C "$B/svr/notify"; echo
 echo "## GET /svr/settings/update"
 $C "$B/svr/settings/update"; echo
-echo "## GET /svr/settings/update/online"
-$C "$B/svr/settings/update/online"; echo
-echo "## POST /svr/settings/update/online WITHOUT header"
-$C -X POST "$B/svr/settings/update/online" -H 'Content-Type: application/json' -d '{}' -w ' HTTP=%{http_code}'; echo
-echo "## POST /svr/settings/update/online WITH header (unsupported build)"
-$C -X POST "$B/svr/settings/update/online" -H 'Content-Type: application/json' -H 'X-TaoSync-Update: 1' -d '{}' -w ' HTTP=%{http_code}'; echo
 kill $SRV 2>/dev/null
 echo "## server log tail"; tail -2 "$W/s.log"

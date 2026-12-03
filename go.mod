@@ -7,6 +7,7 @@ require (
 	github.com/fclairamb/ftpserverlib v0.26.1-0.20250709223522-4a925d79caf6
 	github.com/jlaffaye/ftp v0.2.4
 	github.com/pkg/sftp v1.13.11
+	github.com/robfig/cron/v3 v3.0.1
 
 	github.com/spf13/afero v1.15.0
 	golang.org/x/crypto v0.59.0

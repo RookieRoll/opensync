@@ -4,16 +4,13 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LANGS, setLocale, t, useLocale } from "@/i18n";
 import { useSession } from "@/session";
 import { useColorScheme } from "@/theme";
-import { Button, Input, Dialog, Form, FormItem, message, focusFirstInvalid } from "@/ui";
+import { Button, Input, Dialog, Form, FormItem, Icon, message, focusFirstInvalid, type IconName } from "@/ui";
 import { logout, putUser } from "@/api/user";
 import { clearRememberedLogin, updateRememberedUserName } from "@/utils/loginRemember";
 
 export function BrandIcon() {
   return (
-    <svg className="brand-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="2" y="4" width="20" height="16" rx="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M7 9h10M7 13h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
+    <img className="brand-icon" src="/logo.png" alt="" width="36" height="36" />
   );
 }
 
@@ -21,7 +18,7 @@ export function GithubLink() {
   return (
     <a
       className="ui-button ui-button--text"
-      href="https://github.com/RookieRoll/taosync"
+      href="https://github.com/RookieRoll/opensync"
       target="_blank"
       rel="noreferrer noopener"
       aria-label={t("header.github")}
@@ -38,8 +35,7 @@ export function LocaleSelect() {
   const locale = useLocale();
   return (
     <select
-      className="ui-input ui-select"
-      style={{ width: 110 }}
+      className="ui-input ui-select header-locale"
       aria-label={t("a11y.language")}
       value={locale}
       onChange={(event) => setLocale(event.target.value as keyof typeof LANGS)}
@@ -56,8 +52,8 @@ export function LocaleSelect() {
 export function ThemeToggle() {
   const { isDark, toggle } = useColorScheme();
   return (
-    <Button variant="text" aria-label={t("a11y.theme")} title={t("a11y.theme")} onClick={toggle}>
-      {isDark ? "🌙" : "☀️"}
+    <Button className="theme-toggle" variant="text" aria-label={t("a11y.theme")} title={t("a11y.theme")} onClick={toggle}>
+      <Icon name={isDark ? "moon" : "sunny"} />
     </Button>
   );
 }
@@ -137,7 +133,9 @@ function UserMenu() {
   return (
     <div className="ui-tooltip" ref={containerRef} style={{ position: "relative" }}>
       <Button variant="text" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <Icon name="user" />
         {String(user?.userName ?? "")}
+        <Icon name="down" />
       </Button>
       {open ? (
         <div
@@ -169,6 +167,7 @@ function UserMenu() {
       ) : null}
 
       <Dialog
+        className={`account-dialog${dialog === "name" ? " account-dialog--name" : ""}`}
         open={dialog !== null}
         title={dialog === "name" ? t("header.setUserName") : t("header.setPwd")}
         onClose={() => setDialog(null)}
@@ -177,7 +176,7 @@ function UserMenu() {
           <>
             <Button onClick={() => setDialog(null)}>{t("common.cancel")}</Button>
             <Button variant="primary" loading={saving} onClick={() => dialog && submit(dialog)}>
-              {t("common.save")}
+              {t("common.confirm")}
             </Button>
           </>
         }
@@ -201,6 +200,7 @@ function UserMenu() {
                   id="user-old-passwd"
                   type="password"
                   name="current-password"
+                  placeholder={t("user.oldPasswd")}
                   autoComplete="current-password"
                   value={values.oldPasswd}
                   invalid={Boolean(errors.oldPasswd)}
@@ -212,6 +212,7 @@ function UserMenu() {
                   id="user-passwd"
                   type="password"
                   name="new-password"
+                  placeholder={t("user.newPasswd")}
                   autoComplete="new-password"
                   value={values.passwd}
                   invalid={Boolean(errors.passwd)}
@@ -223,6 +224,7 @@ function UserMenu() {
                   id="user-passwd2"
                   type="password"
                   name="new-password2"
+                  placeholder={t("user.newPasswd2")}
                   autoComplete="new-password"
                   value={values.passwd2}
                   invalid={Boolean(errors.passwd2)}
@@ -259,10 +261,10 @@ export function AppHeader() {
 export function AppAside({ collapsed, onToggleCollapse }: { collapsed: boolean; onToggleCollapse: () => void }) {
   const pathname = useLocation().pathname || "/";
   const items = [
-    { to: "/home", label: t("menu.home") },
-    { to: "/engine", label: t("menu.engine") },
-    { to: "/notify", label: t("menu.notify") },
-    { to: "/setting", label: t("menu.setting") },
+    { to: "/home", label: t("menu.home"), icon: "monitor" },
+    { to: "/engine", label: t("menu.engine"), icon: "folder" },
+    { to: "/notify", label: t("menu.notify"), icon: "bell" },
+    { to: "/setting", label: t("menu.setting"), icon: "setting" },
   ];
   return (
     <nav className={`app-left${collapsed ? " left-collapse" : ""}`} aria-label={t("menu.home")}>
@@ -271,7 +273,7 @@ export function AppAside({ collapsed, onToggleCollapse }: { collapsed: boolean; 
           const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
           return (
             <Link key={item.to} className={`nav-item${active ? " is-active" : ""}`} to={item.to} aria-current={active ? "page" : undefined}>
-              <span aria-hidden="true">{item.to === "/home" ? "▦" : item.to === "/engine" ? "🗄" : item.to === "/notify" ? "🔔" : "⚙"}</span>
+              <Icon name={item.icon as IconName} />
               <span className="nav-item__label">{item.label}</span>
             </Link>
           );
@@ -285,7 +287,7 @@ export function AppAside({ collapsed, onToggleCollapse }: { collapsed: boolean; 
           aria-expanded={!collapsed}
           onClick={onToggleCollapse}
         >
-          {collapsed ? "»" : "«"}
+          <Icon name={collapsed ? "expand" : "fold"} />
         </button>
       </div>
     </nav>

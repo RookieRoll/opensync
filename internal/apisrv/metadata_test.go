@@ -1,7 +1,6 @@
 package apisrv
 
 import (
-	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -146,7 +145,6 @@ func TestPublishedMetadataChannels(t *testing.T) {
 func TestRetiredRegistryLeavesLegacyDatabaseAlone(t *testing.T) {
 	stable, dev, latest := publishedMetadata(t)
 	config := testConfig(t)
-	config.StatsDatabase = copyFixture(t, "legacy-sync-stats.db")
 	config.ReleaseMetadataPath = releaseMetadataDir(t, stable, dev, latest)
 	legacyRegistry := copyFixture(t, "legacy-trust.db")
 	before, err := os.ReadFile(legacyRegistry)
@@ -156,18 +154,6 @@ func TestRetiredRegistryLeavesLegacyDatabaseAlone(t *testing.T) {
 	_, httpServer := newTestServer(t, config)
 	client := httpServer.Client()
 
-	stats := do(t, client, http.MethodGet, httpServer.URL+"/v1/stats", "", nil)
-	if stats.StatusCode != http.StatusOK || stats.Header.Get("Access-Control-Allow-Origin") != "*" {
-		t.Fatalf("stats = %d", stats.StatusCode)
-	}
-	totals := map[string]string{}
-	if err := json.Unmarshal([]byte(readBody(t, stats)), &totals); err != nil {
-		t.Fatal(err)
-	}
-	if totals["files"] != "123456789012345678901234567890" ||
-		totals["bytes"] != "98765432109876543210987654321098765" {
-		t.Fatalf("legacy totals = %v", totals)
-	}
 	if rows := manifestRows(t, readBody(t, do(t, client, http.MethodGet, httpServer.URL+"/auth.json", "", nil))); len(rows) != 3 {
 		t.Fatalf("stable manifest = %+v", rows)
 	}

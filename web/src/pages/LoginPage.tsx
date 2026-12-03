@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { BrandIcon, LocaleSelect, ThemeToggle } from "@/components/BrandAndHeader";
-import { Button, Checkbox, Dialog, Form, FormItem, Input, focusFirstInvalid, message } from "@/ui";
+import { Button, Checkbox, Dialog, Form, FormItem, Icon, Input, focusFirstInvalid, message } from "@/ui";
 import { login, resetPwd } from "@/api/user";
 import { useSession } from "@/session";
 import { t } from "@/i18n";
@@ -75,7 +75,7 @@ export default function LoginPage() {
     else if (resetForm.passwd2 !== resetForm.passwd) next.newPasswd2 = t("login.newPasswd2Error");
     setResetErrors(next);
     if (Object.keys(next).length) {
-      focusFirstInvalid(FIELD_IDS, next);
+      focusFirstInvalid({ ...FIELD_IDS, userName: "reset-username" }, next);
       return;
     }
     setLoading(true);
@@ -96,11 +96,11 @@ export default function LoginPage() {
 
   return (
     <div className="login-page" style={{ backgroundImage: `url(${loginBackground})` }}>
+      <div className="login-card">
       <div className="login-topbar">
         <LocaleSelect />
         <ThemeToggle />
       </div>
-      <div className="login-card">
         <div className="logo-box">
           <BrandIcon />
           <span>{t("title")}</span>
@@ -109,6 +109,7 @@ export default function LoginPage() {
         <form method="post" onSubmit={submit} noValidate>
           <Form>
             <FormItem label={t("login.userNameLabel")} htmlFor={FIELD_IDS.userName} error={errors.userName}>
+              <div className="login-input"><Icon name="user" />
               <Input
                 id={FIELD_IDS.userName}
                 name="username"
@@ -120,8 +121,10 @@ export default function LoginPage() {
                 invalid={Boolean(errors.userName)}
                 onChange={(event) => setUserName(event.target.value)}
               />
+              </div>
             </FormItem>
             <FormItem label={t("login.passwdLabel")} htmlFor={FIELD_IDS.passwd} error={errors.passwd}>
+              <div className="login-input"><Icon name="lock" />
               <Input
                 id={FIELD_IDS.passwd}
                 type="password"
@@ -132,6 +135,7 @@ export default function LoginPage() {
                 invalid={Boolean(errors.passwd)}
                 onChange={(event) => setPasswd(event.target.value)}
               />
+              </div>
             </FormItem>
           </Form>
           <div className="login-options">
@@ -155,10 +159,10 @@ export default function LoginPage() {
       </div>
 
       <Dialog
+        className="reset-password-dialog"
         open={resetOpen}
         title={t("login.resetTitle")}
         onClose={() => setResetOpen(false)}
-        size="sm"
         footer={
           <>
             <Button onClick={() => setResetOpen(false)}>{t("common.cancel")}</Button>
@@ -181,38 +185,42 @@ export default function LoginPage() {
                 id="reset-username"
                 name="reset-username"
                 autoComplete="username"
+                placeholder={t("login.userName")}
                 value={resetForm.userName}
                 invalid={Boolean(resetErrors.userName)}
                 onChange={(event) => setResetForm({ ...resetForm, userName: event.target.value })}
               />
             </FormItem>
-            <FormItem label={t("login.key")} htmlFor={FIELD_IDS.key} error={resetErrors.key} hint={t("login.keyPlaceholder")}>
+            <FormItem label={t("login.key")} htmlFor={FIELD_IDS.key} error={resetErrors.key}>
               <Input
                 id={FIELD_IDS.key}
                 name="reset-key"
                 autoComplete="off"
+                placeholder={t("login.keyPlaceholder")}
                 value={resetForm.key}
                 invalid={Boolean(resetErrors.key)}
                 onChange={(event) => setResetForm({ ...resetForm, key: event.target.value })}
               />
             </FormItem>
-            <FormItem label={t("login.newPasswd")} htmlFor={FIELD_IDS.newPasswd} error={resetErrors.newPasswd}>
+            <FormItem label={t("user.newPasswdLabel")} htmlFor={FIELD_IDS.newPasswd} error={resetErrors.newPasswd}>
               <Input
                 id={FIELD_IDS.newPasswd}
                 type="password"
                 name="new-password"
                 autoComplete="new-password"
+                placeholder={t("login.newPasswd")}
                 value={resetForm.passwd}
                 invalid={Boolean(resetErrors.newPasswd)}
                 onChange={(event) => setResetForm({ ...resetForm, passwd: event.target.value })}
               />
             </FormItem>
-            <FormItem label={t("login.newPasswd2")} htmlFor={FIELD_IDS.newPasswd2} error={resetErrors.newPasswd2}>
+            <FormItem label={t("user.newPasswd2Label")} htmlFor={FIELD_IDS.newPasswd2} error={resetErrors.newPasswd2}>
               <Input
                 id={FIELD_IDS.newPasswd2}
                 type="password"
                 name="confirm-password"
                 autoComplete="new-password"
+                placeholder={t("login.newPasswd2")}
                 value={resetForm.passwd2}
                 invalid={Boolean(resetErrors.newPasswd2)}
                 onChange={(event) => setResetForm({ ...resetForm, passwd2: event.target.value })}

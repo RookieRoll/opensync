@@ -122,7 +122,9 @@ func (r *recorder) task(taskID int64) Task {
 		quota = 2
 	}
 	if limit <= 0 {
-		limit = 10 * time.Second
+		// Functional fixtures exercise real temporary filesystems. Deadline behavior
+		// is tested separately with an explicit timeout and a controlled clock.
+		limit = time.Minute
 	}
 	return Task{TaskID: taskID, Concurrency: quota, PollInterval: 2 * time.Millisecond, Timeout: limit,
 		Now: r.now, Report: r.report, Snapshot: func() (Snapshot, error) { return r.snapshotValue(), nil }}

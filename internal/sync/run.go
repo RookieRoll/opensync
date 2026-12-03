@@ -40,6 +40,7 @@ type Task struct {
 	ScanFinished func()
 	TaskID       int64
 	Concurrency  int
+	AcquireCopy  func(context.Context, string) (func(), error)
 	Timeout      time.Duration
 	PollInterval time.Duration
 	Now          func() time.Time
@@ -264,6 +265,12 @@ func (r *run) execute(ctx context.Context) {
 		r.mutex.Unlock()
 		return
 	}
+	waitCtx := ctx
+	if r.task.AcquireCopy != nil && r.task.Timeout > 0 {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, r.task.Timeout-r.now().Sub(r.start))
+		defer cancel()
+	}
 	quota := make(chan struct{}, r.task.Concurrency)
 	var group gosync.WaitGroup
 	for _, job := range queue {
@@ -271,10 +278,36 @@ func (r *run) execute(ctx context.Context) {
 			r.cancelled(job)
 			continue
 		}
-		quota <- struct{}{}
+		var release func()
+		if r.task.AcquireCopy != nil {
+			var err error
+			release, err = r.task.AcquireCopy(waitCtx, job.dst)
+			if err != nil {
+				if waitCtx.Err() != nil {
+					if ctx.Err() == nil && waitCtx.Err() == context.DeadlineExceeded {
+						r.mutex.Lock()
+						r.timedOut = true
+						r.breakNow = true
+						r.mutex.Unlock()
+					}
+					r.cancelled(job)
+				} else {
+					r.fail(job.item, err)
+				}
+				continue
+			}
+		} else {
+			quota <- struct{}{}
+			release = func() { <-quota }
+		}
 		group.Add(1)
 		go func(job queued) {
-			defer func() { <-quota; group.Done() }()
+			defer group.Done()
+			defer release()
+			if r.stopped() || ctx.Err() != nil {
+				r.cancelled(job)
+				return
+			}
 			r.transfer(ctx, job)
 		}(job)
 	}

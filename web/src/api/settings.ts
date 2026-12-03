@@ -6,7 +6,7 @@ export const getSettings = (signal?: AbortSignal) =>
 export const updateSettings = (settings: Record<string, unknown>) =>
   request({ url: "/settings", method: "put", data: { settings }, mask: false });
 
-export type ApiKeyScope = "general" | "exec";
+export type ApiKeyScope = "general" | "execute";
 
 export const getApiKeyStatus = (scope: ApiKeyScope = "general", signal?: AbortSignal) =>
   request({ url: "/settings/api-key", method: "get", params: { scope }, mask: false, signal });

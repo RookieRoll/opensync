@@ -14,7 +14,7 @@ await mkdir(output, { recursive: true });
 try {
   for (const mobile of [false, true]) {
     const { context, page, errors } = await preparePage(browser, frontendUrl, mobile);
-    const settings = { task_save: 0, timeout: 72, source_full_scan_days: 15, anonymous_stats: true };
+    const settings = { task_save: 0, timeout: 72, source_full_scan_days: 15 };
     const writes = [];
     const uploads = [];
     const notices = [];
@@ -92,9 +92,6 @@ try {
 
       const keys = page.getByRole('region', {name: 'API秘钥', exact: true});
       assert.equal(await keys.getByRole('button', {name: '使用说明'}).count(), 1);
-      const stats = page.getByRole('switch', {name:'匿名统计', exact:true});
-      assert.equal(await stats.getAttribute('aria-checked'), 'true');
-      await stats.locator('..').click();
       for (const title of ['https-heading', 'api-key-general', 'api-key-execute']) {
         const header = page.locator(`header:has(#${title})`);
         await header.locator('.el-switch').waitFor();
@@ -106,9 +103,9 @@ try {
       }
       const update = page.getByRole('region', { name: '程序更新' });
       const registry = update.getByRole('link', { name: '授信清单', exact: true });
-      assert.equal(await registry.getAttribute('href'), 'https://github.com/RookieRoll/taosync/releases');
+      assert.equal(await registry.getAttribute('href'), 'https://github.com/RookieRoll/opensync/releases');
       assert.match(await registry.locator('..').innerText(), /允许安装授信清单中/);
-      assert.equal(await update.getByRole('link', { name: 'GitHub Releases' }).getAttribute('href'), 'https://github.com/RookieRoll/taosync/releases');
+      assert.equal(await update.getByRole('link', { name: 'GitHub Releases' }).getAttribute('href'), 'https://github.com/RookieRoll/opensync/releases');
       const install = update.getByRole('button', { name: '更新并重启' });
       const drop = name => update.locator('.el-upload-dragger').evaluate((el, name) => {
         const dataTransfer = new DataTransfer();
@@ -158,12 +155,11 @@ try {
       await page.getByRole('spinbutton', { name: '源目录完整比对周期' }).fill('16');
       await saveSettings.click();
       await waitFor(() => writes.length === 1);
-      assert.deepEqual(writes[0], { task_save: 7, timeout: 24, source_full_scan_days: 16, anonymous_stats: false });
+      assert.deepEqual(writes[0], { task_save: 7, timeout: 24, source_full_scan_days: 16 });
       await page.reload();
       await page.getByRole('spinbutton', { name: '任务记录保留时间' }).waitFor();
       assert.equal(await retention.inputValue(), '7');
       assert.equal(await timeout.inputValue(), '24');
-      assert.equal(await stats.getAttribute('aria-checked'), 'false');
       assert.equal(await page.getByRole('spinbutton', { name: '源目录完整比对周期' }).inputValue(), '16');
       await noOverflow();
       await capture('settings');

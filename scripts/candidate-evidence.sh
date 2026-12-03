@@ -8,7 +8,7 @@
 #
 #   scripts/candidate-evidence.sh [options]
 #
-#   --version <ver>        version stamped into the binaries (default: version.txt line 1)
+#   --version <ver>        version stamped into the binaries (default: primary prerelease label, or stable version with -verify-<commit>)
 #   --out-dir <dir>        evidence directory (default: candidate-evidence/<utc>-<sha7>)
 #   --compare <run.json>   also append a reproducibility comparison against that run
 #   --compare-only <a> <b> print the comparison of two run.json files and exit
@@ -105,8 +105,11 @@ GIT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
 RUN_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 RUN_STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 
-[ -n "$VERSION" ] || VERSION=$(head -n 1 version.txt | tr -d '\r')
-[ -n "$VERSION" ] || VERSION=dev
+[ -n "$VERSION" ] || VERSION=$(head -n 1 version.txt | cut -d, -f1 | tr -d '\r')
+case "$VERSION" in
+  *-*) ;;
+  *) VERSION="${VERSION}-verify-${GIT_SHA7}" ;;
+esac
 [ -n "$OUT_DIR" ] || OUT_DIR="candidate-evidence/${RUN_STAMP}-${GIT_SHA7}"
 
 case "$OUT_DIR" in /*|[A-Za-z]:*) ABS_OUT=$OUT_DIR ;; *) ABS_OUT="$REPO_ROOT/$OUT_DIR" ;; esac
@@ -396,7 +399,7 @@ elif [ "$EMBED_OK" -eq 1 ] && [ -f "$EMBED_BIN" ]; then
   kill_pid "$PID1"
 
   # --- apiServer
-  step "smoke: apiServer (/health, /v1/stats, latest.json)"
+  step "smoke: apiServer (/health, latest.json)"
   if [ -f "$API_BIN" ]; then
     S2="$WORK/smoke-api"; mkdir -p "$S2"
     PORT2=$(free_port 18300) || PORT2=18300
@@ -413,9 +416,6 @@ YAML
       record_smoke apiServer "GET /health" "200 status=ok" "${CH} ${BH}" "$([ "$CH" = 200 ] && printf '%s' "$BH" | grep -q '"status":"ok"' && echo pass || echo fail)" ""
       { [ "$CH" = 200 ] && printf '%s' "$BH" | grep -q '"status":"ok"'; } || note_fail "apiServer: /health was ${CH} '${BH}'"
 
-      CS=$(http_code "$AB/v1/stats"); BS=$(http_body "$AB/v1/stats")
-      record_smoke apiServer "GET /v1/stats" "200 JSON totals" "${CS} $(printf '%s' "$BS" | cut -c1-60)" "$([ "$CS" = 200 ] && printf '%s' "$BS" | grep -q 'files' && echo pass || echo fail)" ""
-      { [ "$CS" = 200 ] && printf '%s' "$BS" | grep -q 'files'; } || note_fail "apiServer: /v1/stats was ${CS} '${BS}'"
 
       CLAT=$(http_code "$AB/latest.json")
       record_smoke apiServer "GET /latest.json" "200 manifest JSON" "$CLAT" "$([ "$CLAT" = 200 ] && echo pass || echo fail)" "empty registry on a fresh data dir"

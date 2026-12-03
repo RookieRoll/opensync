@@ -280,7 +280,7 @@ You can create a one-time job by specifying the year, month, day, hour, minute, 
 * Responsive interface for both desktop and mobile devices
 * Clean removal: simply delete opensync when you no longer need it; it leaves no residual files or dependencies and does not affect other applications
 * Login passwords are stored in the database as salted PBKDF2 hashes, and password resets are supported. If you set the initial password through a configuration file or environment variable, protect that configuration carefully
-* Runs locally and connects to configured storage, external engines, and notification services. Optional anonymous sync statistics are enabled by default (reporting only the synced file count and total byte size per run, with no user, device, or file information; can be disabled anytime in System Settings)
+* Runs locally and connects to configured storage, external engines, and notification services.
 * Comprehensive error handling for stable, reliable, and internally consistent operation. Errors may happen, but crashes never do (or so I think)
 * Detailed logging: all errors are recorded
 * The built-in opensync engine supports local directories, SMB, FTP, and SFTP; external `OpenList/AList` engines can also be managed
@@ -415,7 +415,7 @@ To trigger syncs from a script, generate a **Job execution key** in **System Set
 
 Back up the entire `data` directory before upgrading. **For your first upgrade from v0.5.1 or earlier to v0.5.2, use manual update or your original installation method.** For Docker, pull the new image and recreate the container with the original data volume. For a standalone installation, stop opensync and replace the executable (v0.5.1 can also upload the release archive manually under **System Settings → Program update**). When upgrading from a version before v0.5.0, sign in again to migrate the old password hash to PBKDF2. To downgrade, restore both the old program and the data backup made before upgrading.
 
-Opening **System Settings** automatically checks for the latest official release and shows a banner when a newer version is available. Starting with v0.5.2, Docker and standalone installations can use **Online update** directly under **System Settings → Program update** (defaulting to the latest official release and automatic source selection, while allowing selection of official or development/prerelease builds and download sources, with live progress and cancellation) or **Manual update** by uploading the matching executable, ZIP, or tar.gz archive. opensync verifies the platform, version, and executable SHA-256 against the official trusted build registry before restarting, and rolls back automatically if the new program fails to start. In Docker, a page-installed update survives a container restart, whereas recreating the container uses the image version; pulling a newer image is recommended for persistent upgrades.
+Docker and standalone installations can also upload a matching executable, ZIP, or tar.gz archive under **System Settings → Program update**. opensync verifies the executable SHA-256 and target architecture against the release manifests before restarting. It rolls back if the new executable fails to start. To retain a Docker update across container recreation, pull the newer image and reuse the original data volume.
 
 For source installations, keep using your original update method.
 
@@ -426,7 +426,7 @@ For source installations, keep using your original update method.
 
 Configuration precedence applies to each option: `data/config.ini` > `environment variables` > `default values`. Options absent from the file still use environment variables. Invalid numeric settings are logged and retain the lower-priority value already loaded. Restart opensync or its container after manually changing configuration files or environment variables.
 
-System Settings lets you edit task record retention, task timeout, the source directory full comparison interval, and anonymous sync statistics without restarting. Saving writes the current values of all four settings to `data/config.ini`; these saved values take precedence over environment variables on subsequent starts.
+System Settings lets you edit task record retention, task timeout, and the source directory full comparison interval without restarting. Saving writes the current values of all three settings to `data/config.ini`; these saved values take precedence over environment variables on subsequent starts.
 
 Example `data/config.ini` file (when present, this file has the **highest priority**):
 
@@ -453,9 +453,6 @@ task_timeout=72
 # Full comparison interval for Source directory mode, in days; fractions are allowed.
 # 0 disables periodic comparisons, but the first run still performs a full comparison.
 source_full_scan_days=15
-# Optional anonymous sync statistics: true to enable, false to disable.
-# Reports only the synced file count and total bytes per run.
-anonymous_stats=true
 ```
 
 This file is not required on first startup. Create a UTF-8 `config.ini` under `data` in the program's working directory, or let System Settings create it. Inside Docker, the path is `/app/data/config.ini`.
@@ -473,7 +470,6 @@ The timeout also accepts `timeout`, which is the key saved by System Settings. I
 | task_save     | TAO_TASK_SAVE               | Task record retention period, in days. Older records are removed automatically; 0 disables automatic cleanup | 0 |
 | task_timeout / timeout | TAO_TASK_TIMEOUT | Task execution timeout, in hours; 0 disables it | 72 |
 | source_full_scan_days | TAO_SOURCE_FULL_SCAN_DAYS | Full comparison interval for Source directory mode, in days; fractions are allowed, and 0 disables periodic comparisons | 15 |
-| anonymous_stats | TAO_ANONYMOUS_STATS | Optional anonymous sync statistics (reports only synced file count and total bytes in the background, with no user or file details) | true |
 | -             | TZ                          | Time zone | Asia/Shanghai |
 
 </details>

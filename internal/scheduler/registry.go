@@ -307,7 +307,14 @@ func (r *Registry) Unregister(jobID int64) {
 		status.mu.Unlock()
 	}
 	delete(r.entries, jobID)
+	handle := r.running[jobID]
+	if handle != nil {
+		handle.cancelCause(ErrAbortedByOperator)
+	}
 	r.mu.Unlock()
+	if handle != nil {
+		<-handle.done
+	}
 }
 
 // Lookup returns the live status of one job as the read-only view use cases see.
@@ -338,6 +345,30 @@ func (r *Registry) Entries() []int64 {
 		ids = append(ids, id)
 	}
 	return ids
+}
+
+// EditJob keeps the database update and schedule replacement serialized with
+// admission. The callback performs only the short SQLite update.
+func (r *Registry) EditJob(jobID int64, update func(repository.Job) (repository.Job, error)) (repository.Job, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	status := r.entries[jobID]
+	if status == nil {
+		return repository.Job{}, repository.ErrJobNotFound
+	}
+	if status.running {
+		return repository.Job{}, ErrJobRunning
+	}
+	job, err := update(status.Snapshot())
+	if err != nil {
+		return repository.Job{}, err
+	}
+	trigger, err := Plan(&job, r.clock)
+	if err != nil {
+		return repository.Job{}, err
+	}
+	r.entries[jobID] = &JobStatus{job: job, trigger: trigger}
+	return job, nil
 }
 
 // ReplaceJob swaps the configuration of an idle job. It refuses while the job
@@ -396,25 +427,16 @@ func (r *Registry) Resume(jobID int64) error {
 		return ErrResumeLostJob
 	}
 	job := status.Snapshot()
+	job.Enable = 1
 	trigger, err := Plan(&job, r.clock)
 	if err != nil {
 		return err
 	}
 	status.mu.Lock()
 	status.job.Enable = 1
-	trigger.Next = nextRunFor(status.job, r.clock)
-	trigger.Paused = false
 	status.trigger = trigger
 	status.mu.Unlock()
 	return nil
-}
-
-func nextRunFor(job repository.Job, clock Clock) time.Time {
-	plan, err := Plan(&job, clock)
-	if err != nil {
-		return time.Time{}
-	}
-	return plan.Next
 }
 
 // TrackRun records the task id of the run in progress so abort and timeout can
@@ -422,6 +444,10 @@ func nextRunFor(job repository.Job, clock Clock) time.Time {
 func (r *Registry) TrackRun(jobID, taskID int64, cancel context.CancelCauseFunc) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, exists := r.entries[jobID]; !exists {
+		cancel(ErrAbortedByOperator)
+		return
+	}
 	if previous, ok := r.running[jobID]; ok {
 		previous.cancelCause(ErrJobSuperseded)
 		close(previous.done)
@@ -566,9 +592,13 @@ func (r *Registry) AdvanceTrigger(jobID int64) {
 		status.trigger.Next = r.clock.Now().Add(status.trigger.Interval)
 		return
 	}
-	if status.trigger.Kind == "cron" {
-		if next, ok := nextCronTime(status.trigger.Cron, r.clock.Now()); ok {
-			status.trigger.Next = next
+	if status.trigger.cron != nil {
+		// Tick may run exactly at the scheduled second. Advance beyond it
+		// and clear Next when the schedule has no remaining occurrences.
+		after := r.clock.Now()
+		if !after.After(status.trigger.Next) {
+			after = status.trigger.Next
 		}
+		status.trigger.Next = status.trigger.cron.Next(after.Add(time.Nanosecond))
 	}
 }

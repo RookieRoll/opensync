@@ -1,0 +1,326 @@
+.job-link-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+.graph-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.graph-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.graph-summary {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.graph-legend {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-line {
+  display: inline-block;
+  width: 20px;
+  height: 0;
+  border-top: 2px solid var(--active-color);
+}
+
+.legend-line.is-success {
+  border-top-color: var(--success-color);
+}
+
+.legend-line.is-delayed {
+  border-top-color: var(--text-secondary);
+  border-top-style: dashed;
+}
+
+.graph-viewport {
+  position: relative;
+  height: min(42vh, 360px);
+  min-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background-color: var(--background-color);
+  background-image: radial-gradient(var(--border-color) 1px, transparent 1px);
+  background-size: 18px 18px;
+  cursor: grab;
+  user-select: none;
+}
+
+.graph-viewport.is-dragging {
+  cursor: grabbing;
+}
+
+.graph-stage {
+  min-width: 100%;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.graph-svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.arrow-finished { fill: var(--active-color); }
+.arrow-success { fill: var(--success-color); }
+.arrow-mixed { fill: var(--warning-color); }
+
+.graph-edge-group {
+  cursor: pointer;
+  transition: opacity 0.18s ease;
+}
+
+.graph-edge-group:focus {
+  outline: none;
+}
+
+.graph-edge-group:focus-visible .edge-badge-bg {
+  stroke: var(--active-color);
+  stroke-width: 2;
+}
+
+.graph-edge-group.is-dimmed {
+  opacity: 0.22;
+}
+
+.edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+}
+
+.edge-line {
+  fill: none;
+  stroke-width: 2;
+  transition: stroke-width 0.18s ease;
+}
+
+.graph-edge-group.tone-finished .edge-line { stroke: var(--active-color); }
+.graph-edge-group.tone-success .edge-line { stroke: var(--success-color); }
+.graph-edge-group.tone-mixed .edge-line { stroke: var(--warning-color); }
+.graph-edge-group.is-delayed .edge-line { stroke-dasharray: 6 4; }
+
+.graph-edge-group:hover .edge-line,
+.graph-edge-group.is-highlighted .edge-line,
+.graph-edge-group.is-selected .edge-line {
+  stroke-width: 2.8;
+}
+
+.edge-badge-bg {
+  fill: var(--home-item-background-color);
+  stroke: var(--border-color);
+  stroke-width: 1;
+}
+
+.graph-edge-group.tone-finished.is-selected .edge-badge-bg,
+.graph-edge-group.tone-finished:hover .edge-badge-bg {
+  stroke: var(--active-color);
+}
+
+.graph-edge-group.tone-success.is-selected .edge-badge-bg,
+.graph-edge-group.tone-success:hover .edge-badge-bg {
+  stroke: var(--success-color);
+}
+
+.graph-edge-group.tone-mixed.is-selected .edge-badge-bg,
+.graph-edge-group.tone-mixed:hover .edge-badge-bg {
+  stroke: var(--warning-color);
+}
+
+.edge-badge-text {
+  font-size: 11px;
+  font-weight: 500;
+  fill: var(--text-secondary);
+}
+
+.graph-node {
+  cursor: pointer;
+  transition: opacity 0.18s ease;
+}
+
+.graph-node.is-dimmed {
+  opacity: 0.25;
+}
+
+.node-card {
+  fill: var(--home-item-background-color);
+  stroke: var(--border-color);
+  stroke-width: 1.25;
+  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.08));
+  transition: stroke 0.18s ease, stroke-width 0.18s ease;
+}
+
+.graph-node:hover .node-card,
+.graph-node.is-selected .node-card {
+  stroke: var(--active-color);
+  stroke-width: 2;
+}
+
+.graph-node:focus {
+  outline: none;
+}
+
+.graph-node:focus-visible .node-card {
+  stroke: var(--active-color);
+  stroke-width: 2.4;
+}
+
+.graph-node.role-root .node-accent { fill: var(--active-color); }
+.graph-node.role-relay .node-accent { fill: var(--warning-color); }
+.graph-node.role-leaf .node-accent { fill: var(--success-color); }
+
+.node-id {
+  font-size: 11px;
+  font-weight: 600;
+  fill: var(--active-color);
+}
+
+.node-role {
+  font-size: 11px;
+  fill: var(--text-muted);
+}
+
+.node-name {
+  font-size: 13px;
+  font-weight: 600;
+  fill: var(--text-primary);
+}
+
+.graph-detail {
+  padding: 10px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  background: var(--background-color);
+  font-size: 13px;
+}
+
+.detail-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.detail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-primary);
+}
+
+.detail-arrow {
+  color: var(--text-muted);
+}
+
+.detail-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+
+.detail-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.detail-col-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.detail-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.detail-edge-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detail-rule {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--home-item-background-color);
+  border: 1px solid var(--border-color);
+  flex-wrap: wrap;
+}
+
+.detail-rule-info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.detail-rule-main,
+.detail-rule-targets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--text-primary);
+}
+
+.detail-rule-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.detail-rule-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.detail-rule-actions .ui-button {
+  margin-left: 0;
+}
+
+
+}

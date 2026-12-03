@@ -127,7 +127,7 @@ export function createWorld(overrides: Partial<World> = {}): World {
       status: index === 1 ? 7 : 2,
       createTime: 1_700_000_600 + index,
     })),
-    settings: { task_save: 30, timeout: 0, source_full_scan_days: 0, anonymous_stats: true },
+    settings: { task_save: 30, timeout: 0, source_full_scan_days: 0 },
     settingsSave: "ok",
     engines: [
       { id: 1, engineType: "taosync", displayName: "opensync", remark: "内置", copyConcurrency: 5 },
@@ -300,7 +300,6 @@ export async function installMocks(page: Page, world: World) {
           version: "1.2.3",
           mode: "executable",
           supported: true,
-          onlineSupported: true,
           manualSupported: true,
           maxBytes: 268_435_456,
           container: false,
@@ -309,20 +308,6 @@ export async function installMocks(page: Page, world: World) {
           result: {},
         })
       );
-    }
-
-    if (path === "/settings/update/releases") {
-      return answer(route, envelope({
-        currentVersion: "1.2.3", latestVersion: "1.2.4", hasUpdate: true, latestAvailable: true,
-        versions: [
-          { version: "1.2.4", channel: "stable", isLatestStable: true, sources: [{ id: "esa", name: "ESA" }] },
-          { version: "1.3.0-dev-build1", channel: "dev", sources: [{ id: "cnb", name: "CNB" }] },
-        ],
-      }));
-    }
-
-    if (path === "/settings/update/check") {
-      return answer(route, envelope({ currentVersion: "1.2.3", latestVersion: "1.2.4", hasUpdate: true, checked: true }));
     }
 
     return answer(route, envelope({}));

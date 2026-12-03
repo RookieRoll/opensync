@@ -134,48 +134,23 @@ export default function TaskDetailPage() {
     }
   };
 
+  const renderRetry = (row: ItemRow) => {
+    if (row.id == null || row.status !== 7 || row.isPath || !row.fileName || ![0, 1, 2].includes(Number(row.type))) return null;
+    const retry = row.retry;
+    return <div className="file-retry">
+      {retry ? <span role="status">{retry.queued ? t("taskDetail.retryQueued") : retry.status === 2 ? t("taskDetail.retrySucceeded") : retry.status === 3 || retry.status === 6 ? t("taskDetail.retryFailed") : t("taskDetail.retryStatus", { status: taskStatus(retry.status ?? 0) })}</span> : null}
+      {!retry || (retry.status ?? 0) > 2 ? <Button icon="refresh" size="small" variant="primary" loading={submitting.has(row.id)} onClick={() => retryFile(row)}>{t("retry")}</Button> : null}
+    </div>;
+  };
+
   const columns: Column<ItemRow>[] = [
-    { key: "fileName", title: t("taskDetail.fileName"), render: (row) => <span className="mono small">{row.fileName || row.srcPath || "--"}</span> },
-    { key: "fileSize", title: t("taskDetail.fileSize"), render: (row) => (row.fileSize != null ? parseSize(row.fileSize) : "--") },
-    {
-      key: "progress",
-      title: t("task.progress"),
-      render: (row) => <Progress percent={Number(row.progress ?? 0)} label={`${Math.round(Number(row.progress ?? 0))}%`} />,
-    },
-    {
-      key: "status",
-      title: t("task.status"),
-      render: (row) => <Tag variant={row.status === 2 ? "success" : row.status === 7 ? "danger" : "info"}>{row.status != null ? taskItemStatus(row.status) : "--"}</Tag>,
-    },
-    {
-      key: "operate",
-      title: t("common.operate"),
-      render: (row) => {
-        const canRetry = row.id != null && row.status === 7 && !row.isPath && row.fileName && [0, 1, 2].includes(Number(row.type));
-        if (!canRetry) return "--";
-        const retry = row.retry;
-        return (
-          <div className="stack small">
-            {retry ? (
-              <span role="status">
-                {retry.queued
-                  ? t("taskDetail.retryQueued")
-                  : retry.status === 2
-                    ? t("taskDetail.retrySucceeded")
-                    : retry.status === 3 || retry.status === 6
-                      ? t("taskDetail.retryFailed")
-                      : t("taskDetail.retryStatus", { status: taskStatus(retry.status ?? 0) })}
-              </span>
-            ) : null}
-            {!retry || (retry.status ?? 0) > 2 ? (
-              <Button size="small" variant="primary" loading={submitting.has(row.id as number)} onClick={() => retryFile(row)}>
-                {t("retry")}
-              </Button>
-            ) : null}
-          </div>
-        );
-      },
-    },
+    { key: "fileName", title: t("taskDetail.fileName"), render: row => <>{row.fileName || row.dstPath || "--"} {row.rapidUpload ? <Tag variant="success">{t("taskDetail.instantUpload")}</Tag> : null}</> },
+    { key: "fileSize", title: t("taskDetail.fileSize"), render: row => row.fileSize != null ? parseSize(row.fileSize) : "--" },
+    { key: "type", title: t("taskDetail.operateType"), render: row => <Tag className="file-operation" variant={Number(row.type) === 0 ? "info" : "warning"}>{Number(row.type) === 0 ? t(row.isPath ? "taskDetail.create" : "taskDetail.copy") : Number(row.type) === 1 ? t("taskDetail.delete") : t("taskDetail.move")}</Tag> },
+    { key: "status", title: t("task.status"), render: row => <>
+      {row.status === 1 ? <Progress percent={Number(row.progress ?? 0)} label={`${Math.round(Number(row.progress ?? 0))}%`} /> : <span title={String(row.failedReason || row.errMsg || "")}><Tag className="file-status" variant={row.status === 2 ? "success" : row.status === 7 ? "danger" : "info"}>{row.status === 7 ? t("taskDetail.failedReason") : row.status != null ? taskItemStatus(row.status) : "--"}</Tag></span>}
+      {renderRetry(row)}
+    </> },
   ];
 
   if (!taskId) {
@@ -188,11 +163,11 @@ export default function TaskDetailPage() {
   }
 
   return (
-    <div className="stack">
+    <div className="stack task-detail-workspace task-detail-workspace--files">
       <div className="card">
         <div className="row row--between">
           <div className="row">
-            <Button size="small" onClick={() => navigate(-1)}>
+            <Button icon="back" variant="primary" size="small" onClick={() => navigate(-1)}>
               {t("common.back")}
             </Button>
             <Select
@@ -240,10 +215,9 @@ export default function TaskDetailPage() {
               </Button>
             ) : null}
           </div>
+          <strong className="detail-page-title">{t("taskDetail.title")}</strong>
           <div className="row">
-            <Button size="small" onClick={() => void load()}>
-              {t("common.refresh")}
-            </Button>
+            <Button icon="refresh" className="detail-refresh" size="small" aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => void load()} />
           </div>
         </div>
       </div>
@@ -255,25 +229,14 @@ export default function TaskDetailPage() {
           rowKey={rowKey}
           empty={t("empty")}
           expandable={() => true}
+        expandHeader="--"
           expandedRender={(row) => (
-            <div className="stack small">
-              {Number(row.type) !== 1 ? (
-                <span>
-                  {t("taskDetail.sourcePath")}: <span className="mono">{String(row.srcPath ?? "--")}</span>
-                </span>
-              ) : null}
-              <span>
-                {t("taskDetail.targetPath")}: <span className="mono">{String(row.dstPath ?? "--")}</span>
-              </span>
-              <span>
-                {t("taskDetail.operateType")}:{" "}
-                {Number(row.type) === 0 ? t("taskDetail.copyCreate") : Number(row.type) === 1 ? t("taskDetail.delete") : t("taskDetail.move")}
-              </span>
-              <span>
-                {t("common.createdAt")}: {row.createTime ? parseTime(row.createTime) : "--"}
-              </span>
-              {row.failedReason ? <span className="ui-form-error">{String(row.failedReason)}</span> : null}
-              {row.retry?.errMsg ? <span className="ui-form-error">{row.retry.errMsg}</span> : null}
+            <div className="file-expanded-details">
+              {Number(row.type) !== 1 ? <div className="form-box-item"><div className="form-box-item-label">{t("taskDetail.sourcePath")}</div><div className="form-box-item-value">{row.srcPath || "--"}</div></div> : null}
+              <div className="form-box-item"><div className="form-box-item-label">{t("taskDetail.targetPath")}</div><div className="form-box-item-value">{row.dstPath || "--"}</div></div>
+              <div className="form-box-item"><div className="form-box-item-label">{t("common.createdAt")}</div><div className="form-box-item-value">{row.createTime ? parseTime(row.createTime) : "--"}</div></div>
+              {row.failedReason || row.errMsg ? <div className="file-error ui-form-error">{String(row.failedReason || row.errMsg)}</div> : null}
+              {row.retry?.errMsg ? <div className="file-error ui-form-error">{row.retry.errMsg}</div> : null}
             </div>
           )}
           expandedKeys={expanded}

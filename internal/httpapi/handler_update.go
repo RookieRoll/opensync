@@ -3,7 +3,6 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -16,87 +15,6 @@ import (
 func (s *Server) updateInfo(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
 	w.Header().Set("Cache-Control", "no-store")
 	return s.update.Info(), nil
-}
-
-// updateCheck is UpdateCheck: the current/latest comparison a browser polls.
-func (s *Server) updateCheck(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
-	w.Header().Set("Cache-Control", "no-store")
-	return s.update.Check(r.Context()), nil
-}
-
-// updateReleases is UpdateReleases: the release catalog, or HTTP 503 with code
-// 503 when no trust origin could be reached.
-func (s *Server) updateReleases(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
-	w.Header().Set("Cache-Control", "no-store")
-	catalog, err := s.update.Releases(r.Context())
-	if err != nil {
-		WriteJSON(w, http.StatusServiceUnavailable,
-			Result{Code: http.StatusServiceUnavailable, Msg: s.errorText(ctx, err)})
-		return nil, handled
-	}
-	return catalog, nil
-}
-
-// onlineUpdate is controller/updateController.OnlineUpdate. GET only reports the
-// snapshot; starting and cancelling both need the X-TaoSync-Update header, which a
-// cross-origin page cannot send without an approved preflight.
-func (s *Server) onlineUpdate(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
-	w.Header().Set("Cache-Control", "no-store")
-	switch r.Method {
-	case http.MethodGet:
-		return withMessage(s.update.OnlineSnapshot(), s.update.MessageKey(), ctx), nil
-	case http.MethodPost:
-		if r.Header.Get("X-TaoSync-Update") != "1" {
-			return nil, statusError(w, http.StatusForbidden, ctx.Text("update_headers"))
-		}
-		if !s.update.Supported() {
-			return nil, statusError(w, http.StatusConflict, ctx.Text("update_unsupported"))
-		}
-		var body map[string]any
-		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			return nil, err
-		}
-		if len(strings.TrimSpace(string(raw))) > 0 {
-			if err := json.Unmarshal(raw, &body); err != nil || body == nil {
-				return nil, statusError(w, http.StatusBadRequest, ctx.Text("lost_part"))
-			}
-		}
-		versionChoice := "latest"
-		sourceChoice := "auto"
-		if value, present := body["version"]; present {
-			choice, ok := value.(string)
-			if !ok {
-				return nil, statusError(w, http.StatusBadRequest, ctx.Text("lost_part"))
-			}
-			versionChoice = choice
-		}
-		if value, present := body["source"]; present {
-			choice, ok := value.(string)
-			if !ok {
-				return nil, statusError(w, http.StatusBadRequest, ctx.Text("lost_part"))
-			}
-			sourceChoice = choice
-		}
-		if snapshot := s.update.OnlineSnapshot(); snapshot["phase"] != "idle" && snapshot["phase"] != "failed" {
-			return nil, statusError(w, http.StatusConflict, ctx.Text("update_busy"))
-		}
-		catalog, err := s.update.Releases(r.Context())
-		if err != nil {
-			return nil, err
-		}
-		started, err := s.update.StartOnline(catalog, versionChoice, sourceChoice)
-		if err != nil {
-			return nil, err
-		}
-		return withMessage(started, s.update.MessageKey(), ctx), nil
-	case http.MethodDelete:
-		if r.Header.Get("X-TaoSync-Update") != "1" {
-			return nil, statusError(w, http.StatusForbidden, ctx.Text("update_headers"))
-		}
-		return withMessage(s.update.CancelOnline(), "", ctx), nil
-	}
-	return nil, NotImplemented(ctx, "update online "+r.Method)
 }
 
 // programUpload is ProgramUpload: a manual desktop package upload.
@@ -143,14 +61,6 @@ func (s *Server) programUpload(w http.ResponseWriter, r *http.Request, ctx *Cont
 		return nil, err
 	}
 	return map[string]any{"id": attempt}, nil
-}
-
-// withMessage adds the localized status message to an online snapshot.
-func withMessage(snapshot map[string]any, key string, ctx *Context) map[string]any {
-	if key != "" {
-		snapshot["message"] = ctx.Text(key)
-	}
-	return snapshot
 }
 
 // handled marks a response the handler already wrote.

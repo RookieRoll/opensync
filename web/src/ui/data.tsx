@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState, type ReactNode } from "react";
 
-import { Button, Empty, cx } from "./base";
+import { Button, cx } from "./base";
+import { Icon } from "./icons";
 import { t } from "@/i18n";
 
 /* ---------------- table ---------------- */
@@ -8,7 +9,7 @@ import { t } from "@/i18n";
 export interface Column<T> {
   key: string;
   title: ReactNode;
-  render: (row: T) => ReactNode;
+  render: (row: T, index: number) => ReactNode;
   className?: string;
   align?: "left" | "center" | "right";
 }
@@ -22,6 +23,7 @@ export interface TableProps<T> {
   expandedRender?: (row: T) => ReactNode;
   expandedKeys?: Set<string | number>;
   onToggleExpand?: (key: string | number) => void;
+  expandHeader?: ReactNode;
   caption?: string;
 }
 
@@ -34,18 +36,16 @@ export function Table<T>({
   expandedRender,
   expandedKeys,
   onToggleExpand,
+  expandHeader,
   caption,
 }: TableProps<T>) {
-  if (!data.length) {
-    return <Empty>{empty}</Empty>;
-  }
   return (
     <div className="ui-table-wrap">
       <table className="ui-table">
         {caption ? <caption className="ui-visually-hidden">{caption}</caption> : null}
         <thead>
           <tr>
-            {expandable ? <th scope="col" className="ui-table__expand" /> : null}
+            {expandable ? <th scope="col" className="ui-table__expand">{expandHeader}</th> : null}
             {columns.map((column) => (
               <th key={column.key} scope="col" style={{ textAlign: column.align ?? "left" }}>
                 {column.title}
@@ -54,7 +54,7 @@ export function Table<T>({
           </tr>
         </thead>
         <tbody>
-          {data.map((row) => {
+          {data.map((row, index) => {
             const key = rowKey(row);
             const canExpand = Boolean(expandable?.(row) && expandedRender);
             const expanded = Boolean(expandedKeys?.has(key));
@@ -71,14 +71,14 @@ export function Table<T>({
                           aria-label={expanded ? t("a11y.collapse") : t("a11y.expand")}
                           onClick={() => onToggleExpand?.(key)}
                         >
-                          ▸
+                          <Icon name="chevron" />
                         </button>
                       ) : null}
                     </td>
                   ) : null}
                   {columns.map((column) => (
                     <td key={column.key} style={{ textAlign: column.align ?? "left" }} className={column.className}>
-                      {column.render(row)}
+                      {column.render(row, index)}
                     </td>
                   ))}
                 </tr>
@@ -90,6 +90,7 @@ export function Table<T>({
               </Fragment>
             );
           })}
+          {!data.length ? <tr><td colSpan={columns.length + (expandable ? 1 : 0)} className="ui-table__empty">{empty ?? t("common.noData")}</td></tr> : null}
         </tbody>
       </table>
     </div>
@@ -117,15 +118,22 @@ export function Pagination({
 }) {
   const pages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
   const current = Math.min(Math.max(1, page), pages);
+  const start = pages <= 9 || current <= 5 ? 1 : current >= pages - 4 ? pages - 6 : current - 2;
+  const visibleCount = pages <= 9 ? pages : current <= 5 || current >= pages - 4 ? 7 : 5;
+  const pageNumbers = [...new Set([1, ...Array.from({ length: visibleCount }, (_, index) => start + index), pages])].sort((a, b) => a - b);
   return (
     <div className="ui-pagination" aria-label={label}>
-      <span className="ui-pagination__total">{total}</span>
+      <span className="ui-pagination__total">{t("a11y.totalRows", { count: total })}</span>
       <Button size="small" disabled={current <= 1} onClick={() => onChange(current - 1)} aria-label={t("a11y.previousPage")}>
         ‹
       </Button>
       <span className="ui-pagination__pages">
-        {current} / {pages}
+        {pageNumbers.map((number, index) => <Fragment key={number}>
+          {index > 0 && number > pageNumbers[index - 1] + 1 ? <span className="ui-pagination__ellipsis">…</span> : null}
+          <button type="button" className={cx("ui-pagination__number", number === current && "is-active")} aria-label={t("a11y.pageNumber", { page: number })} aria-current={number === current ? "page" : undefined} onClick={() => onChange(number)}>{number}</button>
+        </Fragment>)}
       </span>
+      <span className="ui-visually-hidden">{current} / {pages}</span>
       <Button size="small" disabled={current >= pages} onClick={() => onChange(current + 1)} aria-label={t("a11y.nextPage")}>
         ›
       </Button>
@@ -143,6 +151,12 @@ export function Pagination({
           ))}
         </select>
       ) : null}
+      <label className="ui-pagination__jump">
+        {t("a11y.goToPage")}
+        <input className="ui-input" type="number" min={1} max={pages} key={current} defaultValue={current} aria-label={t("a11y.goToPage")}
+          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+          onBlur={(event) => { const next = Number(event.target.value); if (next >= 1 && next <= pages) onChange(next); else event.target.value = String(current); }} />
+      </label>
     </div>
   );
 }
@@ -182,12 +196,14 @@ export function Tabs({
 /* ---------------- upload ---------------- */
 
 export function Upload({
+  id,
   accept,
   onFile,
   label,
   hint,
   disabled,
 }: {
+  id?: string;
   accept?: string;
   onFile: (file: File) => void;
   label: string;
@@ -230,8 +246,8 @@ export function Upload({
           event.target.value = "";
         }}
       />
-      <Button disabled={disabled} onClick={() => inputRef.current?.click()}>
-        {label}
+      <Button id={id} className="ui-upload__picker" disabled={disabled} onClick={() => inputRef.current?.click()}>
+        <Icon name="upload" /><span>{t("common.dropFile")} <span className="ui-upload__choose">{label}</span></span>
       </Button>
       <span className="ui-upload__hint">{fileName || hint}</span>
     </div>

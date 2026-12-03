@@ -1,4 +1,6 @@
-import { createContext, useContext, useId, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useId, useState, type CSSProperties, type ReactNode } from "react";
+import { Icon, type IconName } from "./icons";
+import { t } from "@/i18n";
 
 export type Size = "small" | "default" | "large";
 
@@ -9,13 +11,14 @@ export function cx(...values: Array<string | false | null | undefined>) {
 /* ---------------- button ---------------- */
 
 export interface ButtonProps extends React.ComponentProps<"button"> {
-  variant?: "default" | "primary" | "danger" | "text" | "success";
+  variant?: "default" | "primary" | "danger" | "text" | "success" | "warning";
+  icon?: IconName;
   size?: Size;
   loading?: boolean;
   block?: boolean;
 }
 
-export function Button({ variant = "default", size = "default", loading, block, className, children, disabled, ...rest }: ButtonProps) {
+export function Button({ variant = "default", size = "default", icon, loading, block, className, children, disabled, ...rest }: ButtonProps) {
   return (
     <button
       {...rest}
@@ -24,7 +27,7 @@ export function Button({ variant = "default", size = "default", loading, block, 
       aria-busy={loading || undefined}
       className={cx("ui-button", `ui-button--${variant}`, `ui-button--${size}`, block && "ui-button--block", className)}
     >
-      {loading ? <span className="ui-spinner" aria-hidden="true" /> : null}
+      {loading ? <span className="ui-spinner" aria-hidden="true" /> : icon ? <Icon name={icon} /> : null}
       {children}
     </button>
   );
@@ -40,6 +43,13 @@ export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElem
 }
 
 export function Input({ size = "default", invalid, suffix, className, ...rest }: InputProps) {
+  const [revealed, setRevealed] = useState(false);
+  if (rest.type === "password") {
+    return <span className={cx("ui-password-input", className)}>
+      <input {...rest} type={revealed ? "text" : "password"} aria-invalid={invalid || undefined} className={cx("ui-input", `ui-input--${size}`, invalid && "is-invalid")} />
+      {rest.value ? <button type="button" disabled={rest.disabled} className="ui-password-reveal" aria-label={t(revealed ? "a11y.hidePassword" : "a11y.showPassword")} aria-pressed={revealed} onClick={() => setRevealed(!revealed)}><Icon name="view" /></button> : null}
+    </span>;
+  }
   if (suffix) {
     return (
       <span className={cx("ui-input-wrap", `ui-input-wrap--${size}`, invalid && "is-invalid", className)}>
@@ -259,8 +269,8 @@ export function focusFirstInvalid(fieldIds: Record<string, string | undefined>, 
 
 /* ---------------- display helpers ---------------- */
 
-export function Tag({ children, variant = "default" }: { children: ReactNode; variant?: "default" | "success" | "danger" | "warning" | "info" }) {
-  return <span className={cx("ui-tag", `ui-tag--${variant}`)}>{children}</span>;
+export function Tag({ children, variant = "default", className }: { children: ReactNode; variant?: "default" | "success" | "danger" | "warning" | "info"; className?: string }) {
+  return <span className={cx("ui-tag", `ui-tag--${variant}`, className)}>{children}</span>;
 }
 
 export function Alert({ children, variant = "info", title }: { children?: ReactNode; variant?: "info" | "warning" | "error" | "success"; title?: ReactNode }) {
@@ -277,7 +287,7 @@ export function Progress({ percent, label }: { percent: number; label?: ReactNod
   return (
     <div className="ui-progress" role="progressbar" aria-valuenow={Math.round(safe)} aria-valuemin={0} aria-valuemax={100}>
       <div className="ui-progress__bar" style={{ width: `${safe}%` } as CSSProperties} />
-      {label ? <span className="ui-progress__label">{label}</span> : null}
+      {label ? <span className="ui-progress__label" style={{ width: `${safe}%` }}>{label}</span> : null}
     </div>
   );
 }

@@ -42,6 +42,8 @@ type Scheduler interface {
 	// ReplaceJob swaps the configuration of an idle job; it fails while the job
 	// runs.
 	ReplaceJob(job repository.Job) error
+	// EditJob excludes run admission while persisting an idle job's new configuration.
+	EditJob(jobID int64, update func(repository.Job) (repository.Job, error)) (repository.Job, error)
 	// Unregister forgets a job that was deleted.
 	Unregister(jobID int64)
 	// Lookup reports whether a job is scheduled.

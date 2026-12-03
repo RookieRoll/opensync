@@ -5,7 +5,6 @@ package config
 
 import (
 	"crypto/rand"
-	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -23,17 +22,15 @@ const (
 	LanguageFileName = "language.txt"
 	DBFileName       = "taoSync.db"
 
-	ConfigKeyTaskSave            = "task_save"
-	ConfigKeyTimeout             = "timeout"
-	ConfigKeySourceFullScanDays  = "source_full_scan_days"
-	ConfigKeyAnonymousStats      = "anonymous_stats"
+	ConfigKeyTaskSave           = "task_save"
+	ConfigKeyTimeout            = "timeout"
+	ConfigKeySourceFullScanDays = "source_full_scan_days"
 )
 
 type valueKind int
 
 const (
 	kindInt valueKind = iota
-	kindBool
 	kindFloat
 	kindString
 )
@@ -51,13 +48,12 @@ var serverKeys = []struct {
 	{"log_save", kindInt},
 	{"task_save", kindInt},
 	{"timeout", kindInt},
-	{"anonymous_stats", kindBool},
 	{"source_full_scan_days", kindFloat},
 }
 
 // EditableSettings is settings.EDITABLE in frozen Python order.
 var EditableSettings = []string{ConfigKeyTaskSave, ConfigKeyTimeout,
-	ConfigKeySourceFullScanDays, ConfigKeyAnonymousStats}
+	ConfigKeySourceFullScanDays}
 
 // Config holds the effective server configuration and the system secret.
 type Config struct {
@@ -212,8 +208,6 @@ func defaultFor(key string) any {
 		return 0
 	case ConfigKeyTimeout:
 		return 72
-	case ConfigKeyAnonymousStats:
-		return true
 	case ConfigKeySourceFullScanDays:
 		return 15.0
 	}
@@ -223,14 +217,6 @@ func defaultFor(key string) any {
 // readValue mirrors the nested readValue() helper of common/config.py.
 func readValue(key string, kind valueKind, raw string, fallback any) (any, error) {
 	switch kind {
-	case kindBool:
-		switch strings.ToLower(strings.TrimSpace(raw)) {
-		case "1", "yes", "true", "on":
-			return true, nil
-		case "0", "no", "false", "off":
-			return false, nil
-		}
-		return nil, fmt.Errorf("invalid boolean")
 	case kindFloat:
 		value, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 		if err != nil {
@@ -302,12 +288,6 @@ func (c *Config) Float(key string) float64 {
 		return float64(v)
 	}
 	return 0
-}
-
-// Bool returns a server setting as a bool.
-func (c *Config) Bool(key string) bool {
-	value, _ := c.Value(key).(bool)
-	return value
 }
 
 // Str returns a server setting as a string.

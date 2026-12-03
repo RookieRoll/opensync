@@ -19,6 +19,7 @@ dist/
 # The release fixture archives must be committed; only build output is ignored.
 !testdata/release/dist/
 data/
+data-local/
 # internal/webfs embeds this placeholder so a checkout without a frontend build still compiles.
 !internal/webfs/dist/
 docs/

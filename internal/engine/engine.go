@@ -9,6 +9,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -135,13 +136,19 @@ type Registry struct {
 	provider MountProvider
 
 	mutex   sync.Mutex
-	clients map[int64]Client
+	clients map[int64]*cachedClient
 	locks   map[int64]*sync.Mutex
+}
+
+type cachedClient struct {
+	client  Client
+	users   int
+	retired bool
 }
 
 // NewRegistry returns an engine client registry.
 func NewRegistry(provider MountProvider) *Registry {
-	return &Registry{provider: provider, clients: map[int64]Client{}, locks: map[int64]*sync.Mutex{}}
+	return &Registry{provider: provider, clients: map[int64]*cachedClient{}, locks: map[int64]*sync.Mutex{}}
 }
 
 // Invalidate drops a cached client after an engine row changed.
@@ -150,8 +157,16 @@ func (r *Registry) Invalidate(engineID int64) {
 	lock.Lock()
 	defer lock.Unlock()
 	r.mutex.Lock()
+	entry := r.clients[engineID]
 	delete(r.clients, engineID)
+	if entry != nil {
+		entry.retired = true
+	}
+	closeNow := entry != nil && entry.users == 0
 	r.mutex.Unlock()
+	if closeNow {
+		closeClient(entry.client)
+	}
 }
 
 // Client returns the cached client, building it on first use.
@@ -159,27 +174,73 @@ func (r *Registry) Client(ctx context.Context, row Engine) (Client, error) {
 	engineRow := row.Normalize()
 	r.mutex.Lock()
 	cached, ok := r.clients[engineRow.ID]
+	if ok {
+		r.retain(cached, ctx)
+	}
 	r.mutex.Unlock()
 	if ok {
-		return cached, nil
+		return cached.client, nil
 	}
 	lock := r.engineLock(engineRow.ID)
 	lock.Lock()
 	defer lock.Unlock()
 	r.mutex.Lock()
 	cached, ok = r.clients[engineRow.ID]
+	if ok {
+		r.retain(cached, ctx)
+	}
 	r.mutex.Unlock()
 	if ok {
-		return cached, nil
+		return cached.client, nil
 	}
 	client, err := New(ctx, engineRow, r.provider)
 	if err != nil {
 		return nil, err
 	}
 	r.mutex.Lock()
-	r.clients[engineRow.ID] = client
+	entry := &cachedClient{client: client}
+	r.clients[engineRow.ID] = entry
+	r.retain(entry, ctx)
 	r.mutex.Unlock()
 	return client, nil
+}
+
+// retain runs with r.mutex held. Request and sync-run contexts release their
+// client when they finish, allowing an invalidated client to drain first.
+func (r *Registry) retain(entry *cachedClient, ctx context.Context) {
+	if ctx.Done() == nil {
+		return
+	}
+	entry.users++
+	context.AfterFunc(ctx, func() {
+		r.mutex.Lock()
+		entry.users--
+		closeNow := entry.retired && entry.users == 0
+		r.mutex.Unlock()
+		if closeNow {
+			closeClient(entry.client)
+		}
+	})
+}
+
+func closeClient(client Client) {
+	if closer, ok := client.(io.Closer); ok {
+		_ = closer.Close()
+	}
+}
+
+// Close releases cached engine clients after their requests have finished.
+func (r *Registry) Close() error {
+	r.mutex.Lock()
+	ids := make([]int64, 0, len(r.clients))
+	for id := range r.clients {
+		ids = append(ids, id)
+	}
+	r.mutex.Unlock()
+	for _, id := range ids {
+		r.Invalidate(id)
+	}
+	return nil
 }
 
 func (r *Registry) engineLock(engineID int64) *sync.Mutex {

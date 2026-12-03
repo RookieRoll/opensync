@@ -1,6 +1,6 @@
 # 独立 API 服务与更新元数据（Go）
 
-`cmd/opensync-api` 是独立部署的公共 API 服务，发布客户端校验更新包所需的静态元数据，并接收匿名同步统计。**构建授信登记（trust registry）已退役**：没有推送端点，
+`cmd/opensync-api` 是独立部署的公共 API 服务，发布客户端校验更新包所需的静态元数据。**构建授信登记（trust registry）已退役**：没有推送端点，
 也不再有在线写入的 `trust.db`。
 
 ## 1. 端点
@@ -12,7 +12,6 @@
 | `GET /latest.json` | 最新正式版 + 下载目录 |
 | `GET /auth.json` | 正式版清单 |
 | `GET /auth-dev.json` | 开发版清单 |
-| `GET /v1/stats`、`POST /v1/stats` | 匿名累计统计 |
 | `GET /health` | 健康检查 |
 
 已退役：`GET /v1/trust/manifest`、`POST /v1/trust/manifest`（现为 404）。
@@ -30,7 +29,6 @@ data/
     latest.json
     auth.json
     auth-dev.json
-  sync-stats.db          # 匿名统计
   trust.db               # 已停用，保留不删
 ```
 

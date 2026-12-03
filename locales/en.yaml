@@ -74,6 +74,7 @@ copy_success_but_delete_fail: "The file was copied successfully, but the source 
 no_job_for_run: No jobs available to execute
 job_running: There is a task currently being executed, please try again later
 interval_lost: When creating an interval job, the interval is required
+cron_invalid: Invalid Cron expression or date. Check the ranges and format of the schedule fields.
 cron_lost: When creating a cron job, at least one cron field must be non-empty
 cannot_resume_lost_job: The job does not exist and cannot be restored. Please delete it and create it again
 stop_fail: "Failed to stop the scheduled task due to: {}"
@@ -142,13 +143,7 @@ update_not_trusted: This file is not trusted. Download update packages only from
 local_path_protected: This local path is protected. Select a regular file or directory outside the application directory.
 update_wrong_arch: 'Architecture mismatch: this system is {system}, but the update package is {package}. Upload a package for the correct architecture.'
 update_already_running: This executable is already running
-update_downgrade_not_allowed: Online updates only allow upgrading to versions newer than the current version. Use manual update to downgrade, noting that downgrading may cause unexpected issues.
-update_version_unavailable: The selected version is not available for this platform. Refresh and try again.
-update_source_unavailable: The selected download source is unavailable. Refresh and try again.
-update_source_unreachable: Could not reach any download source. Check your connection or use manual update.
-update_download_failed: Failed to download the update package. Try again or choose another source.
 update_version_mismatch: The downloaded file does not match the selected version. Update aborted.
-update_cancelled: Online update canceled
 alist_incomplete_directory_page: "Incomplete directory listing for {} (page {})."
 destination_paths_overlap: "A sync destination contains another destination in this job."
 move_target_hash_mismatch: "The existing content hash changed at the move destination: {}."
@@ -161,4 +156,3 @@ alist_duplicate_directory_page: "Duplicate directory entry in {} (page {})."
 picker_mount_type_mismatch: "The selected mount does not match this storage type."
 picker_invalid_parent: "Select a valid parent directory."
 picker_smb_share_unavailable: "The selected SMB share is unavailable or inaccessible."
-invalid_stats_setting: "The statistics setting must be a boolean."

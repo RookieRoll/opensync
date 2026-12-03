@@ -19,7 +19,7 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, ctx *Context) 
 		if err != nil {
 			return nil, err
 		}
-		normalized, err := normalizeSettings(values, ctx)
+		normalized, err := normalizeSettings(values)
 		if err != nil {
 			return nil, err
 		}
@@ -29,19 +29,13 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request, ctx *Context) 
 }
 
 // normalizeSettings is config.updateSettings validation, in the same order.
-func normalizeSettings(values map[string]any, ctx *Context) (map[string]any, error) {
+func normalizeSettings(values map[string]any) (map[string]any, error) {
 	if len(values) == 0 {
 		return nil, Errorf("Unsupported settings")
 	}
 	normalized := make(map[string]any, len(values))
 	for key, value := range values {
 		switch key {
-		case config.ConfigKeyAnonymousStats:
-			boolean, ok := value.(bool)
-			if !ok {
-				return nil, Errorf(ctx.Text("invalid_stats_setting"))
-			}
-			normalized[key] = boolean
 		case config.ConfigKeyTaskSave, config.ConfigKeyTimeout, config.ConfigKeySourceFullScanDays:
 			number, ok := numeric(value)
 			if !ok || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 {

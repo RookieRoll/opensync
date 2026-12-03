@@ -9,26 +9,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"opensync/internal/statscounter"
 )
 
 func testConfig(t *testing.T) Config {
-	directory := t.TempDir()
 	stable, dev, latest := publishedMetadata(t)
-	return Config{StatsDatabase: filepath.Join(directory, "sync-stats.db"), ReleaseMetadataPath: releaseMetadataDir(t, stable, dev, latest)}
+	return Config{ReleaseMetadataPath: releaseMetadataDir(t, stable, dev, latest)}
 }
 func newTestServer(t *testing.T, config Config) (*Server, *httptest.Server) {
 	t.Helper()
-	totals, err := statscounter.New(config.StatsDatabase)
-	if err != nil {
-		t.Fatal(err)
-	}
 	metadata, err := LoadReleaseMetadata(config.ReleaseMetadataPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := New(config, totals, metadata, slog.New(slog.DiscardHandler))
+	server := New(metadata, slog.New(slog.DiscardHandler))
 	httpServer := httptest.NewServer(server)
 	t.Cleanup(httpServer.Close)
 	return server, httpServer

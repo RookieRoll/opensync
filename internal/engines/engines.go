@@ -38,9 +38,9 @@ type Store interface {
 // Service owns the engine rows, the storage directory rows and the cached
 // engine clients.
 type Service struct {
-	store      Store
-	registry   *engine.Registry
-	sealer     *sealer
+	store    Store
+	registry *engine.Registry
+	sealer   *sealer
 }
 
 // New builds the service. secret is the app passphrase used to open the sealed
@@ -50,6 +50,9 @@ func New(store Store, secret string) *Service {
 	service.registry = engine.NewRegistry(mountProvider{service: service})
 	return service
 }
+
+// Close releases the engine registry's cached connections.
+func (s *Service) Close() error { return s.registry.Close() }
 
 // Row is one alist_list row.
 type Row struct {

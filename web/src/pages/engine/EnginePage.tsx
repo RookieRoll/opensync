@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   openListDelete,
   openListGet,
+  openListGetPath,
+  openListCreateDirectory,
   openListPost,
   openListPut,
   storageDelete,
@@ -13,9 +15,12 @@ import {
   storageSmbDiscover,
   storageSmbShares,
   storageSftpTest,
+  storageFolder,
 } from "@/api/job";
-import { Button, Dialog, Empty, Form, FormItem, Input, Select, Switch, Table, Tag, confirm, focusFirstInvalid, message, type Column } from "@/ui";
+import { Alert, Button, Dialog, Icon, Empty, Form, FormItem, Input, Select, Switch, Table, Tag, confirm, focusFirstInvalid, message, type Column } from "@/ui";
 import { t } from "@/i18n";
+import { PathPicker } from "@/components/PathPicker";
+import { joinRemotePath, normalizeRemoteRoot } from "@/utils/remoteFolderPicker";
 
 interface OpenListEngine {
   id: number;
@@ -24,6 +29,7 @@ interface OpenListEngine {
   remark?: string;
   url?: string;
   userName?: string;
+  directoryCount?: number;
   copyConcurrency?: number;
 }
 
@@ -60,7 +66,8 @@ const driverDefaults = (driverType: string): Record<string, any> =>
     crypt: { target_mount_id: null, target_path: "/", encryption_key: "", encrypt_dir_names: false },
   })[driverType] ?? {};
 
-const driverLabel = (driverType: string) => driverType;
+const driverLabel = (driverType: string) => t(`engine.drivers.${driverType}`);
+interface LocalFolder { name: string; path: string }
 
 export default function EnginePage() {
   const [engines, setEngines] = useState<OpenListEngine[]>([]);
@@ -74,13 +81,17 @@ export default function EnginePage() {
   const [concurrency, setConcurrency] = useState<{ id: number; value: number; name?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
-  const [browseRoot, setBrowseRoot] = useState<{ path: string; directories: string[]; roots: string[]; parent: string | null }>({
+  const [browseRoot, setBrowseRoot] = useState<{ path: string; directories: LocalFolder[]; roots: LocalFolder[]; parent: string | null }>({
     path: "",
     directories: [],
     roots: [],
     parent: null,
   });
-  const [smbDevices, setSmbDevices] = useState<string[]>([]);
+  const [smbDevices, setSmbDevices] = useState<Array<{ address: string; name: string }>>([]);
+  const [smbDevicesOpen, setSmbDevicesOpen] = useState(false);
+  const [smbSharesOpen, setSmbSharesOpen] = useState(false);
+  const [remoteBase, setRemoteBase] = useState<string | null>(null);
+  const [cryptPickerOpen, setCryptPickerOpen] = useState(false);
   const [smbShares, setSmbShares] = useState<string[]>([]);
   const [sftpTestResult, setSftpTestResult] = useState("");
 
@@ -267,8 +278,8 @@ export default function EnginePage() {
   const discoverSmb = async () => {
     try {
       const res = await storageSmbDiscover();
-      setSmbDevices((res.data as string[]) ?? []);
-      message.success(t("engine.refreshDevices"));
+      setSmbDevices(res.data?.devices ?? []);
+      setSmbDevicesOpen(true);
     } catch {
       /* reported globally */
     }
@@ -277,8 +288,9 @@ export default function EnginePage() {
   const discoverSmbShares = async (host: string) => {
     if (!host) return;
     try {
-      const res = await storageSmbShares({ host });
-      setSmbShares((res.data as string[]) ?? []);
+      const res = await storageSmbShares({ engineId: mountForm?.engineId, mountId: mountForm?.id || undefined, config: { ...mountForm?.config, host } });
+      setSmbShares(res.data?.shares ?? []);
+      setSmbSharesOpen(true);
     } catch {
       /* reported globally */
     }
@@ -289,7 +301,7 @@ export default function EnginePage() {
     setBusy(true);
     setSftpTestResult("");
     try {
-      await storageSftpTest({ action: "sftpTest", engineId: mountForm.engineId, config: mountForm.config });
+      await storageSftpTest({ action: "sftpTest", engineId: mountForm.engineId, mountId: mountForm.id || undefined, config: mountForm.config });
       setSftpTestResult(t("engine.sftpTestSuccess"));
     } catch {
       /* reported globally */
@@ -299,75 +311,20 @@ export default function EnginePage() {
   };
 
   const config = mountForm?.config ?? {};
+  const cryptTarget = mounts.find(mount => mount.id === Number(config.target_mount_id));
   const setConfig = (patch: Record<string, unknown>) => setMountForm((form) => (form ? { ...form, config: { ...form.config, ...patch } } : form));
 
-  const engineColumns: Column<OpenListEngine>[] = [
-    {
-      key: "remark",
-      title: t("engine.mountName"),
-      render: (engine) => (
-        <div>
-          <div>{engine.remark || engine.url || `#${engine.id}`}</div>
-          <div className="small muted">{engine.url}</div>
-        </div>
-      ),
-    },
-    { key: "type", title: t("engine.driverType"), render: (engine) => <Tag>{engine.engineType === "taosync" ? t("engine.internal") : "openlist"}</Tag> },
-    { key: "user", title: t("engine.username"), render: (engine) => engine.userName || "--" },
-    { key: "concurrency", title: t("engine.copyConcurrency"), render: (engine) => engine.copyConcurrency ?? 5 },
-    {
-      key: "operate",
-      title: t("common.operate"),
-      render: (engine) => (
-        <div className="row">
-          <Button size="small" onClick={() => openMounts(engine)}>
-            {t("engine.directoryManagement")}
-          </Button>
-          <Button size="small" onClick={() => setConcurrency({ id: engine.id, value: engine.copyConcurrency ?? 5 })}>
-            {t("engine.copyConcurrency")}
-          </Button>
-          {isTaoSync(engine) ? null : (
-            <>
-              <Button size="small" onClick={() => setEngineForm({ id: engine.id, remark: engine.remark ?? "", url: engine.url ?? "", token: "" })}>
-                {t("common.edit")}
-              </Button>
-              <Button size="small" variant="danger" onClick={() => removeEngine(engine)}>
-                {t("common.delete")}
-              </Button>
-            </>
-          )}
-        </div>
-      ),
-    },
-  ];
-
-  const mountColumns: Column<Mount>[] = [
-    { key: "name", title: t("engine.mountName"), render: (mount) => mount.name },
-    { key: "driver", title: t("engine.driverType"), render: (mount) => <Tag>{driverLabel(mount.driverType)}</Tag> },
-    {
-      key: "root",
-      title: t("engine.rootPath"),
-      render: (mount) => <span className="mono small">{mount.driverType === "crypt" ? mount.config?.target_path : mount.config?.root_path || mount.config?.root_folder_id || "--"}</span>,
-    },
-    { key: "concurrency", title: t("engine.copyConcurrency"), render: (mount) => mount.copyConcurrency ?? 5 },
-    {
-      key: "operate",
-      title: t("common.operate"),
-      render: (mount) => (
-        <div className="row">
-          <Button size="small" onClick={() => openMountForm(mount)}>
-            {t("common.edit")}
-          </Button>
-          <Button size="small" onClick={() => setConcurrency({ id: mount.id, value: mount.copyConcurrency ?? 5, name: mount.name })}>
-            {t("engine.copyConcurrency")}
-          </Button>
-          <Button size="small" variant="danger" onClick={() => removeMount(mount)}>
-            {t("common.delete")}
-          </Button>
-        </div>
-      ),
-    },
-  ];
+  const renderEngineActions = (engine: OpenListEngine) => (
+    <div className="row">
+      {isTaoSync(engine) ? (
+        <Button icon="folder" variant="primary" size="small" onClick={() => openMounts(engine)}>{t("engine.directoryManagement")}</Button>
+      ) : <>
+        <Button icon="edit" variant="primary" size="small" onClick={() => setEngineForm({ id: engine.id, remark: engine.remark ?? "", url: engine.url ?? "", token: "" })}>{t("common.edit")}</Button>
+        <Button icon="remove" variant="danger" size="small" onClick={() => removeEngine(engine)}>{t("common.delete")}</Button>
+        <Button icon="setting" size="small" aria-label={t("engine.copyConcurrency")} title={t("engine.copyConcurrency")} onClick={() => setConcurrency({ id: engine.id, value: engine.copyConcurrency ?? 5 })} />
+      </>}
+    </div>
+  );
 
   const mountOptions = useMemo(
     () => mounts.filter((mount) => mount.driverType !== "crypt").map((mount) => ({ label: mount.name, value: mount.id })),
@@ -376,25 +333,26 @@ export default function EnginePage() {
 
   return (
     <div className="stack">
-      <div className="card">
-        <div className="row row--between">
-          <h1 className="card__title" style={{ margin: 0 }}>
-            {t("menu.engine")}
-          </h1>
-          <div className="row">
-            <Button size="small" variant="success" onClick={() => setEngineForm({ remark: "", url: "", token: "" })}>
-              {t("engine.addAlist")}
-            </Button>
-            <Button size="small" onClick={loadEngines}>
-              {t("common.refresh")}
-            </Button>
-          </div>
-        </div>
+      <div className="engine-cards">
+        {engines.map((engine) => (
+          <article className={isTaoSync(engine) ? "engine-card engine-card--internal" : "engine-card"} key={engine.id}>
+            <div className="engine-card__heading">
+              <img className="engine-logo" src={isTaoSync(engine) ? "/logo.png" : "/alist.svg"} width="60" height="60" alt="" />
+              <div className="engine-card__info">
+                <h2>{isTaoSync(engine) ? "opensync" : engine.userName || engine.remark || `#${engine.id}`}</h2>
+                {isTaoSync(engine) ? <div className="row engine-meta"><Tag variant="success">{t("engine.internal")}</Tag><span>{t("engine.directoryCount", { count: engine.directoryCount ?? 0 })}</span></div> : <div className="small muted">{engine.url}</div>}
+              </div>
+            </div>
+            {renderEngineActions(engine)}
+          </article>
+        ))}
+        <button type="button" className="engine-card workspace-add-card" onClick={() => setEngineForm({ remark: "", url: "", token: "" })}>
+          <Icon name="plus" />{t("engine.addAlist")}
+        </button>
       </div>
 
-      <Table columns={engineColumns} data={engines} rowKey={(engine) => engine.id} empty={t("engine.empty")} />
-
       <Dialog
+        className="engine-editor-dialog"
         open={engineForm !== null}
         title={engineForm?.id ? t("common.edit") : t("engine.addAlist")}
         onClose={() => setEngineForm(null)}
@@ -410,11 +368,11 @@ export default function EnginePage() {
       >
         {engineForm ? (
           <Form>
-            <FormItem label={t("engine.remark")} htmlFor="engine-remark">
-              <Input id="engine-remark" value={engineForm.remark} placeholder={t("engine.remarkPlaceholder")} onChange={(event) => setEngineForm({ ...engineForm, remark: event.target.value })} />
-            </FormItem>
             <FormItem label={t("engine.address")} htmlFor="engine-url" required error={engineErrors.url}>
               <Input id="engine-url" value={engineForm.url} placeholder={t("engine.addressPlaceholder")} invalid={Boolean(engineErrors.url)} onChange={(event) => setEngineForm({ ...engineForm, url: event.target.value })} />
+            </FormItem>
+            <FormItem label={t("engine.remark")} htmlFor="engine-remark">
+              <Input id="engine-remark" value={engineForm.remark} placeholder={t("engine.remarkPlaceholder")} onChange={(event) => setEngineForm({ ...engineForm, remark: event.target.value })} />
             </FormItem>
             <FormItem
               label={t("engine.token")}
@@ -436,17 +394,33 @@ export default function EnginePage() {
         ) : null}
       </Dialog>
 
-      <Dialog open={mountsOpen} title={`${t("engine.directoryManagementTitle")}${currentEngine?.remark ? `: ${currentEngine.remark}` : ""}`} onClose={() => setMountsOpen(false)} size="xl" footer={<Button onClick={() => setMountsOpen(false)}>{t("common.close")}</Button>}>
+      <Dialog className="mount-list-dialog" open={mountsOpen} title={t("engine.directoryManagementTitle", { name: currentEngine?.remark || currentEngine?.displayName || "opensync" })} onClose={() => setMountsOpen(false)} size="xl" footer={<Button onClick={() => setMountsOpen(false)}>{t("common.close")}</Button>}>
         <div className="row row--between" style={{ marginBottom: 10 }}>
-          <span className="muted small">{t("engine.directoryManagement")}</span>
-          <Button size="small" variant="success" onClick={() => openMountForm(null)}>
+          <span className="muted small">{t("engine.directoryCount", { count: mounts.length })}</span>
+          <Button icon="plus" variant="primary" onClick={() => openMountForm(null)}>
             {t("engine.addDirectory")}
           </Button>
         </div>
-        <Table columns={mountColumns} data={mounts} rowKey={(mount) => mount.id} empty={t("engine.directoryEmpty")} />
+        <div className="mount-list">
+          {mounts.map(mount => (
+            <article className="mount-item" key={mount.id}>
+              <div className="mount-main"><Icon name="folder" /><div className="mount-info">
+                <div className="row"><strong>{mount.name}</strong><Tag>{t(`engine.drivers.${mount.driverType}`)}</Tag><Tag>{t("engine.copyConcurrencyValue", { count: mount.copyConcurrency ?? 5 })}</Tag></div>
+                <div className="small muted">{mount.driverType === "crypt" ? mount.config?.target_path : mount.config?.root_path || "/"}</div>
+              </div></div>
+              <div className="row">
+                <Button icon="setting" size="small" aria-label={t("engine.copyConcurrency")} title={t("engine.copyConcurrency")} onClick={() => setConcurrency({ id: mount.id, value: mount.copyConcurrency ?? 5, name: mount.name })} />
+                <Button icon="edit" size="small" variant="primary" onClick={() => openMountForm(mount)}>{t("common.edit")}</Button>
+                <Button icon="remove" size="small" variant="danger" onClick={() => removeMount(mount)}>{t("common.delete")}</Button>
+              </div>
+            </article>
+          ))}
+          {!mounts.length ? <Empty>{t("engine.directoryEmpty")}</Empty> : null}
+        </div>
       </Dialog>
 
       <Dialog
+        className="mount-editor-dialog"
         open={mountForm !== null}
         title={mountForm?.id ? t("engine.editDirectory") : t("engine.addDirectory")}
         onClose={() => setMountForm(null)}
@@ -463,15 +437,23 @@ export default function EnginePage() {
         {mountForm ? (
           <Form>
             <FormItem label={t("engine.mountName")} htmlFor="mount-name" required error={mountErrors.name}>
-              <Input id="mount-name" value={mountForm.name} placeholder={t("engine.mountNamePlaceholder")} invalid={Boolean(mountErrors.name)} onChange={(event) => setMountForm({ ...mountForm, name: event.target.value })} />
+              <Input id="mount-name" disabled={Boolean(mountForm.id)} value={mountForm.name} placeholder={t("engine.mountNamePlaceholder")} invalid={Boolean(mountErrors.name)} onChange={(event) => setMountForm({ ...mountForm, name: event.target.value })} />
             </FormItem>
             <FormItem label={t("engine.driverType")} htmlFor="mount-driver" required>
               <Select
                 id="mount-driver"
+                disabled={Boolean(mountForm.id)}
                 value={mountForm.driverType}
                 onChange={(event) => setMountForm({ ...mountForm, driverType: event.target.value, config: driverDefaults(event.target.value) })}
                 options={DRIVERS.map((driver) => ({ label: driverLabel(driver), value: driver }))}
               />
+            </FormItem>
+
+            <FormItem label={t("engine.copyConcurrency")} htmlFor="mount-concurrency">
+              <Input id="mount-concurrency" type="number" min={1} value={mountForm.copyConcurrency ?? 5} onChange={(event) => setMountForm({ ...mountForm, copyConcurrency: Number(event.target.value) })} />
+            </FormItem>
+            <FormItem label={<span title={t("engine.cacheDaysHint")}>{t("engine.cacheDays")}</span>} htmlFor="mount-cache-days">
+              <Input id="mount-cache-days" type="number" min={-1} value={mountForm.cacheDays ?? 30} onChange={(event) => setMountForm({ ...mountForm, cacheDays: Number(event.target.value) })} />
             </FormItem>
 
             {mountForm.driverType === "crypt" ? (
@@ -479,18 +461,20 @@ export default function EnginePage() {
                 <FormItem label={t("engine.cryptTarget")} htmlFor="mount-crypt-target" required error={mountErrors.target_mount_id}>
                   <Select
                     id="mount-crypt-target"
+                    disabled={Boolean(mountForm.id)}
                     value={config.target_mount_id ?? ""}
-                    placeholder={t("engine.cryptNoTargets")}
-                    onChange={(event) => setConfig({ target_mount_id: Number(event.target.value) })}
+                    placeholder={t(mountOptions.length ? "engine.select" : "engine.cryptNoTargets")}
+                    onChange={(event) => setConfig({ target_mount_id: Number(event.target.value), target_path: "/" })}
                     options={mountOptions}
                   />
                 </FormItem>
                 <FormItem label={t("engine.cryptFolder")} htmlFor="mount-crypt-path">
-                  <Input id="mount-crypt-path" value={config.target_path ?? "/"} onChange={(event) => setConfig({ target_path: event.target.value })} />
+                  <div className="input-with-action"><Input id="mount-crypt-path" disabled={Boolean(mountForm.id)} readOnly value={config.target_path ?? "/"} onClick={() => { if (cryptTarget) setCryptPickerOpen(true); }} /><Button icon="folder" disabled={Boolean(mountForm.id) || !cryptTarget} aria-label={t("pathSelect.title")} title={t("pathSelect.title")} onClick={() => setCryptPickerOpen(true)} /></div>
                 </FormItem>
-                <FormItem label={t("engine.cryptKey")} htmlFor="mount-crypt-key" error={mountErrors.encryption_key} hint={t("engine.cryptKeyLossWarning")}>
+                <FormItem label={t("engine.cryptKey")} htmlFor="mount-crypt-key" required error={mountErrors.encryption_key}>
                   <Input
                     id="mount-crypt-key"
+                    disabled={Boolean(mountForm.id)}
                     type="password"
                     autoComplete="new-password"
                     value={config.encryption_key ?? ""}
@@ -499,116 +483,49 @@ export default function EnginePage() {
                   />
                 </FormItem>
                 <FormItem label={t("engine.cryptDirNames")} htmlFor="mount-crypt-names">
-                  <Switch id="mount-crypt-names" label={t("engine.cryptDirNames")} checked={Boolean(config.encrypt_dir_names)} onChange={(checked) => setConfig({ encrypt_dir_names: checked })} />
+                  <Switch id="mount-crypt-names" disabled={Boolean(mountForm.id)} label={t("engine.cryptDirNames")} checked={Boolean(config.encrypt_dir_names)} onChange={(checked) => setConfig({ encrypt_dir_names: checked })} />
                 </FormItem>
+                <div className="form-span-2 crypt-warnings"><Alert variant="warning">{t("engine.cryptWarning")}</Alert><Alert variant="error">{t("engine.cryptKeyLossWarning")}</Alert>{mountForm.id ? <p className="ui-form-hint">{t("engine.cryptLocked")}</p> : null}</div>
               </>
             ) : null}
 
             {mountForm.driverType === "local" ? (
-              <FormItem label={t("engine.rootPath")} htmlFor="mount-root" required error={mountErrors.root_path}>
-                <div className="row">
+              <FormItem className="form-span-2" label={t("engine.rootPath")} htmlFor="mount-root" required error={mountErrors.root_path}>
+                <div className="input-with-action">
                   <Input id="mount-root" value={config.root_path ?? ""} placeholder={t("engine.localRootPlaceholder")} invalid={Boolean(mountErrors.root_path)} onChange={(event) => setConfig({ root_path: event.target.value })} />
-                  <Button onClick={() => browseLocal(String(config.root_path || undefined))}>{t("engine.browseLocalDirectory")}</Button>
+                  <Button icon="folder" aria-label={t("engine.browseLocalDirectory")} title={t("engine.browseLocalDirectory")} onClick={() => browseLocal(config.root_path || undefined)} />
                 </div>
               </FormItem>
             ) : null}
 
-            {["smb", "ftp", "sftp"].includes(mountForm.driverType) ? (
-              <>
-                <FormItem label={t("engine.host")} htmlFor="mount-host" required error={mountErrors.host}>
-                  <div className="row">
-                    <Input id="mount-host" value={config.host ?? ""} placeholder={t("engine.hostPlaceholder")} invalid={Boolean(mountErrors.host)} onChange={(event) => setConfig({ host: event.target.value })} />
-                    {mountForm.driverType === "smb" ? (
-                      <>
-                        <Button onClick={discoverSmb}>{t("engine.scanSmbDevices")}</Button>
-                        <Button onClick={() => discoverSmbShares(String(config.host ?? ""))}>{t("engine.scanSmbShares")}</Button>
-                      </>
-                    ) : null}
-                  </div>
-                </FormItem>
-                {smbDevices.length ? (
-                  <FormItem label={t("engine.smbDiscoveryTitle")} htmlFor="mount-smb-device">
-                    <Select id="mount-smb-device" value="" placeholder={t("engine.select")} onChange={(event) => setConfig({ host: event.target.value })} options={smbDevices.map((device) => ({ label: device, value: device }))} />
-                  </FormItem>
-                ) : null}
-                {mountForm.driverType === "smb" && smbShares.length ? (
-                  <FormItem label={t("engine.share")} htmlFor="mount-share">
-                    <Select id="mount-share" value={config.share ?? ""} placeholder={t("engine.sharePlaceholder")} onChange={(event) => setConfig({ share: event.target.value })} options={smbShares.map((share) => ({ label: share, value: share }))} />
-                  </FormItem>
-                ) : null}
-                <FormItem label={t("engine.port")} htmlFor="mount-port">
-                  <Input id="mount-port" type="number" value={config.port ?? ""} onChange={(event) => setConfig({ port: Number(event.target.value) })} />
-                </FormItem>
-                <FormItem label={t("engine.rootPath")} htmlFor="mount-remote-root">
-                  <Input id="mount-remote-root" value={config.root_path ?? ""} placeholder={t("engine.remoteRootPlaceholder")} onChange={(event) => setConfig({ root_path: event.target.value })} />
-                </FormItem>
-                <FormItem label={t("engine.username")} htmlFor="mount-username">
-                  <Input id="mount-username" value={config.username ?? ""} placeholder={t("engine.usernamePlaceholder")} onChange={(event) => setConfig({ username: event.target.value })} />
-                </FormItem>
-                <FormItem label={t("engine.password")} htmlFor="mount-password">
-                  <Input id="mount-password" type="password" autoComplete="new-password" value={config.password ?? ""} placeholder={t("engine.passwordPlaceholder")} onChange={(event) => setConfig({ password: event.target.value })} />
-                </FormItem>
-                {mountForm.driverType === "smb" ? (
-                  <FormItem label={t("engine.domain")} htmlFor="mount-domain">
-                    <Input id="mount-domain" value={config.domain ?? ""} onChange={(event) => setConfig({ domain: event.target.value })} />
-                  </FormItem>
-                ) : null}
-                {mountForm.driverType === "ftp" ? (
-                  <>
-                    <FormItem label={t("engine.passiveMode")} htmlFor="mount-passive">
-                      <Switch id="mount-passive" label={t("engine.passiveMode")} checked={Boolean(config.passive)} onChange={(checked) => setConfig({ passive: checked })} />
-                    </FormItem>
-                    <FormItem label={t("engine.tls")} htmlFor="mount-tls">
-                      <Switch id="mount-tls" label={t("engine.tls")} checked={Boolean(config.tls)} onChange={(checked) => setConfig({ tls: checked })} />
-                    </FormItem>
-                  </>
-                ) : null}
-                {mountForm.driverType === "sftp" ? (
-                  <>
-                    <FormItem label={t("engine.authenticationMethod")} htmlFor="mount-auth-type">
-                      <Select
-                        id="mount-auth-type"
-                        value={config.auth_type ?? "password"}
-                        onChange={(event) => setConfig({ auth_type: event.target.value })}
-                        options={[
-                          { label: t("engine.passwordAuthentication"), value: "password" },
-                          { label: t("engine.privateKeyAuthentication"), value: "privateKey" },
-                        ]}
-                      />
-                    </FormItem>
-                    {config.auth_type === "privateKey" ? (
-                      <>
-                        <FormItem label={t("engine.privateKey")} htmlFor="mount-private-key">
-                          <textarea id="mount-private-key" className="ui-input ui-textarea" value={config.private_key ?? ""} onChange={(event) => setConfig({ private_key: event.target.value })} />
-                        </FormItem>
-                        <FormItem label={t("engine.privateKeyPassphrase")} htmlFor="mount-key-passphrase">
-                          <Input id="mount-key-passphrase" type="password" autoComplete="new-password" value={config.private_key_passphrase ?? ""} onChange={(event) => setConfig({ private_key_passphrase: event.target.value })} />
-                        </FormItem>
-                      </>
-                    ) : null}
-                    <FormItem label={t("engine.connectionTimeout")} htmlFor="mount-timeout">
-                      <Input id="mount-timeout" type="number" value={config.timeout ?? 30} onChange={(event) => setConfig({ timeout: Number(event.target.value) })} />
-                    </FormItem>
-                    <FormItem label={t("engine.hostKeyFingerprint")} htmlFor="mount-fingerprint">
-                      <Input id="mount-fingerprint" value={config.host_key_fingerprint ?? ""} placeholder={t("engine.hostKeyFingerprintPlaceholder")} onChange={(event) => setConfig({ host_key_fingerprint: event.target.value })} />
-                    </FormItem>
-                    <div className="row">
-                      <Button loading={busy} onClick={testSftp}>
-                        {t("engine.testSftpConnection")}
-                      </Button>
-                      {sftpTestResult ? <span className="muted small">{sftpTestResult}</span> : null}
-                    </div>
-                  </>
-                ) : null}
-              </>
-            ) : null}
+            {["smb", "ftp", "sftp"].includes(mountForm.driverType) ? <>
+              <FormItem label={t("engine.host")} htmlFor="mount-host" required error={mountErrors.host}>
+                <div className="input-with-action"><Input id="mount-host" value={config.host ?? ""} placeholder={t("engine.hostPlaceholder")} onChange={event => setConfig({ host: event.target.value })} />{mountForm.driverType === "smb" ? <Button icon="search" aria-label={t("engine.scanSmbDevices")} title={t("engine.scanSmbDevices")} onClick={discoverSmb} /> : null}</div>
+              </FormItem>
+              <FormItem label={t("engine.port")} htmlFor="mount-port"><Input id="mount-port" type="number" value={config.port ?? ""} onChange={event => setConfig({ port: Number(event.target.value) })} /></FormItem>
+              {mountForm.driverType === "smb" ? <FormItem label={t("engine.share")} htmlFor="mount-share" required><div className="input-with-action"><Input id="mount-share" value={config.share ?? ""} placeholder={t("engine.sharePlaceholder")} onChange={event => setConfig({ share: event.target.value })} /><Button icon="search" disabled={!config.host} aria-label={t("engine.scanSmbShares")} title={t("engine.scanSmbShares")} onClick={() => discoverSmbShares(config.host)} /></div></FormItem> : null}
+              {mountForm.driverType === "sftp" ? <FormItem label={t("engine.username")} htmlFor="mount-username" required><Input id="mount-username" autoComplete="username" value={config.username ?? ""} placeholder={t("engine.usernamePlaceholder")} onChange={event => setConfig({ username: event.target.value })} /></FormItem> : null}
+              <FormItem label={t("engine.rootPath")} htmlFor="mount-remote-root"><div className="input-with-action"><Input id="mount-remote-root" value={config.root_path ?? ""} placeholder={t("engine.remoteRootPlaceholder")} onChange={event => setConfig({ root_path: event.target.value })} /><Button icon="folder" aria-label={t("pathSelect.title")} title={t("pathSelect.title")} disabled={!config.host || (mountForm.driverType === "smb" && !config.share)} onClick={() => setRemoteBase(normalizeRemoteRoot(config.root_path))} /></div></FormItem>
+              {mountForm.driverType === "smb" ? <FormItem label={t("engine.domain")} htmlFor="mount-domain"><Input id="mount-domain" value={config.domain ?? ""} placeholder={t("engine.optional")} onChange={event => setConfig({ domain: event.target.value })} /></FormItem> : null}
+              {mountForm.driverType !== "sftp" ? <FormItem label={t("engine.username")} htmlFor="mount-username"><Input id="mount-username" autoComplete="username" value={config.username ?? ""} placeholder={t(mountForm.driverType === "ftp" ? "engine.anonymousPlaceholder" : "engine.optional")} onChange={event => setConfig({ username: event.target.value })} /></FormItem> : null}
+              {mountForm.driverType === "sftp" ? <>
+                <FormItem label={t("engine.authenticationMethod")}><div className="segmented-controls" role="group" aria-label={t("engine.authenticationMethod")}>{["password", "private_key"].map(value => <Button key={value} variant={(config.auth_type || "password") === value ? "primary" : "default"} aria-pressed={(config.auth_type || "password") === value} onClick={() => setConfig({ auth_type: value })}>{t(value === "password" ? "engine.passwordAuthentication" : "engine.privateKeyAuthentication")}</Button>)}</div></FormItem>
+                <FormItem label={t("engine.connectionTimeout")} htmlFor="mount-timeout"><Input id="mount-timeout" type="number" value={config.timeout ?? 30} onChange={event => setConfig({ timeout: Number(event.target.value) })} /></FormItem>
+              </> : null}
+              {mountForm.driverType !== "sftp" || (config.auth_type || "password") === "password" ? <FormItem className="form-span-2" label={t("engine.password")} htmlFor="mount-password"><Input id="mount-password" type="password" autoComplete="new-password" value={config.password ?? ""} placeholder={t(mountForm.id ? "engine.secretPlaceholderEdit" : mountForm.driverType === "sftp" ? "engine.passwordPlaceholder" : "engine.optional")} onChange={event => setConfig({ password: event.target.value })} /></FormItem> : <>
+                <FormItem className="form-span-2" label={t("engine.privateKey")} htmlFor="mount-private-key"><textarea id="mount-private-key" className="ui-input ui-textarea" rows={6} value={config.private_key ?? ""} placeholder={t(mountForm.id ? "engine.secretPlaceholderEdit" : "engine.privateKeyPlaceholder")} onChange={event => setConfig({ private_key: event.target.value })} /></FormItem>
+                <FormItem className="form-span-2" label={t("engine.privateKeyPassphrase")} htmlFor="mount-key-passphrase"><Input id="mount-key-passphrase" type="password" autoComplete="new-password" value={config.private_key_passphrase ?? ""} onChange={event => setConfig({ private_key_passphrase: event.target.value })} /></FormItem>
+              </>}
+              {mountForm.driverType === "ftp" ? <>
+                <FormItem label={t("engine.passiveMode")}><Switch label={t("engine.passiveMode")} checked={Boolean(config.passive)} onChange={checked => setConfig({ passive: checked })} /></FormItem>
+                <FormItem label={t("engine.tls")}><Switch label={t("engine.tls")} checked={Boolean(config.tls)} onChange={checked => setConfig({ tls: checked })} /></FormItem>
+              </> : null}
+              {mountForm.driverType === "sftp" ? <>
+                <div className="row form-span-2 sftp-test-actions"><Button icon="link" loading={busy} disabled={!config.host || !config.username || (!mountForm.id && !(config.auth_type === "private_key" ? config.private_key : config.password))} onClick={testSftp}>{t("engine.testSftpConnection")}</Button>{sftpTestResult ? <Tag variant="success">{sftpTestResult}</Tag> : null}</div>
+                <FormItem className="form-span-2" label={t("engine.hostKeyFingerprint")} htmlFor="mount-fingerprint"><Input id="mount-fingerprint" value={config.host_key_fingerprint ?? ""} placeholder={t("engine.hostKeyFingerprintPlaceholder")} onChange={event => setConfig({ host_key_fingerprint: event.target.value })} /></FormItem>
+              </> : null}
+            </> : null}
 
-            <FormItem label={t("engine.copyConcurrency")} htmlFor="mount-concurrency">
-              <Input id="mount-concurrency" type="number" min={1} value={mountForm.copyConcurrency ?? 5} onChange={(event) => setMountForm({ ...mountForm, copyConcurrency: Number(event.target.value) })} />
-            </FormItem>
-            <FormItem label={t("engine.cacheDays")} htmlFor="mount-cache-days" hint={t("engine.cacheDaysHint")}>
-              <Input id="mount-cache-days" type="number" min={0} value={mountForm.cacheDays ?? 30} onChange={(event) => setMountForm({ ...mountForm, cacheDays: Number(event.target.value) })} />
-            </FormItem>
           </Form>
         ) : null}
       </Dialog>
@@ -637,32 +554,23 @@ export default function EnginePage() {
         ) : null}
       </Dialog>
 
-      <Dialog open={browseOpen} title={t("engine.localBrowserTitle")} onClose={() => setBrowseOpen(false)} size="md" footer={<Button onClick={() => setBrowseOpen(false)}>{t("common.close")}</Button>}>
-        <p className="mono">{browseRoot.path || t("engine.diskRoots")}</p>
-        <div className="row" style={{ marginBottom: 8 }}>
-          {browseRoot.parent !== null ? <Button size="small" onClick={() => browseLocal(browseRoot.parent ?? undefined)}>{t("engine.parentDirectory")}</Button> : null}
-          <Button size="small" onClick={() => browseLocal(undefined)}>
-            {t("engine.diskRoots")}
-          </Button>
-          <Button
-            size="small"
-            variant="primary"
-            onClick={() => {
-              setConfig({ root_path: browseRoot.path });
-              setBrowseOpen(false);
-            }}
-          >
-            {t("engine.selectCurrentDirectory")}
-          </Button>
-        </div>
-        <div className="row" style={{ flexWrap: "wrap" }}>
-          {[...browseRoot.roots, ...browseRoot.directories].map((directory) => (
-            <Button key={directory} size="small" onClick={() => browseLocal(directory)}>
-              {directory}
-            </Button>
-          ))}
-          {!browseRoot.roots.length && !browseRoot.directories.length ? <Empty>{t("engine.noSubdirectories")}</Empty> : null}
-        </div>
+      <PathPicker open={cryptPickerOpen} alistId={currentEngine?.id ?? null} canCreate={!cryptTarget?.config?.read_only} onClose={() => setCryptPickerOpen(false)} onSelect={path => { setConfig({ target_path: path }); setCryptPickerOpen(false); }}
+        listFolders={async path => { const prefix = `/${cryptTarget!.name}`; const res = await openListGetPath(currentEngine!.id, `${prefix}${path.endsWith("/") ? path : path + "/"}`); return (res.data ?? []).map((folder: { path: string }) => ({ label: folder.path, path: `${path.endsWith("/") ? path : path + "/"}${folder.path}/` })); }}
+        makeFolder={async (path, name) => { const prefix = `/${cryptTarget!.name}`; const res = await openListCreateDirectory(currentEngine!.id, `${prefix}${path}`, name); return { label: name, path: String(res.data).slice(prefix.length) }; }} />
+      <PathPicker open={remoteBase !== null} alistId={null} canCreate={!config.read_only} onClose={() => setRemoteBase(null)} onSelect={path => { setConfig({ root_path: joinRemotePath(remoteBase || "/", path) }); setRemoteBase(null); }}
+        listFolders={async path => { const res = await storageFolder({ action: "remoteBrowse", engineId: mountForm!.engineId, mountId: mountForm!.id || undefined, driverType: mountForm!.driverType, config: { ...config, root_path: remoteBase }, path }); return (res.data?.directories ?? []).map((folder: LocalFolder) => ({ label: folder.name, path: folder.path })); }}
+        makeFolder={async (path, name) => { const res = await storageFolder({ action: "remoteMkdir", engineId: mountForm!.engineId, mountId: mountForm!.id || undefined, driverType: mountForm!.driverType, config: { ...config, root_path: remoteBase }, path, name }); return { label: res.data.directory.name, path: res.data.directory.path }; }} />
+      <Dialog open={smbDevicesOpen} title={t("engine.smbDiscoveryTitle")} onClose={() => setSmbDevicesOpen(false)} className="discovery-dialog" footer={<Button onClick={() => setSmbDevicesOpen(false)}>{t("common.close")}</Button>}>
+        <div className="row row--between"><span className="muted small">{t("engine.smbDiscoveryDescription")}</span><Button icon="refresh" onClick={discoverSmb}>{t("engine.refreshDevices")}</Button></div>
+        <div className="directory-grid">{smbDevices.map(device => <Button key={device.address} icon="folder" onClick={() => { setConfig({ host: device.address }); setSmbDevicesOpen(false); }}>{device.name || device.address}</Button>)}</div>{!smbDevices.length ? <Empty>{t("engine.noSmbDevices")}</Empty> : null}
+      </Dialog>
+      <Dialog open={smbSharesOpen} title={t("engine.smbShareDiscoveryTitle")} onClose={() => setSmbSharesOpen(false)} className="discovery-dialog" footer={<Button onClick={() => setSmbSharesOpen(false)}>{t("common.close")}</Button>}>
+        <div className="directory-grid">{smbShares.map(share => <Button key={share} icon="folder" onClick={() => { setConfig({ share }); setSmbSharesOpen(false); }}>{share}</Button>)}</div>{!smbShares.length ? <Empty>{t("engine.noSmbShares")}</Empty> : null}
+      </Dialog>
+      <Dialog open={browseOpen} title={t("engine.localBrowserTitle")} onClose={() => setBrowseOpen(false)} className="local-browser-dialog" footer={<><Button onClick={() => setBrowseOpen(false)}>{t("common.cancel")}</Button><Button variant="primary" onClick={() => { setConfig({ root_path: browseRoot.path }); setBrowseOpen(false); }}>{t("engine.selectCurrentDirectory")}</Button></>}>
+        <div className="row row--between"><div className="small">{t("engine.currentDirectory")} <strong>{browseRoot.path || t("engine.diskRoots")}</strong></div><div className="row"><Button icon="up" disabled={browseRoot.parent === null} aria-label={t("engine.parentDirectory")} title={t("engine.parentDirectory")} onClick={() => browseLocal(browseRoot.parent ?? undefined)} /><Button icon="refresh" aria-label={t("engine.refreshDirectory")} title={t("engine.refreshDirectory")} onClick={() => browseLocal(browseRoot.path)} /></div></div>
+        <h3 className="small muted">{t("engine.diskRoots")}</h3><div className="row">{browseRoot.roots.map(root => <Button key={root.path} icon="folder" onClick={() => browseLocal(root.path)}>{root.name}</Button>)}</div>
+        <h3 className="small muted">{t("engine.subdirectories")}</h3><div className="directory-grid">{browseRoot.directories.map(directory => <Button key={directory.path} icon="folder" onClick={() => browseLocal(directory.path)}>{directory.name}</Button>)}</div>{!browseRoot.directories.length ? <Empty>{t("engine.noSubdirectories")}</Empty> : null}
       </Dialog>
     </div>
   );

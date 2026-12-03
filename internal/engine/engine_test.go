@@ -41,6 +41,145 @@ func localMount(t *testing.T, id int64, name string) (Mount, string) {
 	return Mount{ID: id, Name: name, DriverType: "local", Driver: driver, Config: storage.Config{"root_path": root}}, root
 }
 
+type trackedDriver struct {
+	storage.Driver
+	closed chan struct{}
+}
+
+func TestCancelledCopyCannotBeForgottenBeforeItExits(t *testing.T) {
+	client := &InternalClient{tasks: make(map[string]*copyTask)}
+	task := &copyTask{state: TaskCancelled, done: make(chan struct{})}
+	client.tasks["copy"] = task
+	if err := client.CopyTaskDelete(context.Background(), "copy"); err == nil {
+		t.Fatal("forgot a copy whose goroutine is still running")
+	}
+	if err := client.CopyTaskClearSucceeded(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.tasks) != 1 {
+		t.Fatal("bulk cleanup forgot an unfinished copy")
+	}
+	close(task.done)
+	if err := client.CopyTaskDelete(context.Background(), "copy"); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.tasks) != 0 {
+		t.Fatal("finished copy was not removed")
+	}
+}
+
+func TestCancelWaitsForCopyGoroutine(t *testing.T) {
+	cancelled := make(chan struct{})
+	task := &copyTask{state: TaskRunning, done: make(chan struct{}), cancel: func() { close(cancelled) }}
+	client := &InternalClient{tasks: map[string]*copyTask{"copy": task}}
+	result := make(chan error, 1)
+	go func() { result <- client.CopyTaskCancel(context.Background(), "copy") }()
+	<-cancelled
+	select {
+	case err := <-result:
+		t.Fatalf("cancel returned before the copy exited: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	task.update(TaskCancelled, 0, "cancelled", "")
+	close(task.done)
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancel did not finish after the copy exited")
+	}
+}
+
+func (d *trackedDriver) Close() error {
+	close(d.closed)
+	return nil
+}
+
+func TestInvalidatedClientClosesAfterActiveUsersFinish(t *testing.T) {
+	mount, _ := localMount(t, 1, "disk")
+	driver := &trackedDriver{Driver: mount.Driver, closed: make(chan struct{})}
+	mount.Driver = driver
+	registry := NewRegistry(&fixedProvider{mounts: []Mount{mount}})
+	first, cancelFirst := context.WithCancel(context.Background())
+	defer cancelFirst()
+	second, cancelSecond := context.WithCancel(context.Background())
+	defer cancelSecond()
+	row := Engine{ID: 1, Type: EngineTypeTaosync}
+	client, err := registry.Client(first, row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := registry.Client(second, row)
+	if err != nil || shared != client {
+		t.Fatalf("client was not shared: %v", err)
+	}
+	registry.Invalidate(row.ID)
+	cancelFirst()
+	select {
+	case <-driver.closed:
+		t.Fatal("invalidation closed an active connection")
+	default:
+	}
+	cancelSecond()
+	select {
+	case <-driver.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("invalidated connection was not released")
+	}
+}
+
+func TestRegistryCloseReleasesIdleClients(t *testing.T) {
+	mount, _ := localMount(t, 1, "disk")
+	driver := &trackedDriver{Driver: mount.Driver, closed: make(chan struct{})}
+	mount.Driver = driver
+	registry := NewRegistry(&fixedProvider{mounts: []Mount{mount}})
+	if _, err := registry.Client(context.Background(), Engine{ID: 1, Type: EngineTypeTaosync}); err != nil {
+		t.Fatal(err)
+	}
+	registry.Close()
+	registry.Close()
+	select {
+	case <-driver.closed:
+	default:
+		t.Fatal("shutdown retained idle connection")
+	}
+}
+
+func TestClientCloseWaitsForBackgroundCopies(t *testing.T) {
+	mount, _ := localMount(t, 1, "disk")
+	driver := &trackedDriver{Driver: mount.Driver, closed: make(chan struct{})}
+	mount.Driver = driver
+	client, err := NewInternalClient(context.Background(), Engine{ID: 1}, &fixedProvider{mounts: []Mount{mount}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := &copyTask{done: make(chan struct{})}
+	client.tasks["copy"] = task
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		client.Close()
+	}()
+	select {
+	case <-driver.closed:
+		t.Fatal("connection closed before background copy finished")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(task.done)
+	select {
+	case <-finished:
+	case <-time.After(5 * time.Second):
+		t.Fatal("client did not close after copy finished")
+	}
+	select {
+	case <-driver.closed:
+	default:
+		t.Fatal("client retained connection after copy finished")
+	}
+}
+
 func TestSelectorPicksClientByEngineType(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/api/me" {

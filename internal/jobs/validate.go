@@ -10,7 +10,6 @@ package jobs
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"path"
 	"strconv"
@@ -385,28 +384,4 @@ func IsFileSizeAllowed(fileSize int64, minFileSize, maxFileSize *int64) bool {
 		return false
 	}
 	return true
-}
-
-// jobScheduleError reports a missing interval or cron field the way jobClient
-// raises them before registering a trigger.
-func validateSchedule(job *repository.Job) error {
-	switch job.IsCron {
-	case 0:
-		if job.Interval == nil {
-			return validationError("interval_lost")
-		}
-		if strings.TrimSpace(fmt.Sprint(*job.Interval)) == "" {
-			return validationError("interval_lost")
-		}
-	case 1:
-		fields := []*string{job.Year, job.Month, job.Day, job.Week, job.DayOfWeek, job.Hour,
-			job.Minute, job.Second, job.StartDate, job.EndDate}
-		for _, field := range fields {
-			if field != nil && strings.TrimSpace(*field) != "" {
-				return nil
-			}
-		}
-		return validationError("cron_lost")
-	}
-	return nil
 }

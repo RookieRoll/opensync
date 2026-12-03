@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -279,41 +277,6 @@ func TestNotifyAddAndTestSend(t *testing.T) {
 	}
 }
 
-func TestUpdateCheckAndReleasesUseLatestJSON(t *testing.T) {
-	f := newFixture(t)
-	cookie := f.login(t)
-	headers := cookieHeader(cookie)
-	digest := strings.Repeat("a", 64)
-	document := "{\"schema\":1,\"version\":\"1.1.0\",\"entries\":[{\"version\":\"1.1.0\"," +
-		"\"arch\":\"linux-amd64\",\"sha256\":\"" + digest + "\"}]}"
-
-	f.update.SetFetch(func(_ context.Context, url string) ([]byte, error) {
-		if strings.HasSuffix(url, "/latest.json") {
-			return []byte(document), nil
-		}
-		return nil, errors.New("unreachable")
-	})
-
-	_, envelope := f.call(t, http.MethodGet, "/svr/settings/update/check", nil, headers)
-	check, _ := envelope["data"].(map[string]any)
-	if check["checked"] != true || check["latestVersion"] != "1.1.0" || check["hasUpdate"] != true {
-		t.Fatalf("check = %v", check)
-	}
-
-	_, envelope = f.call(t, http.MethodGet, "/svr/settings/update/releases", nil, headers)
-	catalog, _ := envelope["data"].(map[string]any)
-	if catalog["target"] != "linux-amd64" || catalog["latestAvailable"] != true {
-		t.Fatalf("releases = %v", catalog)
-	}
-
-	f.update.SetFetch(func(context.Context, string) ([]byte, error) { return nil, errors.New("unreachable") })
-	resp, envelope := f.call(t, http.MethodGet, "/svr/settings/update/releases", nil, headers)
-	if resp.StatusCode != http.StatusServiceUnavailable || envelope["code"] != float64(503) {
-		t.Fatalf("unreachable releases = %d %v", resp.StatusCode, envelope)
-	}
-}
-
-// peerPort returns the listening port of a test server.
 func peerPort(peer *httptest.Server) int {
 	trimmed := strings.TrimPrefix(peer.URL, "http://")
 	index := strings.LastIndex(trimmed, ":")

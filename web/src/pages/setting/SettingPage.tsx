@@ -6,17 +6,16 @@ import guideZh from "@/content/api-key.zh-CN.md?raw";
 import { useLocale } from "@/i18n";
 
 import { applyHttps, changeApiKey, clearHttpsCertificate, getApiKeyStatus, getHttpsStatus, getSettings, updateSettings } from "@/api/settings";
-import { putUser } from "@/api/user";
 import { ProgramUpdate } from "./ProgramUpdate";
-import { Alert, Button, Dialog, Form, FormItem, Input, Select, Switch, Tag, Upload, confirm, focusFirstInvalid, message } from "@/ui";
+import { Alert, Button, Dialog, Form, FormItem, Icon, Input, RadioGroup, Switch, Upload, confirm, focusFirstInvalid, message } from "@/ui";
 import { useSession } from "@/session";
 import { t } from "@/i18n";
+import { parseTime } from "@/utils/utils";
 
 interface Settings {
   task_save: number;
   timeout: number;
   source_full_scan_days: number;
-  anonymous_stats: boolean;
 }
 
 interface HttpsStatus {
@@ -33,15 +32,12 @@ const FIELD_IDS: Record<string, string> = {
   task_save: "setting-task-save",
   timeout: "setting-timeout",
   source_full_scan_days: "setting-source-scan",
-  userName: "setting-username",
-  oldPasswd: "setting-old-passwd",
-  passwd: "setting-passwd",
-  passwd2: "setting-passwd2",
   port: "https-port",
+  certificate: "https-cert",
 };
 
-function ApiKeyRow({ scope, title }: { scope: "general" | "exec"; title: string }) {
-  const [enabled, setEnabled] = useState(false);
+function ApiKeyRow({ scope, title }: { scope: "general" | "execute"; title: string }) {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [revealed, setRevealed] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -50,7 +46,7 @@ function ApiKeyRow({ scope, title }: { scope: "general" | "exec"; title: string 
       const res = await getApiKeyStatus(scope);
       setEnabled(Boolean(res.data?.enabled));
     } catch {
-      /* reported globally */
+      setEnabled(null);
     }
   }, [scope]);
 
@@ -80,60 +76,22 @@ function ApiKeyRow({ scope, title }: { scope: "general" | "exec"; title: string 
     }
   };
 
-  return (
-    <div className="card">
-      <div className="row row--between">
-        <strong>{title}</strong>
-        <Tag variant={enabled ? "success" : "info"}>{enabled ? t("common.enabled") : t("common.disabled")}</Tag>
-      </div>
-      <p className="muted small">{t("apiKey.warning")}</p>
-      <div className="row">
-        {enabled ? (
-          <>
-            <Button size="small" loading={busy} onClick={() => change("reset")}>
-              {t("apiKey.reset")}
-            </Button>
-            <Button size="small" variant="danger" loading={busy} onClick={() => change("disable")}>
-              {t("common.disabled")}
-            </Button>
-          </>
-        ) : (
-          <Button size="small" variant="primary" loading={busy} onClick={() => change("enable")}>
-            {t("apiKey.enable")}
-          </Button>
-        )}
-      </div>
-      {revealed ? (
-        <Alert variant="warning" title={t("apiKey.newKey")}>
-          <div className="row">
-            <code className="mono">{revealed}</code>
-            <Button
-              size="small"
-              onClick={() => {
-                void navigator.clipboard?.writeText(revealed);
-                message.success(t("apiKey.copied"));
-              }}
-            >
-              {t("apiKey.copy")}
-            </Button>
-          </div>
-          <p className="small">{t("apiKey.notice")}</p>
-        </Alert>
-      ) : null}
-    </div>
-  );
+  return <div className="api-key-row" aria-busy={busy}>
+    <div className="row row--between"><strong>{title}</strong><div className="row">{enabled === null ? <Button icon="refresh" size="small" loading={busy} onClick={load}>{t("apiKey.reload")}</Button> : <><Switch label={title} checked={enabled} disabled={busy} onChange={checked => change(checked ? "enable" : "disable")} /><span>{t(enabled ? "notify.enabled" : "notify.disabled")}</span>{enabled ? <Button icon="refresh" size="small" loading={busy} onClick={() => change("reset")}>{t("apiKey.reset")}</Button> : null}</>}</div></div>
+    <Dialog className="api-issued-dialog" open={Boolean(revealed)} title={t("apiKey.newKey")} onClose={() => setRevealed("")} footer={<><Button onClick={async () => { try { await navigator.clipboard.writeText(revealed); message.success(t("apiKey.copied")); } catch { message.error(t("apiKey.copyFailed")); } }}>{t("apiKey.copy")}</Button><Button variant="primary" onClick={() => setRevealed("")}>{t("apiKey.close")}</Button></>}>
+      <Alert variant="error" title={t("apiKey.warning")} /><p>{t("apiKey.notice")}</p><code className="mono issued-key">{revealed}</code>
+    </Dialog>
+  </div>;
 }
 
 export default function SettingPage() {
-  const { user, setUser } = useSession();
+  const { user } = useSession();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [settingsErrors, setSettingsErrors] = useState<Record<string, string | undefined>>({});
   const [https, setHttps] = useState<HttpsStatus | null>(null);
+  const [httpsModes, setHttpsModes] = useState({ certificate: "file", privateKey: "file" });
   const [httpsForm, setHttpsForm] = useState<{ enabled: boolean; port: number; certificate: string; privateKey: string } | null>(null);
   const [httpsErrors, setHttpsErrors] = useState<Record<string, string | undefined>>({});
-  const [account, setAccount] = useState({ userName: "", oldPasswd: "", passwd: "", passwd2: "" });
-  const [accountErrors, setAccountErrors] = useState<Record<string, string | undefined>>({});
-  const [passwordDialog, setPasswordDialog] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const locale = useLocale();
@@ -163,9 +121,6 @@ export default function SettingPage() {
     void loadHttps();
   }, [loadSettings, loadHttps]);
 
-  useEffect(() => {
-    setAccount({ userName: String(user?.userName ?? ""), oldPasswd: "", passwd: "", passwd2: "" });
-  }, [user]);
 
   const saveSettings = async () => {
     if (!settings) return;
@@ -194,57 +149,12 @@ export default function SettingPage() {
     }
   };
 
-  const saveAccount = async () => {
-    const next: Record<string, string | undefined> = {};
-    if (!account.userName.trim()) next.userName = t("user.userNameRule");
-    setAccountErrors(next);
-    if (Object.keys(next).length) {
-      focusFirstInvalid(FIELD_IDS, next);
-      return;
-    }
-    if (account.userName.trim() === String(user?.userName ?? "")) return;
-    setBusy(true);
-    try {
-      const res = await putUser({ userName: account.userName.trim() });
-      setUser(res.data as any);
-      message.success(t("user.success"));
-    } catch {
-      /* reported globally */
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const savePassword = async () => {
-    const next: Record<string, string | undefined> = {};
-    if (!account.oldPasswd) next.oldPasswd = t("user.oldPasswdRule");
-    if (!account.passwd) next.passwd = t("user.newPasswdRule");
-    if (!account.passwd2) next.passwd2 = t("user.newPasswd2Rule");
-    else if (account.passwd2 !== account.passwd) next.passwd2 = t("user.newPasswd2Error");
-    setAccountErrors(next);
-    if (Object.keys(next).length) {
-      focusFirstInvalid(FIELD_IDS, next);
-      return;
-    }
-    setBusy(true);
-    try {
-      await putUser({ oldPasswd: account.oldPasswd, passwd: account.passwd });
-      message.success(t("user.success"));
-      setPasswordDialog(false);
-      setAccount({ ...account, oldPasswd: "", passwd: "", passwd2: "" });
-    } catch {
-      /* reported globally */
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const saveHttps = async () => {
     if (!httpsForm) return;
     const next: Record<string, string | undefined> = {};
     if (!Number.isInteger(httpsForm.port) || httpsForm.port <= 0 || httpsForm.port > 65535) next.port = t("https.invalidPort");
     if (httpsForm.enabled && !https?.configured && (!httpsForm.certificate || !httpsForm.privateKey)) {
-      next.certificate = t("https.invalidPort");
+      next.certificate = t("https.keyPairRequired");
     }
     setHttpsErrors(next);
     if (Object.keys(next).length) {
@@ -280,56 +190,32 @@ export default function SettingPage() {
   };
 
   return (
-    <div className="stack">
-      <div className="card">
-        <h1 className="card__title">{t("setting.title")}</h1>
-      </div>
+    <div className="stack settings-workspace">
+      <div className="settings-heading"><h1 className="settings-workspace__title">{t("setting.title")}</h1><span className="small muted"><Icon name="user" /> {t("setting.username")}: {user?.userName}{user?.createTime ? <span className="setting-created">{t("common.createdAt")}: {parseTime(user.createTime)}</span> : null}</span></div>
 
-      <div className="card">
-        <h2 className="card__title">{t("setting.username")}</h2>
-        <Form>
-          <FormItem label={t("setting.username")} htmlFor="setting-username" error={accountErrors.userName}>
-            <div className="row">
-              <Input
-                id="setting-username"
-                name="username"
-                autoComplete="username"
-                value={account.userName}
-                invalid={Boolean(accountErrors.userName)}
-                onChange={(event) => setAccount({ ...account, userName: event.target.value })}
-              />
-              <Button variant="primary" loading={busy} onClick={saveAccount}>
-                {t("common.save")}
-              </Button>
-              <Button onClick={() => setPasswordDialog(true)}>{t("header.setPwd")}</Button>
-            </div>
-          </FormItem>
-        </Form>
-      </div>
-
-      <div className="card">
-        <h2 className="card__title">{t("setting.syncSettings")}</h2>
+      <div className="card settings-sync-card">
+        <h2 className="card__title"><Icon name="operation" />{t("setting.syncSettings")}</h2>
         {settings ? (
           <Form>
             <FormItem label={t("setting.task_save")} htmlFor="setting-task-save" error={settingsErrors.task_save} hint={t("setting.task_saveHint")}>
-              <Input
+              <div className="setting-number"><Input
                 id="setting-task-save"
                 type="number"
                 min={0}
                 value={settings.task_save}
                 invalid={Boolean(settingsErrors.task_save)}
                 onChange={(event) => setSettings({ ...settings, task_save: Number(event.target.value) })}
-              />
+              /><span>{t("setting.days")}</span></div>
             </FormItem>
             <FormItem label={t("setting.timeout")} htmlFor="setting-timeout" error={settingsErrors.timeout} hint={t("setting.timeoutHint")}>
-              <Input
+              <div className="setting-number"><Input
                 id="setting-timeout"
                 type="number"
                 min={0}
                 value={settings.timeout}
                 invalid={Boolean(settingsErrors.timeout)}
                 onChange={(event) => setSettings({ ...settings, timeout: Number(event.target.value) })}
-              />
+              /><span>{t("setting.hours")}</span></div>
             </FormItem>
             <FormItem
               label={t("setting.source_full_scan_days")}
@@ -337,104 +223,72 @@ export default function SettingPage() {
               error={settingsErrors.source_full_scan_days}
               hint={t("setting.source_full_scan_daysHint")}
             >
-              <Input
+              <div className="setting-number"><Input
                 id="setting-source-scan"
                 type="number"
                 min={0}
                 value={settings.source_full_scan_days}
                 invalid={Boolean(settingsErrors.source_full_scan_days)}
                 onChange={(event) => setSettings({ ...settings, source_full_scan_days: Number(event.target.value) })}
-              />
+              /><span>{t("setting.days")}</span></div>
             </FormItem>
-            <FormItem label={t("setting.anonymous_stats")} htmlFor="setting-anonymous-stats" hint={t("setting.statsHint")}>
-              <Switch
-                id="setting-anonymous-stats"
-                label={t("setting.anonymous_stats")}
-                checked={Boolean(settings.anonymous_stats)}
-                onChange={(checked) => setSettings({ ...settings, anonymous_stats: checked })}
-              />
-            </FormItem>
-            <Button variant="primary" loading={busy} onClick={saveSettings}>
+            <div className="setting-form-actions"><details className="setting-field-reference"><summary>{t("setting.configKeys")}</summary><dl>{SETTING_FIELDS.map(key => <div key={key}><dt>{t(`setting.${key}`)}</dt><dd><code>{key}</code></dd></div>)}</dl></details>
+            <Button icon="check" variant="primary" loading={busy} onClick={saveSettings}>
               {t("setting.saveAndApply")}
-            </Button>
+            </Button></div>
           </Form>
         ) : (
           <p className="muted">{t("loading")}</p>
         )}
       </div>
 
-      <div className="card">
-        <h2 className="card__title">{t("https.setting")}</h2>
-        {https ? (
-          <>
-            <p className="muted small">
-              {https.enabled ? t("https.enable") : t("https.inactive")}
-              {https.configured ? ` · ${t("https.retained")}` : ""}
-              {https.port ? ` · ${https.port}` : ""}
-            </p>
-            {httpsForm ? (
-              <Form>
-                <FormItem label={t("https.enable")} htmlFor="https-enabled">
-                  <Switch id="https-enabled" label={t("https.enable")} checked={httpsForm.enabled} onChange={(checked) => setHttpsForm({ ...httpsForm, enabled: checked })} />
-                </FormItem>
-                <FormItem label={t("https.port")} htmlFor="https-port" error={httpsErrors.port}>
-                  <Input
-                    id="https-port"
-                    type="number"
-                    min={1}
-                    value={httpsForm.port}
-                    invalid={Boolean(httpsErrors.port)}
-                    onChange={(event) => setHttpsForm({ ...httpsForm, port: Number(event.target.value) })}
-                  />
-                </FormItem>
-                <FormItem label={t("https.certificate")} htmlFor="https-cert" error={httpsErrors.certificate} hint={t("https.fileHint")}>
-                  <textarea
-                    id="https-cert"
-                    className="ui-input ui-textarea"
-                    placeholder={t("https.pemPlaceholder")}
-                    value={httpsForm.certificate}
-                    onChange={(event) => setHttpsForm({ ...httpsForm, certificate: event.target.value })}
-                  />
-                </FormItem>
-                <FormItem label={t("https.privateKey")} htmlFor="https-key">
-                  <textarea
-                    id="https-key"
-                    className="ui-input ui-textarea"
-                    placeholder={t("https.pemPlaceholder")}
-                    value={httpsForm.privateKey}
-                    onChange={(event) => setHttpsForm({ ...httpsForm, privateKey: event.target.value })}
-                  />
-                </FormItem>
-                <div className="row">
-                  <Button variant="primary" loading={busy} onClick={saveHttps}>
-                    {t("common.save")}
-                  </Button>
-                  <Button variant="danger" onClick={clearCertificate}>
-                    {t("https.clear")}
-                  </Button>
-                </div>
-              </Form>
-            ) : null}
-          </>
-        ) : (
-          <p className="muted">{t("loading")}</p>
-        )}
+      <div className="card https-card">
+        <div className="setting-section-heading">
+          <h2 className="card__title"><Icon name="lock" />HTTPS</h2>
+          {httpsForm ? <Switch id="https-enabled" label={t("https.enable")} checked={httpsForm.enabled} onChange={checked => setHttpsForm({ ...httpsForm, enabled: checked })} /> : null}
+          {httpsForm?.enabled ? <FormItem className="https-port-field" label={t("https.port")} htmlFor="https-port" error={httpsErrors.port}><Input id="https-port" type="number" min={1} max={65535} value={httpsForm.port} invalid={Boolean(httpsErrors.port)} onChange={event => setHttpsForm({ ...httpsForm, port: Number(event.target.value) })} /></FormItem> : null}
+        </div>
+        {https && httpsForm ? (
+          <Form>
+            {https.configured ? <p className="muted small">{https.enabled ? t("https.enable") : t("https.retained")}</p> : null}
+            {httpsForm.enabled ? <>
+              <p className="small muted">{t("https.files")}</p>
+              {location.protocol === "http:" ? <p className="https-plain-http small">{t("https.plainHttp")}</p> : null}
+              <div className="https-file-grid">
+                {(["certificate", "privateKey"] as const).map(field => (
+                  <FormItem key={field} label={t(`https.${field}`)} htmlFor={field === "certificate" ? "https-cert" : "https-key"} error={field === "certificate" ? httpsErrors.certificate : undefined}>
+                    <RadioGroup value={httpsModes[field]} label={t("https.inputMode", { field: t(`https.${field}`) })} options={[{ label: t("https.uploadFile"), value: "file" }, { label: t("https.enterText"), value: "text" }]} onChange={mode => setHttpsModes({ ...httpsModes, [field]: mode })} />
+                    {httpsModes[field] === "file" ? <Upload id={field === "certificate" ? "https-cert" : "https-key"} accept={field === "certificate" ? ".cer,.crt,.pem" : ".key,.pem"} label={t("https.chooseFile")} hint={t("https.fileHint", { formats: field === "certificate" ? ".cer, .crt, .pem" : ".key, .pem" })} onFile={async file => {
+                      if (file.size > 256 * 1024) { message.error(t("https.contentSize")); return; }
+                      const content = await file.text();
+                      setHttpsForm(current => current ? { ...current, [field]: content } : current);
+                    }} /> : <textarea id={field === "certificate" ? "https-cert" : "https-key"} aria-label={t(`https.${field}`)} className="ui-input ui-textarea" placeholder={t("https.pemPlaceholder")} value={httpsForm[field]} onChange={event => setHttpsForm({ ...httpsForm, [field]: event.target.value })} />}
+                  </FormItem>
+                ))}
+              </div>
+            </> : null}
+            <div className="row">
+              <Button icon="check" variant="primary" loading={busy} disabled={(httpsForm.enabled === https.autoStart && httpsForm.port === https.port && !httpsForm.certificate && !httpsForm.privateKey) || (httpsForm.enabled && !https.configured && (!httpsForm.certificate || !httpsForm.privateKey))} onClick={saveHttps}>{t("setting.saveAndApply")}</Button>
+              {https.configured ? <Button icon="remove" variant="danger" onClick={clearCertificate}>{t("https.clear")}</Button> : null}
+            </div>
+          </Form>
+        ) : <p className="muted">{t("loading")}</p>}
       </div>
 
-      <div className="card">
-        <div className="row row--between" style={{ marginBottom: 10 }}>
+      <div className="card api-key-card">
+        <div className="row" style={{ marginBottom: 10 }}>
           <h2 className="card__title" style={{ margin: 0 }}>
-            {t("apiKey.groupTitle")}
+            <Icon name="key" />{t("apiKey.groupTitle")}
           </h2>
-          <Button size="small" onClick={() => setGuideOpen(true)}>
+          <Button variant="text" size="small" onClick={() => setGuideOpen(true)}>
             {t("apiKey.help")}
           </Button>
         </div>
         <ApiKeyRow scope="general" title={t("apiKey.title")} />
-        <ApiKeyRow scope="exec" title={t("apiKey.executeTitle")} />
+        <ApiKeyRow scope="execute" title={t("apiKey.executeTitle")} />
       </div>
 
-      <Dialog open={guideOpen} title={t("apiKey.helpTitle")} onClose={() => setGuideOpen(false)} size="lg" footer={<Button onClick={() => setGuideOpen(false)}>{t("apiKey.close")}</Button>}>
+      <Dialog className="api-help-dialog" open={guideOpen} title={t("apiKey.helpTitle")} onClose={() => setGuideOpen(false)}>
         <div
           className="markdown-body"
           // Static guide shipped with the bundle, not user input.
@@ -444,56 +298,6 @@ export default function SettingPage() {
 
       <ProgramUpdate />
 
-      <Dialog
-        open={passwordDialog}
-        title={t("header.setPwd")}
-        onClose={() => setPasswordDialog(false)}
-        size="sm"
-        footer={
-          <>
-            <Button onClick={() => setPasswordDialog(false)}>{t("common.cancel")}</Button>
-            <Button variant="primary" loading={busy} onClick={savePassword}>
-              {t("common.save")}
-            </Button>
-          </>
-        }
-      >
-        <Form>
-          <FormItem label={t("user.oldPasswdLabel")} htmlFor="setting-old-passwd" required error={accountErrors.oldPasswd}>
-            <Input
-              id="setting-old-passwd"
-              type="password"
-              name="current-password"
-              autoComplete="current-password"
-              value={account.oldPasswd}
-              invalid={Boolean(accountErrors.oldPasswd)}
-              onChange={(event) => setAccount({ ...account, oldPasswd: event.target.value })}
-            />
-          </FormItem>
-          <FormItem label={t("user.newPasswdLabel")} htmlFor="setting-passwd" required error={accountErrors.passwd}>
-            <Input
-              id="setting-passwd"
-              type="password"
-              name="new-password"
-              autoComplete="new-password"
-              value={account.passwd}
-              invalid={Boolean(accountErrors.passwd)}
-              onChange={(event) => setAccount({ ...account, passwd: event.target.value })}
-            />
-          </FormItem>
-          <FormItem label={t("user.newPasswd2Label")} htmlFor="setting-passwd2" required error={accountErrors.passwd2}>
-            <Input
-              id="setting-passwd2"
-              type="password"
-              name="new-password2"
-              autoComplete="new-password"
-              value={account.passwd2}
-              invalid={Boolean(accountErrors.passwd2)}
-              onChange={(event) => setAccount({ ...account, passwd2: event.target.value })}
-            />
-          </FormItem>
-        </Form>
-      </Dialog>
     </div>
   );
 }

@@ -45,7 +45,6 @@ func TestDefaults(t *testing.T) {
 		{"log_save", 7},
 		{"task_save", 0},
 		{"timeout", 72},
-		{"anonymous_stats", true},
 		{"source_full_scan_days", 15.0},
 	}
 	for _, check := range checks {
@@ -62,109 +61,97 @@ func TestDefaults(t *testing.T) {
 // common/config.py, including the legacy variable and option names.
 func TestPrecedence(t *testing.T) {
 	tests := []struct {
-		name    string
-		ini     string
-		env     map[string]string
-		checks  map[string]any
+		name     string
+		ini      string
+		env      map[string]string
+		checks   map[string]any
 		password string
 	}{
 		{
-			name: "environment overrides defaults",
-			env:  map[string]string{"TAO_PORT": "9100", "TAO_EXPIRES": "5"},
-			checks: map[string]any{"port": 9100, "expires": 5},
+			name:     "environment overrides defaults",
+			env:      map[string]string{"TAO_PORT": "9100", "TAO_EXPIRES": "5"},
+			checks:   map[string]any{"port": 9100, "expires": 5},
 			password: DefaultPassword,
 		},
 		{
-			name: "config.ini overrides the environment",
-			ini:  "[tao]\nport = 9101\nexpires = 6\n",
-			env:  map[string]string{"TAO_PORT": "9100"},
-			checks: map[string]any{"port": 9101, "expires": 6},
+			name:     "config.ini overrides the environment",
+			ini:      "[tao]\nport = 9101\nexpires = 6\n",
+			env:      map[string]string{"TAO_PORT": "9100"},
+			checks:   map[string]any{"port": 9101, "expires": 6},
 			password: DefaultPassword,
 		},
 		{
-			name: "task_timeout is the config.ini name for timeout",
-			ini:  "[tao]\ntask_timeout = 48\n",
-			checks: map[string]any{"timeout": 48},
+			name:     "task_timeout is the config.ini name for timeout",
+			ini:      "[tao]\ntask_timeout = 48\n",
+			checks:   map[string]any{"timeout": 48},
 			password: DefaultPassword,
 		},
 		{
-			name: "TAO_TASK_TIMEOUT is the environment name for timeout",
-			env:  map[string]string{"TAO_TASK_TIMEOUT": "30"},
-			checks: map[string]any{"timeout": 30},
+			name:     "TAO_TASK_TIMEOUT is the environment name for timeout",
+			env:      map[string]string{"TAO_TASK_TIMEOUT": "30"},
+			checks:   map[string]any{"timeout": 30},
 			password: DefaultPassword,
 		},
 		{
-			name: "source_full_scan_hours converts to days",
-			ini:  "[tao]\nsource_full_scan_hours = 36\n",
-			checks: map[string]any{"source_full_scan_days": 1.5},
+			name:     "source_full_scan_hours converts to days",
+			ini:      "[tao]\nsource_full_scan_hours = 36\n",
+			checks:   map[string]any{"source_full_scan_days": 1.5},
 			password: DefaultPassword,
 		},
 		{
-			name: "source_full_scan_days wins over hours",
-			ini:  "[tao]\nsource_full_scan_days = 3\nsource_full_scan_hours = 36\n",
-			checks: map[string]any{"source_full_scan_days": 3.0},
+			name:     "source_full_scan_days wins over hours",
+			ini:      "[tao]\nsource_full_scan_days = 3\nsource_full_scan_hours = 36\n",
+			checks:   map[string]any{"source_full_scan_days": 3.0},
 			password: DefaultPassword,
 		},
 		{
-			name: "TAO_SOURCE_FULL_SCAN_HOURS env converts to days",
-			env:  map[string]string{"TAO_SOURCE_FULL_SCAN_HOURS": "48"},
-			checks: map[string]any{"source_full_scan_days": 2.0},
+			name:     "TAO_SOURCE_FULL_SCAN_HOURS env converts to days",
+			env:      map[string]string{"TAO_SOURCE_FULL_SCAN_HOURS": "48"},
+			checks:   map[string]any{"source_full_scan_days": 2.0},
 			password: DefaultPassword,
 		},
 		{
-			name: "config.ini password beats the environment password",
-			ini:  "[tao]\npassword = ini-secret\n",
-			env:  map[string]string{"TAO_PASSWORD": "env-secret"},
+			name:     "config.ini password beats the environment password",
+			ini:      "[tao]\npassword = ini-secret\n",
+			env:      map[string]string{"TAO_PASSWORD": "env-secret"},
 			password: "ini-secret",
-			checks: map[string]any{},
+			checks:   map[string]any{},
 		},
 		{
-			name: "TAO_PASSWORD beats TAO_PASSWD",
-			env:  map[string]string{"TAO_PASSWORD": "new", "TAO_PASSWD": "legacy"},
+			name:     "TAO_PASSWORD beats TAO_PASSWD",
+			env:      map[string]string{"TAO_PASSWORD": "new", "TAO_PASSWD": "legacy"},
 			password: "new",
-			checks: map[string]any{},
+			checks:   map[string]any{},
 		},
 		{
-			name: "TAO_PASSWD is the legacy fallback",
-			env:  map[string]string{"TAO_PASSWD": "legacy"},
+			name:     "TAO_PASSWD is the legacy fallback",
+			env:      map[string]string{"TAO_PASSWD": "legacy"},
 			password: "legacy",
-			checks: map[string]any{},
+			checks:   map[string]any{},
 		},
 		{
-			name: "empty password falls back to the default",
-			ini:  "[tao]\npassword = \n",
+			name:     "empty password falls back to the default",
+			ini:      "[tao]\npassword = \n",
 			password: DefaultPassword,
-			checks: map[string]any{},
+			checks:   map[string]any{},
 		},
 		{
-			name: "whitespace password falls back to the default",
-			ini:  "[tao]\npassword =    \n",
+			name:     "whitespace password falls back to the default",
+			ini:      "[tao]\npassword =    \n",
 			password: DefaultPassword,
-			checks: map[string]any{},
+			checks:   map[string]any{},
 		},
 		{
-			name: "invalid integer keeps the previous value",
-			ini:  "[tao]\nport = not-a-number\n",
-			env:  map[string]string{"TAO_PORT": "9100"},
-			checks: map[string]any{"port": 9100},
-			password: DefaultPassword,
-		},
-		{
-			name: "invalid boolean keeps the previous value",
-			ini:  "[tao]\nanonymous_stats = maybe\n",
-			checks: map[string]any{"anonymous_stats": true},
+			name:     "invalid integer keeps the previous value",
+			ini:      "[tao]\nport = not-a-number\n",
+			env:      map[string]string{"TAO_PORT": "9100"},
+			checks:   map[string]any{"port": 9100},
 			password: DefaultPassword,
 		},
 		{
-			name: "invalid float keeps the previous value",
-			ini:  "[tao]\nsource_full_scan_days = later\n",
-			checks: map[string]any{"source_full_scan_days": 15.0},
-			password: DefaultPassword,
-		},
-		{
-			name: "boolean spellings accepted by configparser",
-			ini:  "[tao]\nanonymous_stats = OFF\n",
-			checks: map[string]any{"anonymous_stats": false},
+			name:     "invalid float keeps the previous value",
+			ini:      "[tao]\nsource_full_scan_days = later\n",
+			checks:   map[string]any{"source_full_scan_days": 15.0},
 			password: DefaultPassword,
 		},
 	}
@@ -196,8 +183,7 @@ func TestUnknownKeysPreserved(t *testing.T) {
 	cfg := load(t, dir, nil)
 
 	if _, err := cfg.SaveSettings(map[string]any{
-		ConfigKeyTimeout:        60,
-		ConfigKeyAnonymousStats: false,
+		ConfigKeyTimeout: 60,
 	}); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
@@ -227,9 +213,6 @@ func TestUnknownKeysPreserved(t *testing.T) {
 	reloaded := load(t, dir, nil)
 	if reloaded.Int(ConfigKeyTimeout) != 60 {
 		t.Errorf("reloaded timeout = %d, want 60", reloaded.Int(ConfigKeyTimeout))
-	}
-	if reloaded.Bool(ConfigKeyAnonymousStats) {
-		t.Error("reloaded anonymous_stats = true, want false")
 	}
 }
 

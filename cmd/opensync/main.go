@@ -126,6 +126,8 @@ func run(dataDir string) error {
 
 	// The scheduler owns job timing and run admission. Timeouts come from the frozen
 	// "timeout" setting, expressed in hours; zero means no limit.
+	engineService := engines.New(store, cfg.Secret())
+	defer engineService.Close()
 	notifications := notify.New(store, nil)
 	registry := scheduler.New(scheduler.Options{
 		Completed: func(job repository.Job, outcome jobs.Outcome, counts map[string]int64, stats map[string]any) {
@@ -139,7 +141,7 @@ func run(dataDir string) error {
 		TaskTimeout: time.Duration(cfg.Int("timeout")) * time.Hour,
 		Runner: syncing.NewRunner(syncing.Deps{
 			Store:   store,
-			Engines: engines.New(store, cfg.Secret()),
+			Engines: engineService,
 			Config:  cfg,
 		}),
 	})
@@ -197,6 +199,7 @@ func run(dataDir string) error {
 		HTTPS:     httpsListener,
 		Static:    webfs.Handler(),
 		Scheduler: registry,
+		Engines:   engineService,
 	})
 
 	httpServer := &http.Server{

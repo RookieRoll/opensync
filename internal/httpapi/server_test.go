@@ -291,6 +291,40 @@ func TestGeneralAPIKeyGrantsAccess(t *testing.T) {
 	}
 }
 
+func TestAPIKeySettingsAcceptsExecutionScope(t *testing.T) {
+	f := newFixture(t)
+	headers := cookieHeader(f.login(t))
+	for _, scope := range []string{"general", "execute", "exec"} {
+		_, envelope := f.call(t, http.MethodGet, "/svr/settings/api-key?scope="+scope, nil, headers)
+		data, ok := envelope["data"].(map[string]any)
+		if !ok || data["enabled"] != false {
+			t.Fatalf("GET scope=%s: %v", scope, envelope)
+		}
+	}
+}
+
+func TestOnlineUpdateRoutesAreRemoved(t *testing.T) {
+	f := newFixture(t)
+	headers := cookieHeader(f.login(t))
+	for _, route := range []string{"check", "releases", "online"} {
+		req, err := http.NewRequest(http.MethodGet, f.http.URL+"/svr/settings/update/"+route, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range headers {
+			req.Header.Set(key, value)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", route, resp.StatusCode)
+		}
+	}
+}
+
 // TestExecutionAPIKeyIsScopedToManualTrigger covers the execution key.
 func TestExecutionAPIKeyIsScopedToManualTrigger(t *testing.T) {
 	f := newFixture(t)
@@ -415,17 +449,17 @@ func TestSettingsRoundTrip(t *testing.T) {
 	cookie := f.login(t)
 	_, envelope := f.call(t, http.MethodGet, "/svr/settings", nil, cookieHeader(cookie))
 	data, _ := envelope["data"].(map[string]any)
-	if data["timeout"] != float64(72) || data["anonymous_stats"] != true {
+	if data["timeout"] != float64(72) {
 		t.Fatalf("settings = %v", data)
 	}
 	_, envelope = f.call(t, http.MethodPut, "/svr/settings", map[string]any{
-		"settings": map[string]any{"timeout": 90, "anonymous_stats": false},
+		"settings": map[string]any{"timeout": 90},
 	}, cookieHeader(cookie))
 	if envelope["code"] != float64(200) {
 		t.Fatalf("update settings: %v", envelope)
 	}
 	updated, _ := envelope["data"].(map[string]any)
-	if updated["timeout"] != float64(90) || updated["anonymous_stats"] != false {
+	if updated["timeout"] != float64(90) {
 		t.Fatalf("updated settings = %v", updated)
 	}
 	_, envelope = f.call(t, http.MethodPut, "/svr/settings", map[string]any{

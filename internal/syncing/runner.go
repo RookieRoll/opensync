@@ -33,8 +33,9 @@ type EngineLookup interface {
 
 // Runner implements jobs.SyncRunner on top of sync.Runner.
 type Runner struct {
-	deps  Deps
-	cache *sync.DirectoryCache
+	deps   Deps
+	cache  *sync.DirectoryCache
+	quotas copyQuotas
 }
 
 // NewRunner builds the production SyncRunner.
@@ -77,14 +78,28 @@ func (r *Runner) Run(ctx context.Context, ticket jobs.Ticket) (jobs.Result, erro
 		Client: client,
 		Cache:  r.cache,
 	}
+	engineID := *ticket.Job.AlistID
+	limit := r.concurrency(engineID)
 	task := sync.Task{
 		ScanFinished: ticket.ScanFinished,
 		TaskID:       ticket.TaskID,
-		Concurrency:  r.concurrency(*ticket.Job.AlistID),
-		Timeout:      time.Duration(r.deps.Config.Int(config.ConfigKeyTimeout)) * time.Hour,
-		Now:          func() time.Time { return time.Unix(ticket.Now(), 0) },
-		Report:       func(item sync.Item) error { return ticket.Report(toJobsItem(item)) },
-		Snapshot:     func() (sync.Snapshot, error) { return r.loadSnapshot(ticket.Job.ID) },
+		AcquireCopy: func(ctx context.Context, destination string) (func(), error) {
+			key := copyTarget{engineID: engineID}
+			capacity := limit
+			if internal, ok := client.(*engine.InternalClient); ok {
+				mount, _, err := internal.Resolve(destination)
+				if err != nil {
+					return nil, err
+				}
+				key.mountID = mount.ID
+				capacity = mount.CopyConcurrency
+			}
+			return r.quotas.acquire(ctx, key, capacity)
+		},
+		Timeout:  time.Duration(r.deps.Config.Int(config.ConfigKeyTimeout)) * time.Hour,
+		Now:      func() time.Time { return time.Unix(ticket.Now(), 0) },
+		Report:   func(item sync.Item) error { return ticket.Report(toJobsItem(item)) },
+		Snapshot: func() (sync.Snapshot, error) { return r.loadSnapshot(ticket.Job.ID) },
 	}
 	if ticket.Progress != nil {
 		task.Progress = func(item sync.Item) { ticket.Progress(toJobsItem(item)) }

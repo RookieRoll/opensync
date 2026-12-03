@@ -19,6 +19,7 @@ jobs:
     name: 获取版本号
     runs-on: ubuntu-latest
     outputs:
+      PRERELEASE: ${{ steps.getVersion.outputs.PRERELEASE }}
       TAG_LIST: ${{ steps.getVersion.outputs.TAG_LIST }}
       VERSION: ${{ steps.getVersion.outputs.VERSION }}
       DOCKER_PLATFORMS: ${{ steps.getVersion.outputs.DOCKER_PLATFORMS }}
@@ -40,6 +41,13 @@ jobs:
           tagList=""
           IFS=',' read -ra versionList <<< "$versions"
           cuVersion="${versionList[0]}"
+          if [[ ! "$cuVersion" =~ ^[vV]?[0-9]+(\.[0-9]+)*(-[a-zA-Z0-9_.-]+)?$ ]]; then
+            echo "Invalid primary version" >&2
+            exit 1
+          fi
+          prerelease=false
+          [[ "$cuVersion" != *-* ]] || prerelease=true
+          echo "PRERELEASE=$prerelease" >> "$GITHUB_OUTPUT"
           if [[ "$cuVersion" == *dev-test* ]]; then
             dockerPlatforms='["linux/amd64"]'
           else
@@ -50,6 +58,10 @@ jobs:
           echo "LINUX_TARGETS=$dockerPlatforms" >> "$GITHUB_OUTPUT"
           echo 'DESKTOP_TARGETS=["windows/amd64","windows/arm64","darwin/amd64","darwin/arm64"]' >> "$GITHUB_OUTPUT"
           for version in "${versionList[@]}"; do
+            if [[ "$prerelease" == true && "$version" == latest ]]; then
+              echo "latest is reserved for stable releases" >&2
+              exit 1
+            fi
             tagList+="-t $DOCKER_USER/$DOCKER_NAME:$version "
           done
           echo "TAG_LIST=$tagList" >> "$GITHUB_OUTPUT"
@@ -234,6 +246,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          build-args: VERSION=${{ env.VERSION }}
           platforms: ${{ matrix.platform }}
           outputs: |
             type=image,name=${{ env.DOCKER_USER }}/${{ env.DOCKER_NAME }},push-by-digest=true,name-canonical=true,push=true
@@ -326,7 +339,7 @@ jobs:
           tag_name: ${{ env.VERSION }}
           files: dist/*
           body_path: ${{ env.LOG_FILE }}
-          prerelease: ${{ contains(env.VERSION, 'dev') || contains(env.VERSION, 'pre') || contains(env.VERSION, 'beta') }}
+          prerelease: ${{ needs.get-version.outputs.PRERELEASE == 'true' }}
 
       - name: 生成 GitHub Release 上传回执
         run: |

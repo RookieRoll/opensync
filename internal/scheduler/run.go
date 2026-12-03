@@ -41,7 +41,13 @@ func (r *Registry) StartRun(ctx context.Context, jobID int64, job repository.Job
 	if job.Enable != 1 {
 		return RunOutcome{}, ErrDisabledJob
 	}
+	r.mu.Lock()
+	if _, exists := r.entries[jobID]; !exists {
+		r.mu.Unlock()
+		return RunOutcome{}, repository.ErrJobNotFound
+	}
 	taskID, err := r.store.InsertTask(jobID, r.clock.Now().Unix(), repository.TaskStatusRunning, 0)
+	r.mu.Unlock()
 	if err != nil {
 		return RunOutcome{}, err
 	}
@@ -133,11 +139,20 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 		retry.ctx = ctx
 		close(retry.ready)
 	}
-	result, runErr := r.runner.Run(ctx, ticket)
+	var result jobs.Result
+	runErr := ctx.Err()
+	if runErr == nil {
+		result, runErr = r.runner.Run(ctx, ticket)
+	}
 	if retry != nil {
 		r.retryMu.Lock()
 		retry.closed = true
 		r.retryMu.Unlock()
+	}
+
+	if state == nil || state.Removed() {
+		err := errors.Join(r.store.DeleteTaskItemsOfTask(taskID), r.store.DeleteTaskRow(taskID))
+		return RunOutcome{TaskID: taskID, Status: repository.TaskStatusManual, Aborted: true, CommitErr: err}
 	}
 
 	outcome := RunOutcome{TaskID: taskID, Items: result.Items}

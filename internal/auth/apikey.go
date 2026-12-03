@@ -17,7 +17,7 @@ const (
 )
 
 var (
-	generalKeyPattern  = regexp.MustCompile("^(?:t-)?[0-9a-f]{64}$")
+	generalKeyPattern   = regexp.MustCompile("^(?:t-)?[0-9a-f]{64}$")
 	executionKeyPattern = regexp.MustCompile("^tx-[0-9a-f]{64}$")
 )
 
@@ -35,8 +35,11 @@ func APIKeyTable(scope string) (string, bool) {
 
 // NormalizeScope returns the effective scope for an absent value ("general").
 func NormalizeScope(scope string) string {
-	if scope == "" {
+	switch scope {
+	case "":
 		return ScopeGeneral
+	case "exec": // Compatibility with earlier React clients.
+		return ScopeExecute
 	}
 	return scope
 }

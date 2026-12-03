@@ -8,14 +8,15 @@ import (
 	"sort"
 	"time"
 
+	"opensync/internal/cron"
 	"opensync/internal/repository"
 )
 
 // Service is the job use-case layer. It owns the ordering rules of
 // service/syncJob/jobService.py and delegates timing to the scheduler.
 //
-// It never holds the registry lock while it talks to the database, and never keeps
-// a database transaction open while a run is in progress.
+// Schedule edits serialize a short database update with run admission.
+// No database transaction spans a file transfer.
 type Service struct {
 	Store    *repository.Store
 	Registry Scheduler
@@ -59,19 +60,13 @@ func (s *Service) EditJob(input map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	previous, err := s.Store.JobByID(id)
+	stored, err := s.Registry.EditJob(id, func(previous repository.Job) (repository.Job, error) {
+		if err := s.Store.UpdateJob(id, job, snapshotChanged(previous, job)); err != nil {
+			return repository.Job{}, err
+		}
+		return s.Store.JobByID(id)
+	})
 	if err != nil {
-		return nil, err
-	}
-	clearSnapshot := snapshotChanged(previous, job)
-	if err := s.Store.UpdateJob(id, job, clearSnapshot); err != nil {
-		return nil, err
-	}
-	stored, err := s.Store.JobByID(id)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.Registry.ReplaceJob(stored); err != nil {
 		return nil, err
 	}
 	return s.jobPayload(stored)
@@ -155,6 +150,14 @@ func normaliseJob(input map[string]any) (map[string]any, error) {
 		"minFileSize", "maxFileSize", "groupId"} {
 		if _, ok := job[key]; !ok {
 			job[key] = nil
+		}
+	}
+	if asInt(job["isCron"]) == 0 && asInt(job["interval"]) <= 0 {
+		return nil, validationError("interval_lost")
+	}
+	if asInt(job["isCron"]) == 1 {
+		if _, err := cron.Compile(cron.FromValues(job), time.Local); err != nil {
+			return nil, err
 		}
 	}
 	return job, nil

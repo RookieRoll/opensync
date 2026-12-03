@@ -7,7 +7,7 @@
         "zh-CN": "GitHub Release",
         "en": "GitHub Release"
       },
-      "urlTemplate": "https://github.com/RookieRoll/taosync/releases/download/{version}/{filename}"
+      "urlTemplate": "https://github.com/RookieRoll/opensync/releases/download/{version}/{filename}"
     }
   ],
   "dev": [
@@ -18,7 +18,7 @@
         "zh-CN": "GitHub Release",
         "en": "GitHub Release"
       },
-      "urlTemplate": "https://github.com/RookieRoll/taosync/releases/download/{version}/{filename}"
+      "urlTemplate": "https://github.com/RookieRoll/opensync/releases/download/{version}/{filename}"
     }
   ]
 }

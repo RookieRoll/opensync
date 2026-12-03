@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { jobDeleteTask, jobGetJob, jobGetTask, jobGetTaskCurrent, jobPut } from "@/api/job";
-import { SpeedSparkline } from "@/components/SpeedSparkline";
 import { averageSyncSpeed } from "@/utils/syncSpeed";
 import { formatDuration, parseSize, parseTime } from "@/utils/utils";
 import { TASK_CURRENT_PAGE_SIZES, TASK_PAGE_SIZES, loadTaskCurrentPageSize, loadTaskPageSize, saveTaskCurrentPageSize, saveTaskPageSize } from "@/utils/jobPagination";
@@ -48,7 +47,9 @@ interface TaskRow {
   [key: string]: unknown;
 }
 
-const STATUS_TABS = [1, 0, 2, 7, 3, 4, 5, 6, 8, 9];
+const TaskDistribution = lazy(() => import("@/components/TaskDistribution"));
+
+const STATUS_TABS = [0, 1, 2, 7, -1];
 
 export default function CurrentTaskPage() {
   const navigate = useNavigate();
@@ -65,7 +66,6 @@ export default function CurrentTaskPage() {
   const [itemPage, setItemPage] = useState(1);
   const [itemPageSize, setItemPageSize] = useState(() => loadTaskCurrentPageSize());
   const [fetchedItems, setFetchedItems] = useState<CurrentTaskRow[]>([]);
-  const [speedSamples, setSpeedSamples] = useState<number[]>([]);
   const [expanded, setExpanded] = useState<Set<string | number>>(new Set());
   const [busy, setBusy] = useState(false);
   const pollTimer = useRef<number | null>(null);
@@ -127,14 +127,13 @@ export default function CurrentTaskPage() {
       doneSize,
       speedAvg,
       speed,
+      remainTime: displayRemain,
       remainTimeText: formatDuration(displayRemain, t),
       allProgress: allSize > 0 ? (doneSize / allSize) * 100 : 0,
     });
     if (statusTab === 1) {
       setFetchedItems(next.doingTask ?? []);
     }
-    const sample = Math.max(0, Number(speedAvg) || 0);
-    setSpeedSamples((current) => [...current, sample].slice(-60));
   }, [statusTab]);
 
   const poll = useCallback(async () => {
@@ -234,24 +233,20 @@ export default function CurrentTaskPage() {
   };
 
   const itemColumns: Column<CurrentTaskRow>[] = [
-    { key: "fileName", title: t("taskDetail.fileName"), render: (row) => <span className="mono small">{String(row.fileName || row.srcPath || "--")}</span> },
+    { key: "fileName", title: t("taskDetail.fileName"), render: (row) => <span>{String(row.fileName || row.dstPath || "--")}</span> },
     { key: "fileSize", title: t("taskDetail.fileSize"), render: (row) => (row.fileSize != null ? parseSize(row.fileSize) : "--") },
-    {
-      key: "progress",
-      title: t("task.progress"),
-      render: (row) => (row.progress != null ? <Progress percent={Number(row.progress)} label={`${Math.min(100, Math.round(Number(row.progress)))}%`} /> : "--"),
-    },
-    { key: "status", title: t("task.status"), render: (row) => (row.status != null ? taskItemStatus(row.status) : "--") },
-    { key: "type", title: t("taskDetail.operateType"), render: (row) => (row.type === 0 ? t("taskDetail.copyCreate") : row.type === 1 ? t("taskDetail.delete") : row.type === 2 ? t("taskDetail.move") : "--") },
+    { key: "type", title: t("taskDetail.operateType"), render: row => <Tag className="file-operation" variant={row.type === 0 ? "info" : "warning"}>{row.type === 0 ? t(row.isPath ? "taskDetail.create" : "taskDetail.copy") : row.type === 1 ? t("taskDetail.delete") : t("taskDetail.move")}</Tag> },
+    { key: "status", title: t("task.status"), render: (row) => row.status === 1 && row.progress != null ? <Progress percent={Number(row.progress)} label={`${Math.min(100, Math.round(Number(row.progress)))}%`} /> : row.status != null ? taskItemStatus(row.status) : "--" },
   ];
 
   const historyColumns: Column<TaskRow>[] = [
-    { key: "status", title: t("task.status"), render: (row) => <Tag variant={row.status === 2 ? "success" : row.status === 1 ? "info" : "warning"}>{taskStatus(row.status)}</Tag> },
+    { key: "serial", title: t("task.serial"), render: (_row, index) => (historyPage - 1) * historyPageSize + index + 1 },
+    { key: "status", title: t("task.status"), render: (row) => <Tag className="history-status" variant={row.status === 2 ? "success" : row.status === 1 ? "info" : row.status >= 6 ? "danger" : "warning"}>{row.status === 1 && row.fileRetry ? t("current.retrying") : row.status === 1 && !row.allNum ? t("task.scanning") : row.status === 2 && !row.allNum ? t("task.noNeedSync") : taskStatus(row.status)}</Tag> },
     {
       key: "progress",
       title: t("task.progress"),
-      render: (row) => (
-        <div className="row">
+      render: (row) => row.status === 1 ? t("task.syncingProgress") : (
+        <div className="row history-counts">
           <Tag>{row.allNum ?? 0}</Tag>
           <Tag variant="success">{row.successNum ?? 0}</Tag>
           <Tag variant="danger">{row.failNum ?? 0}</Tag>
@@ -269,19 +264,16 @@ export default function CurrentTaskPage() {
           { count: 0, size: 0 }
         );
         return (
-          <div className="stack small">
-            <span>
-              {t("taskDetail.processedFiles", { count: totals.count })} · {parseSize(totals.size)}
-            </span>
-            <span className="muted">
-              {t("current.startAt")}: {parseTime(row.runTime || row.createTime) || "--"} · {t("taskDetail.endTime")}: {parseTime(row.endTime) || "--"}
-            </span>
-            {row.status > 1 && row.failNum > 0 ? (
-              <Button size="small" onClick={() => retryAll(row.id)}>
-                {t("taskDetail.retryAll")}
-              </Button>
-            ) : null}
-          </div>
+          <details className="history-stats">
+            <summary>{t("taskDetail.processedFiles", { count: totals.count })} · {parseSize(totals.size)}</summary>
+            <dl>
+              <dt>{t("current.startAt")}</dt><dd>{parseTime(row.runTime || row.createTime) || t("taskDetail.unrecorded")}</dd>
+              <dt>{t("taskDetail.endTime")}</dt><dd>{parseTime(row.endTime) || t("taskDetail.unrecorded")}</dd>
+              <dt>{t("home.duration")}</dt><dd>{row.duration == null ? t("taskDetail.unrecorded") : formatDuration(row.duration, t)}</dd>
+              {["copy", "move", "delete", "rapidUpload", "failed"].filter(key => ["copy", "move", "delete"].includes(key) || (key === "rapidUpload" ? row.fileStats?.rapidUpload?.count : row.fileStats?.failed)).map(key => <div className="history-stats-operation" key={key}><dt>{key === "failed" ? t("task.fail") : key === "rapidUpload" ? t("taskDetail.instantUpload") : t(`taskDetail.${key}`)}</dt><dd>{t("taskDetail.filesCount", { count: row.fileStats?.[key]?.count ?? 0 })} · {parseSize(row.fileStats?.[key]?.size ?? 0)}</dd></div>)}
+            </dl>
+            {row.status > 1 && row.failNum > 0 ? <Button size="small" onClick={() => retryAll(row.id)}>{t("taskDetail.retryAll")}</Button> : null}
+          </details>
         );
       },
     },
@@ -291,12 +283,10 @@ export default function CurrentTaskPage() {
       title: t("common.operate"),
       render: (row) => (
         <div className="row">
-          <Button size="small" disabled={row.status === 1} onClick={() => navigate(`/home/task/detail?taskId=${row.id}`)}>
-            {t("home.detail")}
-          </Button>
-          <Button size="small" variant="danger" disabled={row.status === 1} onClick={() => removeTask(row)}>
+          <Button icon="remove" size="small" variant="danger" disabled={row.status === 1} onClick={() => removeTask(row)}>
             {row.status === 1 ? t("task.deleteUnavailable") : t("common.delete")}
           </Button>
+          {row.allNum ? <Button icon="view" size="small" variant="primary" onClick={() => navigate(`/home/task/detail?taskId=${row.id}`)}>{t("home.detail")}</Button> : null}
         </div>
       ),
     },
@@ -320,64 +310,43 @@ export default function CurrentTaskPage() {
   }
 
   return (
-    <div className="stack">
+    <div className="stack task-detail-workspace task-detail-workspace--history">
       <div className="card">
         <div className="row row--between">
           <div className="row">
-            <Button size="small" onClick={() => navigate(-1)}>
+            <Button icon="back" variant="primary" size="small" onClick={() => navigate(-1)}>
               {t("common.back")}
             </Button>
-            <strong>{t("task.jobDetail")}</strong>
-            <Select
-              aria-label={t("home.jobName")}
-              style={{ width: 220 }}
-              value={jobId}
-              onChange={(event) => setSearchParams({ jobId: event.target.value })}
-              options={jobs.map((job) => ({ label: job.remark || `#${job.id}`, value: String(job.id) }))}
-            />
+
           </div>
+          <strong className="detail-page-title">{t("task.jobDetail")}</strong>
           <div className="row">
-            <Button size="small" variant="danger" disabled={busy || !current} onClick={abort}>
-              {t("current.abort")}
-            </Button>
-            <Button size="small" onClick={() => void poll()}>
-              {t("common.refresh")}
-            </Button>
+            <Button icon="refresh" className="detail-refresh" size="small" aria-label={t("common.refresh")} title={t("common.refresh")} onClick={() => { void poll(); void loadHistory(); }} />
           </div>
         </div>
 
         {current ? (
-          <div className="stack" style={{ marginTop: 12 }}>
-            <div className="row">
-              {metrics.map((metric) => (
-                <div key={metric.key} className="card" style={{ marginBottom: 0, minWidth: 150 }}>
-                  <div className="small muted">{metric.label}</div>
-                  <div>
-                    {metric.count} · {parseSize(metric.size)}
-                  </div>
-                </div>
-              ))}
-              <div className="card" style={{ marginBottom: 0, minWidth: 150 }}>
-                <div className="small muted">{t("current.avgSpeed")}</div>
-                <div>{parseSize(Math.round(current.speedAvg ?? 0))}/s</div>
-              </div>
-              <div className="card" style={{ marginBottom: 0, minWidth: 150 }}>
-                <div className="small muted">{t("current.finishAt")}</div>
-                <div>{String(current.remainTimeText ?? "--")}</div>
-              </div>
+          <div className="current-summary">
+            <div className="current-metric-grid">
+              <div>{t("current.overall")}: {current.firstSync === null ? t("current.noSyncFound") : <Progress percent={Number(current.allProgress ?? 0)} label={`${Number(current.allProgress ?? 0).toFixed(4)}%`} />}</div>
+              <div>{t("current.currentStatus")}: {t(current.fileRetry ? "current.retrying" : current.scanFinish ? "current.scanDoneSyncing" : current.firstSync === null ? "current.scanningOnly" : "current.scanningSyncing")}</div>
+              <div title={t("current.speedTip")}>{t("current.avgSpeed")}: {parseSize(Math.round(current.speedAvg ?? 0))}/s</div>
+              <div>{t("current.instantSpeed")}: {parseSize(Math.round(current.speed ?? 0))}/s</div>
+              <div>{t("current.duration")}: {current.durationText}</div>
+              <div>{t("current.remaining")}: {current.remainTimeText}</div>
+              <div>{t("current.startAt")}: {parseTime(current.createTime) || "--"}</div>
+              <div>{t("current.finishAt")}: {current.firstSync === null ? "--" : parseTime(Number(current.createTime) + Number(current.duration) + Number(current.remainTime))}</div>
+              {metrics.map(metric => <div key={metric.key}>{metric.label}: <span>{metric.count} ({parseSize(metric.size)})</span></div>)}
             </div>
-            <Progress percent={Number(current.allProgress ?? 0)} label={`${Math.round(Number(current.allProgress ?? 0))}%`} />
-            <SpeedSparkline samples={speedSamples} />
-            <div className="small muted">
-              {t("current.duration")}: {current.durationText} · {t("current.speedTip")}
-            </div>
+            <Button className="current-abort" variant="danger" loading={busy} onClick={abort}>{t("current.abort")}</Button>
           </div>
-        ) : (
-          <p className="muted">{t("current.notRunning")}</p>
-        )}
+        ) : null}
+
       </div>
 
-      <div className="card">
+      {current ? <div className="card current-files-panel">
+        {current.firstSync === null ? <div className="current-scanning">{t("current.noFilesYet")}</div> : <Suspense fallback={null}><TaskDistribution counts={current.num} sizes={current.size} /></Suspense>}
+        <div className="current-file-list">
         <Tabs
           label={t("current.currentStatus")}
           value={String(statusTab)}
@@ -385,7 +354,7 @@ export default function CurrentTaskPage() {
             setStatusTab(Number(value));
             setItemPage(1);
           }}
-          options={STATUS_TABS.map((status) => ({ label: taskItemStatus(status), value: String(status) }))}
+          options={STATUS_TABS.map((status, index) => ({ label: t(`current.${["wait", "running", "success", "fail", "other"][index]}`), value: String(status) }))}
         />
         <Table
           columns={itemColumns}
@@ -393,15 +362,13 @@ export default function CurrentTaskPage() {
           rowKey={(row) => row.id ?? String(row.fileName ?? row.srcPath ?? "")}
           empty={t("current.noFilesYet")}
           expandable={() => true}
+          expandHeader="--"
           expandedRender={(row) => (
-            <div className="stack small">
-              <span>
-                {t("taskDetail.sourcePath")}: <span className="mono">{String(row.srcPath ?? "--")}</span>
-              </span>
-              <span>
-                {t("taskDetail.targetPath")}: <span className="mono">{String(row.dstPath ?? "--")}</span>
-              </span>
-              {row.failedReason ? <span className="ui-form-error">{String(row.failedReason)}</span> : null}
+            <div className="file-expanded-details">
+              {row.type !== 1 ? <div className="form-box-item"><div className="form-box-item-label">{t("taskDetail.sourcePath")}</div><div className="form-box-item-value">{String(row.srcPath ?? "--")}</div></div> : null}
+              <div className="form-box-item"><div className="form-box-item-label">{t("taskDetail.targetPath")}</div><div className="form-box-item-value">{String(row.dstPath ?? "--")}</div></div>
+              <div className="form-box-item"><div className="form-box-item-label">{t("common.createdAt")}</div><div className="form-box-item-value">{parseTime(row.createTime) || "--"}</div></div>
+              {row.failedReason || row.errMsg ? <span className="file-error ui-form-error">{String(row.failedReason || row.errMsg)}</span> : null}
             </div>
           )}
           expandedKeys={expanded}
@@ -426,11 +393,12 @@ export default function CurrentTaskPage() {
             setItemPage(1);
           }}
         />
-      </div>
+        </div>
+      </div> : null}
 
-      <div className="card">
-        <h2 className="card__title">{t("task.records")}</h2>
+      <div className="card history-panel">
         <Table columns={historyColumns} data={history} rowKey={(row) => row.id} empty={t("task.noTask")} />
+        <div className="history-footer"><div className="row small history-legend"><span>{t("task.legend")}:</span><Tag variant="info">{t("task.total")}</Tag><Tag variant="success">{t("current.success")}</Tag><Tag variant="danger">{t("current.fail")}</Tag><Tag variant="warning">{t("current.other")}</Tag></div>
         <Pagination
           page={historyPage}
           pageSize={historyPageSize}
@@ -442,7 +410,7 @@ export default function CurrentTaskPage() {
             saveTaskPageSize(size);
             setHistoryPage(1);
           }}
-        />
+        /></div>
       </div>
     </div>
   );

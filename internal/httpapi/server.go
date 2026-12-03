@@ -120,9 +120,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/svr/settings/https", s.handle(s.httpsSettings, sessionRoute))
 	s.mux.HandleFunc("/svr/settings/api-key", s.handle(s.apiKeySettings, sessionRoute))
 	s.mux.HandleFunc("/svr/settings/update", s.handle(s.updateInfo, sessionRoute))
-	s.mux.HandleFunc("/svr/settings/update/check", s.handle(s.updateCheck, sessionRoute))
-	s.mux.HandleFunc("/svr/settings/update/releases", s.handle(s.updateReleases, sessionRoute))
-	s.mux.HandleFunc("/svr/settings/update/online", s.handle(s.onlineUpdate, sessionRoute))
 	s.mux.HandleFunc("/svr/settings/update/upload", s.handle(s.programUpload, sessionRoute))
 	s.mux.HandleFunc("/svr/language", s.handle(s.language, sessionRoute))
 	s.mux.HandleFunc("/svr/alist", s.handle(s.engine, sessionRoute))
@@ -295,4 +292,3 @@ func NotImplemented(ctx *Context, action string) error {
 		Text: ctx.Format(settings.KeyNotImplemented, action),
 	}
 }
-

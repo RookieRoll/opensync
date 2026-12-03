@@ -4,6 +4,7 @@ retry: 重试
 loading: 加载中
 empty: 无数据
 common:
+  dropFile: 将文件拖到此处，或
   add: 新增
   edit: 编辑
   delete: 删除
@@ -196,6 +197,7 @@ home:
   enableAll: 全部启用
   disableAllConfirm: 将禁用所有可禁用作业，确认吗？
   enableAllConfirm: 将启用所有可启用作业，确认吗？
+  autoRefresh: 自动刷新
   collapseAll: 全部折叠
   expandAll: 全部展开
   expandJobDetails: 展开全部信息
@@ -255,6 +257,7 @@ home:
   jobRemarkPlaceholder: 用来标识你的作业，选填
   excludeSyntax: 排除项语法
   excludeSyntaxTip: 类 gitignore
+  excludeSyntaxHelp: "每次输入一条规则并点击新增。*.tmp 排除临时文件，cache/ 排除缓存目录，!keep.txt 取消对该文件的排除；规则顺序与 gitignore 一致。"
   excludeGuide: 点击查看排除项简易教程
   excludeRules: 排除项规则
   excludePlaceholder: 输入后点添加才生效
@@ -264,6 +267,7 @@ home:
   excludeAbove: 排除大于
   fileSizeUnit: 文件大小单位
   noLimit: 不限制
+  clearBoundary: "清除{name}"
   clearSizeBoundary: 清除此限制
   fileSizeFilterTip: 边界值本身会同步；1 KB = 1024 B；留空表示不限制
   fileSizeInvalid: 文件大小必须是非负整数（字节）
@@ -281,6 +285,7 @@ home:
   syncInterval: 同步间隔
   intervalTip: 间隔方式不会立即调用，如有需要，可在创建后立即手动调用
   cronGuide: 点击查看 cron 简易教程
+  cronSyntaxTip: "支持 *、范围（1-5）、列表（1,3,5）、步长（*/5），以及 day 中的 last、1st mon 等写法；星期一为 0。"
   minute: 分钟
   second: 秒
   intervalRequired: 选择间隔方式时，间隔必填
@@ -576,6 +581,7 @@ pathSelect:
   browseFromCurrent: 从当前路径浏览
   backToRoot: 返回根目录
 apiKey:
+  copyFailed: 复制失败，请选中密钥手动复制。
   groupTitle: API秘钥
   title: 通用API秘钥
   executeTitle: 执行作业专用秘钥
@@ -594,6 +600,7 @@ apiKey:
   copied: 已复制
   close: 关闭
 https:
+  keyPairRequired: 请同时提供证书链和私钥。
   setting: HTTPS 证书
   enable: 启用 HTTPS
   port: HTTPS 端口
@@ -624,8 +631,6 @@ setting:
   title: 系统设置
   saveAndApply: 保存并生效
   saved: 配置已保存并生效
-  anonymous_stats: 匿名统计
-  statsHint: 开启匿名统计后，opensync 每次只发送两个数字：本次成功同步的文件数和总大小。不附带用户或设备标识，也不包含文件内容、文件名、路径或网盘信息。统计服务只保留累计值，不保留单次记录，任何人都无法从统计结果判断这两个数字来自谁。你可以随时关闭统计，不影响同步；重新开启也不会补报历史数据。
   task_save: 任务记录保留时间
   task_saveHint: 0 表示不自动清理
   timeout: 任务执行超时
@@ -636,10 +641,7 @@ setting:
   hours: 小时
   username: 用户名
   version: opensync 版本：__version_placeholder__
-  updateAvailableTitle: 发现新版本：{latest}
-  updateAvailableDesc: 当前版本为 {current}，最新正式版为 {latest}，建议及时更新。
-  downloadLatest: 前往下载
-  goToProgramUpdate: 在线更新
+  goToProgramUpdate: 程序更新
   issues: 问题反馈（GitHub Issues）
 taskStatus:
   waiting: 等待中
@@ -667,71 +669,28 @@ time:
   minute: 分钟
   second: 秒
 programUpdate:
-  title: 程序更新
-  loading: 正在读取运行环境…
-  target: 发布平台
-  arch: 处理器架构
-  currentVersion: 当前版本
-  upToDateTag: 已是最新
   version: 当前版本：{version}
-  check: 检查更新
-  latest: 最新版本
-  releases: 获取可用版本
-  noVersion: 请先选择要安装的版本
-  latestVersionTag: 最新：{version}
-  onlineTitle: 在线更新
-  manualTitle: 手动更新
-  onlineDesc: 选择版本与下载源直接在线更新，下载完成后将自动校验可执行文件并重启服务。
-  refreshReleases: 刷新列表
-  previewChannel: 尝鲜版
-  versionLabel: 目标版本
-  sourceLabel: 更新源
-  latestStable: 最新正式版
-  latestStableWithVersion: 最新正式版（{version}）
-  stableTag: 正式版
-  currentTag: 当前
-  autoSource: 自动选择源
-  autoSourceHint: 测速选最快
-  startOnline: 开始在线更新
-  onlineConfirm: 将通过「{source}」在线下载并安装 {version}，完成后自动重启 opensync 并刷新页面。请先保存尚未提交的设置。
-  onlineConfirmDev: 将通过「{source}」在线下载并安装 {version}，完成后自动重启 opensync 并刷新页面。DEV 版本仅限经验丰富的开发者尝鲜，可能存在严重错误，普通用户请勿使用。请先保存尚未提交的设置。
-  devWarning: DEV 版本仅限经验丰富的开发者尝鲜，可能存在严重错误，普通用户请勿使用。
-  alreadyCurrent: 当前已在运行 {version}，无需重复更新。
-  releasesError: 无法获取可更新版本列表，请检查网络或使用手动更新。
-  noNewerVersion: 暂无更高版本
-  noNewerVersionHint: 当前没有高于当前版本的在线更新版本。
-  noVersionForPlatform: 暂未找到适用于当前平台的在线更新版本。
-  noSourceAvailable: 当前所选版本暂无可用在线下载源，请改用手动更新。
-  probing: 正在测速并选择最快可用源…
-  downloading: 正在从 {source} 下载（已下载 {loaded}）…
-  downloadingTotal: 正在从 {source} 下载（{loaded} / {total}）…
-  onlineFailed: 在线更新失败
-  online: 允许安装{registry}中与当前平台匹配的开发版、预发布版和正式版。
-  registry: 官方发布清单
   container: 当前运行在 Docker 容器中。程序内更新在重启容器后保留，但重建容器会恢复为所选镜像的版本，可能导致版本降级。建议不要操作重建，或者通过更新 Docker 镜像的方式来更新。
   unsupported: 当前部署方式不支持程序内更新，请通过原安装方式更新。
   source: 切勿上传来历不明的更新文件。官方下载：
-  manualDowngradeWarning: 手动更新不限制版本升降，但降级到旧版本可能导致无法预期的问题，请谨慎操作并提前备份数据。
-  drop: 将可执行文件或发布包拖到此处，或
   select: 点击选择
   hint: 支持 .tar.gz 和 .zip，包内应包含 opensync 或 opensync.exe。上传文件及包内程序均不能超过 256 MiB。
   install: 更新并重启
   confirmTitle: 确认更新程序
   confirm: 安装 {name} 后将重启 opensync 并刷新页面。请先保存尚未提交的设置；如为降级安装，可能导致无法预期的问题。
-  readError: 无法读取程序状态
-  noReceipt: 未收到更新确认
   fileSize: 请选择非空且不超过 256 MiB 的可执行文件或发布包。
-  uploading: 正在上传…
-  verifying: 正在校验可执行文件…
   restarting: 文件已校验，正在等待服务重新启动…
   started: 新程序已启动，正在载入新版页面…
   rollback: 新程序启动失败，已恢复到可用版本。
   unknown: 尚未确认启动结果，请检查服务日志或重新查询。
-  complete: 更新完成，新版页面已载入。
-  stopWait: 结束等待
   reload: 立即载入新版页面
 
 a11y:
+  showPassword: 显示密码
+  hidePassword: 隐藏密码
+  pageNumber: "第 {page} 页"
+  totalRows: '共 {count} 条'
+  goToPage: 前往
   previousPage: 上一页
   nextPage: 下一页
   expand: 展开

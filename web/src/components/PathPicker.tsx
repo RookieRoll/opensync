@@ -1,155 +1,110 @@
-import { useEffect, useState } from "react";
-
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openListCreateDirectory, openListGetPath } from "@/api/job";
-import { Button, Dialog, Input, message } from "@/ui";
+import { Button, Dialog, FormItem, Icon, Input } from "@/ui";
 import { t } from "@/i18n";
 
-/**
- * Engine directory browser shared by the job editor and mount editor.
- * A physical root is selectable and writable; the virtual job root is neither.
- */
-export function PathPicker({
-  open,
-  alistId,
-  onClose,
-  onSelect,
-  physicalRoot = true,
-  listFolders,
-  makeFolder,
-  title,
-}: {
+interface Folder { label: string; path: string }
+
+export function PathPicker({ open, alistId, onClose, onSelect, physicalRoot = true, canCreate = true, listFolders, makeFolder, title }: {
   open: boolean;
   alistId: number | null;
   onClose: () => void;
   onSelect: (path: string) => void;
   physicalRoot?: boolean;
-  listFolders?: (path: string) => Promise<Array<{ label: string; path: string }>>;
-  makeFolder?: (path: string, name: string) => Promise<{ label: string; path: string }>;
+  canCreate?: boolean;
+  listFolders?: (path: string) => Promise<Folder[]>;
+  makeFolder?: (path: string, name: string) => Promise<Folder>;
   title?: string;
 }) {
-  const [path, setPath] = useState("/");
-  const [entries, setEntries] = useState<Array<{ label: string; path: string }>>([]);
-  const [loading, setLoading] = useState(false);
+  const [children, setChildren] = useState<Record<string, Folder[]>>({});
+  const [expanded, setExpanded] = useState<Set<string>>(new Set(["/"]));
+  const [selected, setSelected] = useState<string | null>(null);
+  const [loading, setLoading] = useState<Set<string>>(new Set());
   const [error, setError] = useState("");
+  const [createParent, setCreateParent] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [nameError, setNameError] = useState("");
   const [creating, setCreating] = useState(false);
+  const generation = useRef(0);
 
-  const load = (target: string) => {
-    const controller = new AbortController();
-    setLoading(true);
+  const load = async (path: string) => {
+    const ticket = generation.current;
+    setLoading(current => new Set(current).add(path));
     setError("");
-    const request = listFolders
-      ? listFolders(target)
-      : alistId == null
-        ? Promise.resolve([])
-        : openListGetPath(alistId, target, controller.signal).then((res) =>
-            (res.data as Array<{ path: string }>).map((item) => ({
-              label: item.path,
-              path: `${target}${item.path}/`,
-            }))
-          );
-    request
-      .then((children) => {
-        if (controller.signal.aborted) return;
-        setEntries(children);
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError(String(err?.message ?? err));
-        setEntries([]);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
+    try {
+      const folders = listFolders ? await listFolders(path) : alistId == null ? [] :
+        (await openListGetPath(alistId, path)).data.map((item: { path: string }) => ({ label: item.path, path: `${path}${item.path}/` }));
+      if (ticket === generation.current) setChildren(current => ({ ...current, [path]: folders }));
+    } catch (err) {
+      if (ticket === generation.current) setError(String((err as Error).message));
+    } finally {
+      if (ticket === generation.current) setLoading(current => { const next = new Set(current); next.delete(path); return next; });
+    }
   };
 
   useEffect(() => {
-    if (!open) return undefined;
-    setPath("/");
-    setNewName("");
-    return load("/");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!open) return;
+    generation.current += 1;
+    setChildren({});
+    setLoading(new Set());
+    setExpanded(new Set(["/"]));
+    setSelected(null);
+    setCreateParent(null);
+    void load("/");
+    return () => { generation.current += 1; };
   }, [open, alistId]);
 
-  const go = (target: string) => {
-    setPath(target);
-    load(target);
+  const toggle = (path: string) => {
+    setExpanded(current => { const next = new Set(current); if (next.has(path)) next.delete(path); else next.add(path); return next; });
+    if (!children[path] && !loading.has(path)) void load(path);
   };
-
-  const parentPath = path === "/" ? "/" : `${path.replace(/[^/]+\/$/, "")}`;
 
   const create = async () => {
     const name = newName.trim();
-    if (!name || name === "." || name === ".." || /[/\\]/.test(name) || [...name].some((char) => char.charCodeAt(0) < 32)) {
-      message.error(t("pathSelect.invalidName"));
+    if (!name || name === "." || name === ".." || /[/\\]/.test(name) || [...name].some(char => char.charCodeAt(0) < 32)) {
+      setNameError(t("pathSelect.invalidName"));
       return;
     }
+    if (createParent == null) return;
     setCreating(true);
     try {
-      if (makeFolder) {
-        await makeFolder(path, name);
-      } else if (alistId != null) {
-        await openListCreateDirectory(alistId, path, name);
-      }
-      setNewName("");
-      load(path);
+      const folder = makeFolder ? await makeFolder(createParent, name) : {
+        label: name,
+        path: (await openListCreateDirectory(alistId!, createParent, name)).data,
+      };
+      await load(createParent);
+      setExpanded(current => new Set(current).add(createParent));
+      setSelected(folder.path);
+      setCreateParent(null);
     } catch {
-      /* reported globally */
+      // The request interceptor reports the error; keep the name for retry.
     } finally {
       setCreating(false);
     }
   };
 
-  return (
-    <Dialog
-      open={open}
-      title={title ?? t("pathSelect.title")}
-      onClose={onClose}
-      size="md"
-      footer={
-        <>
-          <Button onClick={onClose}>{t("common.cancel")}</Button>
-          <Button variant="primary" disabled={!physicalRoot} onClick={() => onSelect(path)}>
-            {t("pathSelect.selectFirst")}
-          </Button>
-        </>
-      }
-    >
-      <div className="row row--between" style={{ marginBottom: 10 }}>
-        <div className="mono">{path}</div>
-        <div className="row">
-          <Button size="small" onClick={() => go(parentPath)} disabled={path === "/"}>
-            {t("pathSelect.backToRoot")}
-          </Button>
-          <Button size="small" onClick={() => load(path)}>
-            {t("common.refresh")}
-          </Button>
-        </div>
-      </div>
+  const renderFolder = (folder: Folder, level: number): ReactNode => <li key={folder.path}>
+    <div className={`directory-tree-row${selected === folder.path ? " is-selected" : ""}`} style={{ paddingInlineStart: level * 18 }}>
+      <button className={`directory-tree-toggle${expanded.has(folder.path) ? " is-expanded" : ""}`} aria-label={`${t(expanded.has(folder.path) ? "a11y.collapse" : "a11y.expand")} ${folder.label}`} aria-expanded={expanded.has(folder.path)} disabled={loading.has(folder.path)} onClick={() => toggle(folder.path)}><Icon name="chevron" /></button>
+      <button className="directory-tree-label" title={folder.path} aria-pressed={selected === folder.path} onClick={() => setSelected(physicalRoot || folder.path !== "/" ? folder.path : null)}>{folder.label}</button>
+      {canCreate && (physicalRoot || folder.path !== "/") ? <Button icon="folderAdd" variant="text" size="small" aria-label={`${t("pathSelect.newFolder")} ${folder.label}`} title={t("pathSelect.newFolder")} disabled={loading.has(folder.path)} onClick={() => { setCreateParent(folder.path); setNewName(""); setNameError(""); }} /> : null}
+    </div>
+    {expanded.has(folder.path) ? <ul>{children[folder.path]?.map(child => renderFolder(child, level + 1))}</ul> : null}
+  </li>;
+
+  return <>
+    <Dialog open={open} title={title ?? t("pathSelect.title")} onClose={onClose} className="path-picker-dialog" footer={<>
+      <Button onClick={onClose}>{t("common.cancel")}</Button>
+      <Button variant="primary" disabled={selected == null} onClick={() => selected != null && onSelect(selected)}>{t(selected == null ? "pathSelect.selectFirst" : "common.confirm")}</Button>
+    </>}>
       {error ? <p className="ui-form-error">{error}</p> : null}
-      {loading ? <p className="muted">{t("loading")}</p> : null}
-      <ul className="path-list" style={{ listStyle: "none", padding: 0, margin: "0 0 12px" }}>
-        {entries.map((entry) => (
-          <li key={entry.path}>
-            <Button variant="text" onClick={() => go(entry.path)}>
-              📁 {entry.label}
-            </Button>
-          </li>
-        ))}
-        {!loading && !entries.length ? <li className="muted">{t("engine.noSubdirectories")}</li> : null}
-      </ul>
-      <div className="row">
-        <Input
-          aria-label={t("pathSelect.newFolder")}
-          placeholder={t("pathSelect.name")}
-          value={newName}
-          onChange={(event) => setNewName(event.target.value)}
-        />
-        <Button variant="primary" loading={creating} onClick={create}>
-          {t("pathSelect.newFolder")}
-        </Button>
-      </div>
+      <ul className="directory-tree" aria-label={t("pathSelect.title")} aria-busy={loading.size > 0}>{renderFolder({ label: t("engine.rootPath"), path: "/" }, 0)}</ul>
     </Dialog>
-  );
+    <Dialog open={createParent != null} title={t("pathSelect.newFolder")} size="sm" onClose={() => { if (!creating) setCreateParent(null); }} footer={<>
+      <Button disabled={creating} onClick={() => setCreateParent(null)}>{t("common.cancel")}</Button>
+      <Button variant="primary" loading={creating} onClick={create}>{t("common.confirm")}</Button>
+    </>}>
+      <form onSubmit={event => { event.preventDefault(); void create(); }}><FormItem label={t("pathSelect.name")} error={nameError} htmlFor="path-new-folder"><Input id="path-new-folder" autoFocus value={newName} disabled={creating} onChange={event => { setNewName(event.target.value); setNameError(""); }} /></FormItem></form>
+    </Dialog>
+  </>;
 }

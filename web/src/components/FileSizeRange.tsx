@@ -1,5 +1,5 @@
 import { bytesFromFileSize, fileSizeInputFromBytes, FILE_SIZE_UNITS, isFileSizeBoundaryValid, isFileSizeRangeValid } from "@/utils/fileSizeFilter";
-import { Input, Select } from "@/ui";
+import { Button, Input, Select } from "@/ui";
 import { t } from "@/i18n";
 
 export interface FileSizeValue {
@@ -45,13 +45,13 @@ export function FileSizeRange({
 
   return (
     <div className="file-size-range">
-      <div className="row">
-        <span className="muted small">{t("home.excludeBelow")}</span>
+      <div className="file-size-boundary">
+        <label className="muted small" htmlFor={`${idPrefix}-min`}>{t("home.excludeBelow")}</label><div className="file-size-controls">
         <Input
           id={`${idPrefix}-min`}
           type="number"
           min={0}
-          style={{ width: 110 }}
+          placeholder={t("home.noLimit")}
           value={minValue.value ?? ""}
           onChange={(event) =>
             commit("min", event.target.value === "" ? null : Number(event.target.value), minValue.unit)
@@ -59,19 +59,20 @@ export function FileSizeRange({
         />
         <Select
           aria-label={t("home.fileSizeUnit")}
-          style={{ width: 80 }}
+
           options={unitOptions}
           value={minValue.unit}
           onChange={(event) => commit("min", minValue.value, event.target.value)}
         />
-      </div>
-      <div className="row">
-        <span className="muted small">{t("home.excludeAbove")}</span>
+        <Button icon="stop" variant="text" size="small" aria-label={t("home.clearBoundary", { name: t("home.excludeBelow") })} disabled={min === null} onClick={() => commit("min", null, minValue.unit)} />
+      </div></div>
+      <div className="file-size-boundary">
+        <label className="muted small" htmlFor={`${idPrefix}-max`}>{t("home.excludeAbove")}</label><div className="file-size-controls">
         <Input
           id={`${idPrefix}-max`}
           type="number"
           min={0}
-          style={{ width: 110 }}
+          placeholder={t("home.noLimit")}
           value={maxValue.value ?? ""}
           onChange={(event) =>
             commit("max", event.target.value === "" ? null : Number(event.target.value), maxValue.unit)
@@ -79,12 +80,13 @@ export function FileSizeRange({
         />
         <Select
           aria-label={t("home.fileSizeUnit")}
-          style={{ width: 80 }}
+
           options={unitOptions}
           value={maxValue.unit}
           onChange={(event) => commit("max", maxValue.value, event.target.value)}
         />
-      </div>
+        <Button icon="stop" variant="text" size="small" aria-label={t("home.clearBoundary", { name: t("home.excludeAbove") })} disabled={max === null} onClick={() => commit("max", null, maxValue.unit)} />
+      </div></div>
       <p className="ui-form-hint">{t("home.fileSizeFilterTip")}</p>
     </div>
   );
