@@ -4,7 +4,7 @@
 // It exists so neither side has to know the other: internal/jobs owns the run
 // (task rows, quotas, terminal status) and internal/sync owns scan, plan and
 // transfer. This package only flattens jobs.Ticket onto sync.Task and maps the
-// result back, following the contract in NOTES-w9.md section 3.
+// result back to the job layer.
 package syncing
 
 import (

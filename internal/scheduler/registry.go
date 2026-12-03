@@ -117,7 +117,7 @@ func (s *JobStatus) Trigger() Trigger {
 // Registry owns the in-memory scheduling state of every job and the process-wide
 // run quota.
 //
-// Quota model (decided here, recorded in NOTES-w1.md):
+// Quota model:
 //   - at most one run per job (the frozen per-job run lock),
 //   - at most MaxConcurrentRuns runs across all jobs (new),
 //   - a program update blocks every new run (frozen beginProgramUpdate).

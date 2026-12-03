@@ -1,44 +1,33 @@
-# web
+# opensync frontend
 
-This template should help get you started developing with Vue 3 in Vite.
+The frontend uses React, TypeScript, and Vite. Run commands below from `web/` with Node.js 22.12 or later.
 
-## Recommended IDE Setup
+## Development
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
-
-## Recommended Browser Setup
-
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
+Start the Go backend from the repository root, then run:
 
 ```sh
-npm install
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
+npm ci
 npm run dev
 ```
 
-### Compile and Minify for Production
+Open `http://127.0.0.1:18023`. Requests under `/svr` are forwarded to `http://127.0.0.1:8023`. Set `TAO_DEV_PROXY_TARGET` to use another backend.
+
+## Build and checks
 
 ```sh
+npm run typecheck
+npm test
 npm run build
 ```
 
-### Lint with [ESLint](https://eslint.org/)
+The build writes `dist/`. Embed it using the repository's [build instructions](../internal/webfs/README.md).
+
+Browser tests use Playwright:
 
 ```sh
-npm run lint
+npx playwright install chromium
+npm run test:e2e
 ```
+
+Keep user-facing strings in both `src/locales/zh-CN.yaml` and `src/locales/en.yaml`.

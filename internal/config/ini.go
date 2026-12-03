@@ -8,7 +8,7 @@ package config
 // ConfigParser.write output ("[section]\n" + "key = value\n" + "\n"), which
 // keeps unknown sections and unknown keys intact across a settings save.
 //
-// Deviation from the frozen implementation (documented in NOTES-w1.md):
+// Deviation from the legacy implementation:
 // common/config.py reads data/config.ini with BasicInterpolation enabled, so a
 // value containing a bare '%' makes it discard the whole file. We always read
 // values verbatim.

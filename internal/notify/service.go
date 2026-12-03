@@ -118,7 +118,7 @@ func (s *Service) Edit(payload map[string]any) error {
 	}
 	if len(assignments) == 0 {
 		// The frozen statement would be a syntax error here; treating it as a
-		// no-op keeps an id-only edit harmless (see NOTES-w8.md).
+		// no-op keeps an id-only edit harmless.
 		return nil
 	}
 	args = append(args, id)

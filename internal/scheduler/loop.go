@@ -30,7 +30,7 @@ type TickReport struct {
 
 // Tick performs one scheduling round.
 //
-// Ordering and quota semantics (chosen here, recorded in NOTES-w1.md):
+// Ordering and quota semantics:
 //   - due jobs are handled in ascending job-id order, so two jobs expiring at the
 //     same instant always produce the same decision;
 //   - each due job's trigger advances exactly once per fire, whether or not the run

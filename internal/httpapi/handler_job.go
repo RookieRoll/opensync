@@ -7,8 +7,7 @@ import (
 	"opensync/internal/jobs"
 )
 
-// job dispatches controller/jobController.Job. Every action is itemized in
-// NOTES-w1.md; the shapes are frozen from the controller and the Vue client.
+// job dispatches job and task operations for the /svr/job endpoint.
 //
 //	GET    /svr/job?id=&current=   live run of one job
 //	GET    /svr/job?id=&pageSize=  task history of one job

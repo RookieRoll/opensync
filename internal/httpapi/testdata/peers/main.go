@@ -1,8 +1,7 @@
-// Command peers is a throwaway loopback peer for the W8 HTTP surface: the
+// Command peers is a loopback peer for local HTTP smoke tests: the
 // /svr/alist connect test, POST action=mkdir, the folder picker and the notify
 // test send. It lives under testdata so the go tool never builds it with the
-// module; it is the substitute used by the manual curl walkthrough in
-// NOTES-w8.md, and its /api/fs/list honours the frozen page/per_page contract so
+// module. Its /api/fs/list honours the page/per_page contract so
 // a paginated listing can be exercised by hand too.
 package main
 

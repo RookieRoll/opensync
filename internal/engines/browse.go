@@ -231,7 +231,7 @@ func candidateHosts(addresses []string) []string {
 
 // SMBShares is storageService.discoverSmbShares. The SMB driver in this build
 // addresses one known share, so enumerating a host's share list is reported
-// rather than guessed (see NOTES-w8.md).
+// rather than guessed.
 func (s *Service) SMBShares(payload map[string]any) (any, error) {
 	if _, err := s.networkRequestConfig(payload, "smb"); err != nil {
 		return nil, err
