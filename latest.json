@@ -27,6 +27,30 @@
         }
       ]
     },
-    "versions": []
+    "versions": [
+      {
+        "version": "v0.5.3-dev-test-build6",
+        "channel": "dev",
+        "assets": {
+          "darwin-amd64": "opensync-v0.5.3-dev-test-build6-darwin-amd64.tar.gz",
+          "darwin-arm64": "opensync-v0.5.3-dev-test-build6-darwin-arm64.tar.gz",
+          "linux-amd64": "opensync-v0.5.3-dev-test-build6-linux-amd64.tar.gz",
+          "windows-amd64": "opensync-v0.5.3-dev-test-build6-windows-amd64.zip",
+          "windows-arm64": "opensync-v0.5.3-dev-test-build6-windows-arm64.zip"
+        },
+        "sources": [
+          {
+            "id": "github",
+            "name": "GitHub Release",
+            "urlTemplate": "https://github.com/RookieRoll/opensync/releases/download/{version}/{filename}",
+            "labels": {
+              "en": "GitHub Release",
+              "zh-CN": "GitHub Release"
+            }
+          }
+        ],
+        "publishedAt": "2026-12-03T06:49:59Z"
+      }
+    ]
   }
 }

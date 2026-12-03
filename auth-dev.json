@@ -1,7 +1,39 @@
 {
   "schema": 1,
-  "entries": [],
-  "publishedAt": {},
+  "entries": [
+    {
+      "version": "v0.5.3-dev-test-build6",
+      "arch": "darwin-amd64",
+      "sha256": "aa2d6fceca74c02004b05c90a4ca444f9b50dedceda062f29e07d5b9dc281782"
+    },
+    {
+      "version": "v0.5.3-dev-test-build6",
+      "arch": "darwin-arm64",
+      "sha256": "bbf21fc8055b35f1dd0dc760bceb452f1593cd69d2f0d5a04da54698fcaa64ce"
+    },
+    {
+      "version": "v0.5.3-dev-test-build6",
+      "arch": "linux-amd64",
+      "sha256": "f65a07727592bf30fea2014c9b0f13f226597ef02304b4467420a264ccf68057"
+    },
+    {
+      "version": "v0.5.3-dev-test-build6",
+      "arch": "windows-amd64",
+      "sha256": "8f9ef448e7c078bf593270f75d30f35758b4756cc5a2accf889adec85ad0fbe7"
+    },
+    {
+      "version": "v0.5.3-dev-test-build6",
+      "arch": "windows-arm64",
+      "sha256": "0f3f4100a27018edbefc69ffc7b38f086ddbb2f83d65f0a98848de87031a488c"
+    }
+  ],
+  "publishedAt": {
+    "v0.5.3-dev-test-build6/darwin-amd64/aa2d6fceca74c02004b05c90a4ca444f9b50dedceda062f29e07d5b9dc281782": "2026-12-03T06:49:59Z",
+    "v0.5.3-dev-test-build6/darwin-arm64/bbf21fc8055b35f1dd0dc760bceb452f1593cd69d2f0d5a04da54698fcaa64ce": "2026-12-03T06:49:59Z",
+    "v0.5.3-dev-test-build6/linux-amd64/f65a07727592bf30fea2014c9b0f13f226597ef02304b4467420a264ccf68057": "2026-12-03T06:49:59Z",
+    "v0.5.3-dev-test-build6/windows-amd64/8f9ef448e7c078bf593270f75d30f35758b4756cc5a2accf889adec85ad0fbe7": "2026-12-03T06:49:59Z",
+    "v0.5.3-dev-test-build6/windows-arm64/0f3f4100a27018edbefc69ffc7b38f086ddbb2f83d65f0a98848de87031a488c": "2026-12-03T06:49:59Z"
+  },
   "downloadSources": {
     "stable": [
       {
@@ -24,6 +56,11 @@
           "zh-CN": "GitHub Release"
         }
       }
+    ]
+  },
+  "versionSources": {
+    "v0.5.3-dev-test-build6": [
+      "github"
     ]
   }
 }
