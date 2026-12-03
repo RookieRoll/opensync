@@ -8,11 +8,14 @@ test("changing the group filter resets the page to the first one", async ({ page
   await page.goto("/#/home");
   await expect(page.getByText("作业 1", { exact: true })).toBeVisible();
 
+  await expect(page.locator(".ui-pagination__number")).toHaveCount(3);
+
   await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("2 / 3");
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("2");
 
   await page.getByRole("tab", { name: "照片 13" }).click();
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("1 / 2");
+  await expect(page.locator(".ui-pagination__number")).toHaveCount(2);
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("1");
 
   const lastPageRequest = requestsTo(world, "/job").at(-1);
   expect(lastPageRequest?.query.pageNum).toBe("1");
@@ -26,9 +29,9 @@ test("a slow page response cannot overwrite the page the user moved on to", asyn
   await expect(page.getByText("作业 1", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("2 / 3");
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("2");
   await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("3 / 3");
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("3");
 
   await expect(page.getByText("作业 21", { exact: true })).toBeVisible();
   // The superseded page-2 response must not paint rows for a page the user left.
@@ -48,20 +51,20 @@ test("refreshing keeps the expanded row and the current page", async ({ page }) 
   await expect(page.getByText("作业 1", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "展开", exact: true }).first().click();
-  await expect(page.getByRole("button", { name: "收起" }).first()).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("同步方法", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "收起", exact: true }).first()).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("同步方式", { exact: true }).first()).toBeVisible();
   // Last-run summary is part of the expanded job details.
   await expect(page.getByText("上一次执行").first()).toBeVisible();
   await expect(page.getByText("成功率").first()).toBeVisible();
 
   await page.getByRole("button", { name: "刷新" }).click();
-  await expect(page.getByRole("button", { name: "收起" }).first()).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("1 / 3");
+  await expect(page.getByRole("button", { name: "收起", exact: true }).first()).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("1");
 
   await page.getByRole("button", { name: "下一页" }).click();
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("2 / 3");
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("2");
   await page.getByRole("button", { name: "刷新" }).click();
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("2 / 3");
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("2");
 });
 
 test("bulk expansion and automatic refresh retain the legacy controls", async ({ page }) => {
@@ -85,7 +88,7 @@ test("bulk expansion and automatic refresh retain the legacy controls", async ({
   );
   await autoRefresh.click();
   await refreshRequest;
-  await expect(page.locator(".ui-pagination__pages")).toHaveText("1 / 3");
+  await expect(page.locator('button[aria-current="page"]')).toHaveText("1");
   await autoRefresh.click();
   await expect(autoRefresh).toHaveAttribute("aria-checked", "false");
 });

@@ -26,6 +26,8 @@ docs/
 wheels/
 
 node_modules/
+web/test-results/
+web/playwright-report/
 .env.local
 .env.*.local
 apiServer/config.yaml

@@ -1,4 +1,4 @@
-name: 构建
+name: 构建并发布 Docker Hub
 
 on:
   workflow_dispatch:
@@ -10,7 +10,6 @@ permissions:
   contents: read
 
 env:
-  APP_NAME: opensync
   DOCKER_USER: ${{ vars.DOCKERHUB_USERNAME }}
   DOCKER_NAME: ${{ vars.DOCKERHUB_REPOSITORY || 'opensync' }}
 
@@ -19,12 +18,9 @@ jobs:
     name: 获取版本号
     runs-on: ubuntu-latest
     outputs:
-      PRERELEASE: ${{ steps.getVersion.outputs.PRERELEASE }}
       TAG_LIST: ${{ steps.getVersion.outputs.TAG_LIST }}
       VERSION: ${{ steps.getVersion.outputs.VERSION }}
       DOCKER_PLATFORMS: ${{ steps.getVersion.outputs.DOCKER_PLATFORMS }}
-      LINUX_TARGETS: ${{ steps.getVersion.outputs.LINUX_TARGETS }}
-      DESKTOP_TARGETS: ${{ steps.getVersion.outputs.DESKTOP_TARGETS }}
 
     steps:
       - name: 检出仓库代码
@@ -47,16 +43,12 @@ jobs:
           fi
           prerelease=false
           [[ "$cuVersion" != *-* ]] || prerelease=true
-          echo "PRERELEASE=$prerelease" >> "$GITHUB_OUTPUT"
           if [[ "$cuVersion" == *dev-test* ]]; then
             dockerPlatforms='["linux/amd64"]'
           else
             dockerPlatforms='["linux/amd64","linux/arm64","linux/arm/v7","linux/386","linux/arm/v6","linux/s390x","linux/ppc64le"]'
           fi
           echo "DOCKER_PLATFORMS=$dockerPlatforms" >> "$GITHUB_OUTPUT"
-          # Linux 制品与镜像架构取自同一来源；桌面制品只在正式版本构建
-          echo "LINUX_TARGETS=$dockerPlatforms" >> "$GITHUB_OUTPUT"
-          echo 'DESKTOP_TARGETS=["windows/amd64","windows/arm64","darwin/amd64","darwin/arm64"]' >> "$GITHUB_OUTPUT"
           for version in "${versionList[@]}"; do
             if [[ "$prerelease" == true && "$version" == latest ]]; then
               echo "latest is reserved for stable releases" >&2
@@ -66,148 +58,6 @@ jobs:
           done
           echo "TAG_LIST=$tagList" >> "$GITHUB_OUTPUT"
           echo "VERSION=$cuVersion" >> "$GITHUB_OUTPUT"
-
-  build-frontend:
-    name: 构建前端
-    runs-on: ubuntu-latest
-    needs: [ get-version ]
-    env:
-      VERSION: ${{ needs.get-version.outputs.VERSION }}
-
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 安装Node.js 22.x
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22.x"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: 安装依赖并构建前端
-        working-directory: web
-        run: |
-          sed -i "s/__version_placeholder__/$VERSION/g" src/locales/zh-CN.yaml
-          sed -i "s/__version_placeholder__/$VERSION/g" src/locales/en.yaml
-          npm ci
-          npm run build
-
-      - name: 上传artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-          retention-days: 1
-
-  build-linux:
-    name: 构建Linux制品
-    runs-on: ubuntu-latest
-    needs: [ get-version, build-frontend ]
-    env:
-      VERSION: ${{ needs.get-version.outputs.VERSION }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJSON(needs.get-version.outputs.LINUX_TARGETS) }}
-
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 设置Go环境
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: 解析构建目标
-        run: |
-          target='${{ matrix.target }}'
-          echo "GO_TARGET=$target" >> "$GITHUB_ENV"
-          echo "TARGET_PAIR=${target//\//-}" >> "$GITHUB_ENV"
-
-      - name: 下载前端
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: 交叉编译并打包
-        run: |
-          set -euo pipefail
-          sh scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
-            --version "$VERSION" --web-dist web/dist
-          test -f "build/$TARGET_PAIR/opensync"
-          if [[ "$GO_TARGET" == linux/amd64 ]]; then
-            bash scripts/smoke-main-flow.sh --binary "build/$TARGET_PAIR/opensync"
-          fi
-          tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" opensync
-
-      - name: 上传artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ env.TARGET_PAIR }}
-          path: ${{ env.APP_NAME }}-${{ env.VERSION }}-${{ env.TARGET_PAIR }}.tar.gz
-          retention-days: 1
-
-  build-desktop:
-    name: 构建桌面制品
-    runs-on: ubuntu-latest
-    needs: [ get-version, build-frontend ]
-    env:
-      VERSION: ${{ needs.get-version.outputs.VERSION }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJSON(needs.get-version.outputs.DESKTOP_TARGETS) }}
-
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 设置Go环境
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: 解析构建目标
-        run: |
-          target='${{ matrix.target }}'
-          echo "GO_TARGET=$target" >> "$GITHUB_ENV"
-          echo "TARGET_PAIR=${target//\//-}" >> "$GITHUB_ENV"
-          echo "PACKAGE_OS=${target%%/*}" >> "$GITHUB_ENV"
-
-      - name: 下载前端
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: web/dist
-
-      - name: 交叉编译并打包
-        run: |
-          set -euo pipefail
-          sh scripts/build-go.sh --target "$GO_TARGET" --out "build/$TARGET_PAIR" \
-            --version "$VERSION" --web-dist web/dist
-          if [ "$PACKAGE_OS" = "windows" ]; then
-            test -f "build/$TARGET_PAIR/opensync.exe"
-            (cd "build/$TARGET_PAIR" && zip -q "$RUNNER_TEMP/pkg.zip" opensync.exe)
-            mv "$RUNNER_TEMP/pkg.zip" "$APP_NAME-$VERSION-$TARGET_PAIR.zip"
-          else
-            test -f "build/$TARGET_PAIR/opensync"
-            tar -C "build/$TARGET_PAIR" -czf "$APP_NAME-$VERSION-$TARGET_PAIR.tar.gz" opensync
-          fi
-
-      - name: 上传artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-${{ env.TARGET_PAIR }}
-          path: |
-            ${{ env.APP_NAME }}-${{ env.VERSION }}-${{ env.TARGET_PAIR }}.zip
-            ${{ env.APP_NAME }}-${{ env.VERSION }}-${{ env.TARGET_PAIR }}.tar.gz
-          if-no-files-found: error
-          retention-days: 1
 
   build-docker:
     if: vars.DOCKERHUB_USERNAME != ''
@@ -294,109 +144,3 @@ jobs:
           digests=()
           for digest in *; do digests+=("$DOCKER_USER/$DOCKER_NAME@sha256:$digest"); done
           docker buildx imagetools create "${tags[@]}" "${digests[@]}"
-
-  create-release:
-    permissions:
-      contents: write
-    name: 发布release
-    runs-on: ubuntu-latest
-    needs: [ get-version, build-desktop, build-linux ]
-    env:
-      VERSION: ${{ needs.get-version.outputs.VERSION }}
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 设置Go环境
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: 下载全部平台构建结果
-        uses: actions/download-artifact@v4
-        with:
-          pattern: dist-*
-          path: dist
-          merge-multiple: true
-
-      - name: 没有版本日志文件自动创建
-        run: |
-          version_first=$(echo $VERSION | cut -d'-' -f1)
-          LOG_FILE="doc/changelog/$version_first.md"
-          if [ ! -f "$LOG_FILE" ]; then
-            touch "$LOG_FILE"
-            echo "$VERSION" > "$LOG_FILE"
-          fi
-          echo "LOG_FILE=$LOG_FILE" >> "$GITHUB_ENV"
-
-      - name: 生成各平台可执行文件更新校验清单
-        run: go run ./cmd/opensync-release dist "$VERSION" > dist/opensync-checksums.txt
-
-      - name: 创建release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.VERSION }}
-          files: dist/*
-          body_path: ${{ env.LOG_FILE }}
-          prerelease: ${{ needs.get-version.outputs.PRERELEASE == 'true' }}
-
-      - name: 生成 GitHub Release 上传回执
-        run: |
-          printf '{"source": "github", "version": "%s"}\n' "$VERSION" > "$RUNNER_TEMP/receipt-github.json"
-
-      - name: 上传 GitHub Release 回执
-        uses: actions/upload-artifact@v4
-        with:
-          name: publish-receipt-github
-          path: ${{ runner.temp }}/receipt-github.json
-          if-no-files-found: error
-          retention-days: 1
-
-  publish-r2:
-    name: 推送构建产物到 R2
-    runs-on: ubuntu-latest
-    needs: [ get-version, build-desktop, build-linux ]
-    if: >-
-      always() && !cancelled() &&
-      needs.get-version.result == 'success' &&
-      vars.PUBLISH_R2 == 'true' &&
-      needs.build-linux.result == 'success' &&
-      (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'skipped')
-    concurrency:
-      group: r2-release-publish
-      cancel-in-progress: false
-    env:
-      VERSION: ${{ needs.get-version.outputs.VERSION }}
-    steps:
-      - name: 检出仓库代码
-        uses: actions/checkout@v4
-
-      - name: 设置Go环境
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: 下载全部平台构建结果
-        uses: actions/download-artifact@v4
-        with:
-          pattern: dist-*
-          path: dist
-          merge-multiple: true
-
-      - name: 同步发布包到 Cloudflare R2 并按版本保留策略清理
-        env:
-          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: go run ./cmd/opensync-release r2 dist "$VERSION" --receipt "$RUNNER_TEMP/receipt-r2.json"
-
-      - name: 上传 R2 发布回执
-        uses: actions/upload-artifact@v4
-        with:
-          name: publish-receipt-r2
-          path: ${{ runner.temp }}/receipt-r2.json
-          if-no-files-found: error
-          retention-days: 1

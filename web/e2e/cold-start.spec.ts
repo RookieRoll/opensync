@@ -23,16 +23,20 @@ test("task page works with and without a jobId", async ({ page }) => {
   await installMocks(page, world);
 
   await page.goto("/#/home/task?jobId=5");
-  await expect(page.locator('select[aria-label="名称"]')).toHaveValue("5");
+  await expect(page.getByText("作业详情", { exact: true })).toBeVisible();
   await expect(page.getByText("暂无任务")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "详情", exact: true })).toBeVisible();
-  // The polling loop feeds the rolling speed chart.
-  await expect(page.locator(".speed-chart svg")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("img", { name: "总文件数" }).locator("canvas")).toBeVisible({ timeout: 10_000 });
+  expect(world.requests.some(entry => entry.path === "/job" && entry.query.id === "5" && entry.query.current === "1")).toBeTruthy();
 
   await page.goto("/#/home/task");
   await expect(page.getByText("暂无任务")).toBeVisible();
   // The picker lets the user reach the same state without a query parameter.
-  await expect(page.locator("select").first()).toBeVisible();
+  const picker = page.getByRole("combobox", { name: "名称", exact: true });
+  await expect(picker).toBeVisible();
+  await picker.selectOption("5");
+  await expect(page).toHaveURL(/\/home\/task\?jobId=5/);
+  await expect(page.getByRole("button", { name: "详情", exact: true })).toBeVisible();
 });
 
 test("browser back and forward keep working across the hash routes", async ({ page }) => {

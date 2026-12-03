@@ -7,9 +7,12 @@
 doc
 README
 data
+data-local
 /build
 /dist
 /web/dist
+/web/test-results
+/web/playwright-report
 **/node_modules
 **/__pycache__
 *.log
