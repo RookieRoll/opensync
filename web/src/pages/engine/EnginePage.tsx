@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { ApiError } from "@/api/client";
 import {
   openListDelete,
   openListGet,
@@ -81,11 +82,14 @@ export default function EnginePage() {
   const [concurrency, setConcurrency] = useState<{ id: number; value: number; name?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
-  const [browseRoot, setBrowseRoot] = useState<{ path: string; directories: LocalFolder[]; roots: LocalFolder[]; parent: string | null }>({
+  const [browseError, setBrowseError] = useState("");
+  const browseRequest = useRef<AbortController | null>(null);
+  const [browseRoot, setBrowseRoot] = useState<{ path: string; directories: LocalFolder[]; roots: LocalFolder[]; parent: string | null; canSelect: boolean }>({
     path: "",
     directories: [],
     roots: [],
     parent: null,
+    canSelect: false,
   });
   const [smbDevices, setSmbDevices] = useState<Array<{ address: string; name: string }>>([]);
   const [smbDevicesOpen, setSmbDevicesOpen] = useState(false);
@@ -107,6 +111,8 @@ export default function EnginePage() {
   useEffect(() => {
     void loadEngines();
   }, [loadEngines]);
+
+  useEffect(() => () => browseRequest.current?.abort(), []);
 
   const loadMounts = useCallback(async (engineId: number) => {
     try {
@@ -189,7 +195,18 @@ export default function EnginePage() {
     }
   };
 
+  const closeLocalBrowser = () => {
+    browseRequest.current?.abort();
+    setBrowseOpen(false);
+  };
+
+  const closeMountForm = () => {
+    closeLocalBrowser();
+    setMountForm(null);
+  };
+
   const openMountForm = (mount: Mount | null) => {
+    closeLocalBrowser();
     setMountErrors({});
     setSftpTestResult("");
     if (!currentEngine) return;
@@ -239,7 +256,7 @@ export default function EnginePage() {
         await storagePost(payload);
       }
       message.success(t("common.success"));
-      setMountForm(null);
+      closeMountForm();
       await loadMounts(mountForm.engineId);
     } catch {
       /* reported globally */
@@ -260,18 +277,33 @@ export default function EnginePage() {
     }
   };
 
-  const browseLocal = async (path?: string) => {
+  const browseLocal = async (path?: string, fromField = false) => {
+    browseRequest.current?.abort();
+    const controller = new AbortController();
+    browseRequest.current = controller;
+    const { signal } = controller;
+    setBrowseError("");
     try {
-      const res = await storageLocalBrowse(path);
+      const res = await storageLocalBrowse(path, signal).catch(error => {
+        if (signal.aborted || !fromField || !path || !(error instanceof ApiError) || error.code === 401) throw error;
+        setBrowseError(error.message);
+        return storageLocalBrowse(undefined, signal);
+      });
+      if (signal.aborted) return;
       setBrowseRoot({
         path: res.data?.path ?? "",
         directories: res.data?.directories ?? [],
         roots: res.data?.roots ?? [],
         parent: res.data?.parent ?? null,
+        canSelect: res.data?.canSelect === true,
       });
       setBrowseOpen(true);
-    } catch {
-      /* reported globally */
+    } catch (error) {
+      if (signal.aborted || !(error instanceof ApiError) || error.code === 401) return;
+      if (fromField) setMountErrors(current => ({ ...current, root_path: error.message }));
+      else setBrowseError(error.message);
+    } finally {
+      if (browseRequest.current === controller) browseRequest.current = null;
     }
   };
 
@@ -426,11 +458,11 @@ export default function EnginePage() {
         className="mount-editor-dialog"
         open={mountForm !== null}
         title={mountForm?.id ? t("engine.editDirectory") : t("engine.addDirectory")}
-        onClose={() => setMountForm(null)}
+        onClose={closeMountForm}
         size="lg"
         footer={
           <>
-            <Button onClick={() => setMountForm(null)}>{t("common.cancel")}</Button>
+            <Button onClick={closeMountForm}>{t("common.cancel")}</Button>
             <Button variant="primary" loading={busy} onClick={submitMount}>
               {t("common.save")}
             </Button>
@@ -447,7 +479,10 @@ export default function EnginePage() {
                 id="mount-driver"
                 disabled={Boolean(mountForm.id)}
                 value={mountForm.driverType}
-                onChange={(event) => setMountForm({ ...mountForm, driverType: event.target.value, config: driverDefaults(event.target.value) })}
+                onChange={(event) => {
+                  closeLocalBrowser();
+                  setMountForm({ ...mountForm, driverType: event.target.value, config: driverDefaults(event.target.value) });
+                }}
                 options={DRIVERS.map((driver) => ({ label: driverLabel(driver), value: driver }))}
               />
             </FormItem>
@@ -495,8 +530,12 @@ export default function EnginePage() {
             {mountForm.driverType === "local" ? (
               <FormItem className="form-span-2" label={t("engine.rootPath")} htmlFor="mount-root" required error={mountErrors.root_path}>
                 <div className="input-with-action">
-                  <Input id="mount-root" value={config.root_path ?? ""} placeholder={t("engine.localRootPlaceholder")} invalid={Boolean(mountErrors.root_path)} onChange={(event) => setConfig({ root_path: event.target.value })} />
-                  <Button icon="folder" aria-label={t("engine.browseLocalDirectory")} title={t("engine.browseLocalDirectory")} onClick={() => browseLocal(config.root_path || undefined)} />
+                  <Input id="mount-root" value={config.root_path ?? ""} placeholder={t("engine.localRootPlaceholder")} invalid={Boolean(mountErrors.root_path)} aria-describedby={mountErrors.root_path ? "mount-root-error" : undefined} onChange={(event) => {
+                    browseRequest.current?.abort();
+                    setConfig({ root_path: event.target.value });
+                    setMountErrors(current => ({ ...current, root_path: undefined }));
+                  }} />
+                  <Button icon="folder" aria-label={t("engine.browseLocalDirectory")} title={t("engine.browseLocalDirectory")} onClick={() => browseLocal(config.root_path || undefined, true)} />
                 </div>
               </FormItem>
             ) : null}
@@ -570,8 +609,17 @@ export default function EnginePage() {
       <Dialog open={smbSharesOpen} title={t("engine.smbShareDiscoveryTitle")} onClose={() => setSmbSharesOpen(false)} className="discovery-dialog" footer={<Button onClick={() => setSmbSharesOpen(false)}>{t("common.close")}</Button>}>
         <div className="directory-grid">{smbShares.map(share => <Button key={share} icon="folder" onClick={() => { setConfig({ share }); setSmbSharesOpen(false); }}>{share}</Button>)}</div>{!smbShares.length ? <Empty>{t("engine.noSmbShares")}</Empty> : null}
       </Dialog>
-      <Dialog open={browseOpen} title={t("engine.localBrowserTitle")} onClose={() => setBrowseOpen(false)} className="local-browser-dialog" footer={<><Button onClick={() => setBrowseOpen(false)}>{t("common.cancel")}</Button><Button variant="primary" onClick={() => { setConfig({ root_path: browseRoot.path }); setBrowseOpen(false); }}>{t("engine.selectCurrentDirectory")}</Button></>}>
+      <Dialog open={browseOpen} title={t("engine.localBrowserTitle")} onClose={closeLocalBrowser} className="local-browser-dialog" footer={<>
+        <Button onClick={closeLocalBrowser}>{t("common.cancel")}</Button>
+        <Button variant="primary" disabled={!browseRoot.canSelect} onClick={() => {
+          setConfig({ root_path: browseRoot.path });
+          setMountErrors(current => ({ ...current, root_path: undefined }));
+          closeLocalBrowser();
+        }}>{t("engine.selectCurrentDirectory")}</Button>
+      </>}>
+        {browseError ? <Alert variant="error">{browseError}</Alert> : null}
         <div className="row row--between"><div className="small">{t("engine.currentDirectory")} <strong>{browseRoot.path || t("engine.diskRoots")}</strong></div><div className="row"><Button icon="up" disabled={browseRoot.parent === null} aria-label={t("engine.parentDirectory")} title={t("engine.parentDirectory")} onClick={() => browseLocal(browseRoot.parent ?? undefined)} /><Button icon="refresh" aria-label={t("engine.refreshDirectory")} title={t("engine.refreshDirectory")} onClick={() => browseLocal(browseRoot.path)} /></div></div>
+        {!browseRoot.canSelect ? <p className="small muted">{t("engine.localBrowseOnly")}</p> : null}
         <h3 className="small muted">{t("engine.diskRoots")}</h3><div className="row">{browseRoot.roots.map(root => <Button key={root.path} icon="folder" onClick={() => browseLocal(root.path)}>{root.name}</Button>)}</div>
         <h3 className="small muted">{t("engine.subdirectories")}</h3><div className="directory-grid">{browseRoot.directories.map(directory => <Button key={directory.path} icon="folder" onClick={() => browseLocal(directory.path)}>{directory.name}</Button>)}</div>{!browseRoot.directories.length ? <Empty>{t("engine.noSubdirectories")}</Empty> : null}
       </Dialog>

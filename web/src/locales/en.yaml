@@ -255,7 +255,7 @@ home:
   dstPath: Target Path
   selectDir: Select Directory
   addDir: Add Directory
-  deleteDir: Delete
+  deleteDir: "Remove directory {path}"
   jobRemark: Job Name
   jobRemarkPlaceholder: Optional name for this job
   excludeSyntax: Exclude Syntax
@@ -434,6 +434,7 @@ engine:
   localRootPlaceholder: Enter an existing local directory path
   browseLocalDirectory: Browse local directories
   localBrowserTitle: Select Local Directory
+  localBrowseOnly: Browse this directory or select a subdirectory.
   currentDirectory: Current directory
   parentDirectory: Go to parent directory
   refreshDirectory: Refresh current directory

@@ -85,10 +85,11 @@ func (r *run) listDir(ctx context.Context, options listOptions) ([]Entry, error)
 	for key, detail := range details {
 		name := strings.TrimSuffix(key, "/")
 		entry := Entry{
-			Path:          options.Base + name,
-			IsDir:         detail.IsDir,
-			Fingerprint:   detail.Fingerprint,
-			ContentHashes: normalizeHashes(detail.ContentHashes),
+			Path:                options.Base + name,
+			IsDir:               detail.IsDir,
+			Fingerprint:         detail.Fingerprint,
+			MigratedFingerprint: detail.MigratedFingerprint,
+			ContentHashes:       normalizeHashes(detail.ContentHashes),
 		}
 		if !detail.IsDir {
 			var size int64

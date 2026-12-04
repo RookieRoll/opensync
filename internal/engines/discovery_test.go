@@ -5,12 +5,46 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"opensync/internal/storage"
 )
+
+func TestLocalBrowseNavigatesAroundProtectedDirectories(t *testing.T) {
+	parent := storage.CanonicalPath(t.TempDir())
+	protected := filepath.Join(parent, "application")
+	selectable := filepath.Join(parent, "sync")
+	for _, path := range []string{protected, selectable} {
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TAOSYNC_PROTECTED_DIRS", "")
+	t.Chdir(protected)
+
+	listing, err := LocalBrowse("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listing["path"] != parent || listing["canSelect"] != false {
+		t.Fatalf("default browse must open the parent for navigation: %v", listing)
+	}
+	directories := listing["directories"].([]map[string]any)
+	if len(directories) != 1 || directories[0]["path"] != selectable {
+		t.Fatalf("expected only the unprotected sibling: %v", directories)
+	}
+	if _, err := LocalBrowse(protected); err == nil || err.Error() != "local_path_protected" {
+		t.Fatalf("protected directory browse must be denied, got %v", err)
+	}
+	listing, err = LocalBrowse(selectable)
+	if err != nil || listing["canSelect"] != true {
+		t.Fatalf("ordinary directory must be selectable: %v, %v", listing, err)
+	}
+}
 
 // discoveryStore answers the engine row for an external OpenList instance.
 type discoveryStore struct {

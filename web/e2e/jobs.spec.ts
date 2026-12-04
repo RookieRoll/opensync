@@ -21,6 +21,87 @@ test("the job editor identifies external engines by name", async ({ page }) => {
   await expect(page.locator("#job-engine option")).toHaveText(["请先选择引擎", "opensync", "云端"]);
 });
 
+test("the job editor aligns target fields with the source and keeps the add action below them", async ({ page }) => {
+  const world = createWorld();
+  const longPath = `/backup/${"long-directory/".repeat(20)}`;
+  world.jobs[0].dstPath = `/dst/1:${longPath}`;
+  await installMocks(page, world);
+  await page.route("**/svr/openlist?**", route => {
+    const query = new URL(route.request().url()).searchParams;
+    return query.has("path") ? route.fulfill({ json: { code: 200, data: [{ path: "extra" }] } }) : route.fallback();
+  });
+  await page.goto("/#/home");
+  await page.getByRole("row", { name: /作业 1\s/ }).getByRole("button", { name: "编辑", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "编辑作业" });
+  const source = dialog.getByRole("textbox", { name: "源目录", exact: true });
+  const targets = dialog.getByRole("textbox", { name: "目标目录", exact: true });
+  const addDirectory = dialog.getByRole("button", { name: "添加目录", exact: true });
+  await expect(targets).toHaveCount(2);
+  await expect(targets.last()).toHaveValue(longPath);
+  const sourceBox = (await source.boundingBox())!;
+  const targetBox = (await targets.last().boundingBox())!;
+  const addBox = (await addDirectory.boundingBox())!;
+  expect(targetBox.x).toBe(sourceBox.x);
+  expect(targetBox.width).toBe(sourceBox.width);
+  expect(addBox.y).toBeGreaterThan(targetBox.y + targetBox.height);
+
+  await dialog.getByRole("button", { name: "移除目录 /dst/1", exact: true }).press("Enter");
+  await expect(targets).toHaveCount(1);
+  await expect(targets.first()).toHaveValue(longPath);
+  await expect(dialog.getByRole("button", { name: /^移除目录 / })).toBeFocused();
+
+  await addDirectory.press("Enter");
+  const picker = page.getByRole("dialog", { name: "选择目录" });
+  await picker.getByRole("button", { name: "extra", exact: true }).click();
+  await picker.getByRole("button", { name: "确定", exact: true }).click();
+  await expect(targets.last()).toHaveValue("/extra/");
+  await expect(addDirectory).toBeFocused();
+
+  await addDirectory.press("Enter");
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(addDirectory).toBeFocused();
+  await expect(addDirectory).toHaveCSS("outline-offset", "-2px");
+
+  const removeDirectory = dialog.getByRole("button", { name: /^移除目录 / });
+  await removeDirectory.last().press("Enter");
+  await expect(removeDirectory.first()).toBeFocused();
+  await removeDirectory.first().press("Enter");
+  await expect(targets).toHaveCount(1);
+  await expect(targets.first()).toHaveValue("");
+  const selectDirectory = dialog.getByRole("button", { name: "选择目录", exact: true });
+  await expect(selectDirectory).toBeFocused();
+  await selectDirectory.click();
+  await picker.getByRole("button", { name: "extra", exact: true }).click();
+  await picker.getByRole("button", { name: "确定", exact: true }).click();
+  await expect(targets.first()).toHaveValue("/extra/");
+  await expect(addDirectory).toBeFocused();
+});
+
+test("related job editor controls outline the whole field while typing", async ({ page }) => {
+  await installMocks(page, createWorld());
+  await page.goto("/#/home");
+  await page.getByRole("button", { name: "新建作业", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "新建作业" });
+  await dialog.getByRole("combobox", { name: "调用方式" }).selectOption("0");
+  await dialog.getByText("高级设置", { exact: true }).click();
+
+  for (const field of [
+    dialog.getByRole("spinbutton", { name: "同步间隔" }),
+    dialog.getByRole("spinbutton", { name: "源目录间隔" }),
+    dialog.getByRole("spinbutton", { name: "目标目录间隔" }),
+    dialog.getByRole("textbox", { name: "排除项规则" }),
+  ]) {
+    await field.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(field).toBeFocused();
+    const group = field.locator("..");
+    await expect(group).toHaveCSS("outline-style", "solid");
+    await expect(field).toHaveCSS("outline-style", "none");
+  }
+});
+
 test("aborting shows one nonempty acknowledgement", async ({ page }) => {
   const world = createWorld();
   world.tasks[0].status = 1;

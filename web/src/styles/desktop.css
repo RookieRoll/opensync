@@ -194,10 +194,10 @@ body, button, input, select, textarea { font-family: "Segoe UI", "Microsoft YaHe
 .ui-modal.job-editor-dialog { width: min(760px,100%); }
 .ui-modal.job-editor-dialog .ui-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 22px; }
 .ui-modal.job-editor-dialog .form-span-2 { grid-column: 1 / -1; }
-.job-directory-value { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-height: 34px; }
+.job-directory-value { display: flex; align-items: center; gap: 10px; min-height: 34px; }
 .ui-modal .job-directory-value > .ui-input { flex: 1; min-width: 0; width: auto; }
-.job-directory-value > .ui-button { min-width: 44px; }
-.job-directory-value > span { flex: 1; font-size: 13px; }
+.job-directory-value > .ui-button { flex-shrink: 0; min-width: 44px; }
+.job-directory-value > .ui-button:focus-visible { outline-offset: -2px; }
 .login-topbar { min-height: 50px; padding: 0 24px 0 20px; }
 .login-card { border-radius: 7px; }
 .engines-workspace .engine-cards > .engine-card { min-height: 207px; }
@@ -241,9 +241,6 @@ body, button, input, select, textarea { font-family: "Segoe UI", "Microsoft YaHe
 .job-advanced-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; color: var(--text-secondary); font-size: 13px; }
 .job-advanced-section .job-advanced-toggle { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-color); }
 .job-advanced-section .ui-form-hint { margin: 6px 0 0; }
-.job-advanced .input-with-unit { border-radius: 4px; }
-.job-advanced .input-with-unit:has(input:focus-visible) { outline: 2px solid var(--active-color); outline-offset: 2px; }
-.job-advanced .input-with-unit input:focus-visible { outline: none; }
 .job-advanced .file-size-controls .ui-button { min-width: 32px; }
 .job-editor-dialog .job-form-tip { margin: 0 0 18px; font-size: 12px; line-height: 1.8; }
 .job-editor-dialog .job-exclude-help { order: 1; font-size: 12px; color: var(--text-muted); }

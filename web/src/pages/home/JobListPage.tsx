@@ -141,6 +141,8 @@ export default function JobListPage() {
   const abortRef = useRef<AbortController | null>(null);
   const listRequest = useRef(0);
   const advancedFields = useRef<HTMLDetailsElement>(null);
+  const targetRemoveButtons = useRef(new Map<string, HTMLButtonElement>());
+  const targetPickerButton = useRef<HTMLButtonElement>(null);
 
   const groupName = useMemo(() => {
     if (selectedGroup === JOB_GROUP_UNGROUPED) return t("jobGroups.ungrouped");
@@ -613,17 +615,42 @@ export default function JobListPage() {
                 options={engines.map((engine) => ({ label: engineLabel(engine), value: engine.id }))}
               />
             </FormItem>
-            <FormItem className="form-span-2" label={t("home.srcPath")} required error={errors.srcPath}>
-              {!editor.openlistId ? <Input disabled placeholder={t("home.selectEngineFirst")} aria-label={t("home.srcPath")} /> : <div className="job-directory-value">
-                <Input readOnly value={editor.srcPath} placeholder={t("home.selectDir")} aria-label={t("home.srcPath")} />
+            <FormItem className="form-span-2" label={t("home.srcPath")} htmlFor={FIELD_IDS.srcPath} required error={errors.srcPath}>
+              {!editor.openlistId ? <Input id={FIELD_IDS.srcPath} disabled placeholder={t("home.selectEngineFirst")} /> : <div className="job-directory-value">
+                <Input id={FIELD_IDS.srcPath} readOnly value={editor.srcPath} placeholder={t("home.selectDir")} />
                 <Button icon="folder" size="small" aria-label={t(editor.srcPath ? "home.changeDir" : "home.selectDir")} onClick={() => setPathTarget("src")} />
               </div>}
             </FormItem>
-            <FormItem className="form-span-2" label={t("home.dstPath")} required error={errors.dstPath}>
-              {!editor.openlistId ? <Input disabled placeholder={t("home.selectEngineFirst")} aria-label={t("home.dstPath")} /> : <div className="job-directory-value">
-                {editor.dstPathList.map(path => <div className="job-directory-chip" key={path}><span className="job-path job-path--target">{path}</span><Button variant="danger" size="small" onClick={() => setEditor({ ...editor, dstPathList: editor.dstPathList.filter(item => item !== path) })}>{t("home.deleteDir")}</Button></div>)}
-                {!editor.dstPathList.length ? <Input readOnly placeholder={t("home.selectDir")} aria-label={t("home.dstPath")} /> : null}
-                <Button icon="folder" size="small" aria-label={t(editor.dstPathList.length ? "home.addDir" : "home.selectDir")} onClick={() => setPathTarget("dst")} />
+            <FormItem className="form-span-2" label={t("home.dstPath")} htmlFor={FIELD_IDS.dstPath} required error={errors.dstPath}>
+              {!editor.openlistId ? <Input id={FIELD_IDS.dstPath} disabled placeholder={t("home.selectEngineFirst")} /> : <div className="stack">
+                {editor.dstPathList.map((path, index) => (
+                  <div className="job-directory-value" key={path}>
+                    <Input id={index === 0 ? FIELD_IDS.dstPath : undefined} aria-label={t("home.dstPath")} readOnly value={path} title={path} />
+                    <Button
+                      ref={button => {
+                        if (button) targetRemoveButtons.current.set(path, button);
+                        else targetRemoveButtons.current.delete(path);
+                      }}
+                      icon="remove"
+                      variant="danger"
+                      size="small"
+                      title={t("common.delete")}
+                      aria-label={t("home.deleteDir", { path })}
+                      onClick={() => {
+                        const adjacent = editor.dstPathList[index + 1] ?? editor.dstPathList[index - 1];
+                        const nextFocus = targetRemoveButtons.current.get(adjacent) ?? targetPickerButton.current;
+                        nextFocus?.focus({ preventScroll: true });
+                        setEditor({ ...editor, dstPathList: editor.dstPathList.filter(item => item !== path) });
+                      }}
+                    />
+                  </div>
+                ))}
+                <div className="job-directory-value">
+                  {!editor.dstPathList.length ? <Input id={FIELD_IDS.dstPath} readOnly placeholder={t("home.selectDir")} /> : null}
+                  <Button ref={targetPickerButton} icon={editor.dstPathList.length ? "plus" : "folder"} size="small" aria-label={editor.dstPathList.length ? undefined : t("home.selectDir")} onClick={() => setPathTarget("dst")}>
+                    {editor.dstPathList.length > 0 ? t("home.addDir") : null}
+                  </Button>
+                </div>
               </div>}
             </FormItem>
             <div className="job-form-section form-span-2">{t("design.syncSchedule")}</div>

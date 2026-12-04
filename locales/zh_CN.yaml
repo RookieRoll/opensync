@@ -141,6 +141,9 @@ update_write_failed: 写入更新文件失败，请检查可用空间
 update_trust_unavailable: 无法从两个官方来源取得有效发布清单，未安装更新。请检查网络后重试。
 update_not_trusted: 文件不可信，请仅在可信位置下载更新包
 local_path_protected: 此本地路径受保护，请选择程序目录以外的普通文件或目录
+local_browse_inaccessible: 无法打开此目录，请检查访问权限
+local_browse_absolute: 请输入绝对路径
+local_browse_directory: 请选择已存在的目录
 update_wrong_arch: 架构错误，本系统架构为{system}，更新包架构为{package}，请上传正确架构的更新包
 update_already_running: 当前已在运行这个程序
 update_version_mismatch: 下载的文件与所选版本不一致，已中止更新

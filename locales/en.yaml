@@ -141,6 +141,9 @@ update_write_failed: Cannot write the update. Check the available disk space.
 update_trust_unavailable: Neither official source returned a valid release manifest. No update was installed. Check your connection and try again.
 update_not_trusted: This file is not trusted. Download update packages only from a trusted source.
 local_path_protected: This local path is protected. Select a regular file or directory outside the application directory.
+local_browse_inaccessible: Cannot open this directory. Check its permissions.
+local_browse_absolute: Enter an absolute path.
+local_browse_directory: Select an existing directory.
 update_wrong_arch: 'Architecture mismatch: this system is {system}, but the update package is {package}. Upload a package for the correct architecture.'
 update_already_running: This executable is already running
 update_version_mismatch: The downloaded file does not match the selected version. Update aborted.

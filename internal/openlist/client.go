@@ -56,14 +56,15 @@ type Matcher interface {
 
 // Detail is one normalized directory entry (the frozen fileListDetailApi shape).
 type Detail struct {
-	Name          string            `json:"name"`
-	IsDir         bool              `json:"isDir"`
-	Size          *int64            `json:"size"`
-	Fingerprint   string            `json:"fingerprint,omitempty"`
-	ContentHashes map[string]string `json:"contentHashes,omitempty"`
-	SHA1          string            `json:"sha1,omitempty"`
-	CreatedAt     *time.Time        `json:"-"`
-	ModifiedAt    *time.Time        `json:"-"`
+	Name                string            `json:"name"`
+	IsDir               bool              `json:"isDir"`
+	Size                *int64            `json:"size"`
+	Fingerprint         string            `json:"fingerprint,omitempty"`
+	MigratedFingerprint string            `json:"-"`
+	ContentHashes       map[string]string `json:"contentHashes,omitempty"`
+	SHA1                string            `json:"sha1,omitempty"`
+	CreatedAt           *time.Time        `json:"-"`
+	ModifiedAt          *time.Time        `json:"-"`
 }
 
 // PathRef is one directory reference returned by FilePathList.
@@ -395,7 +396,15 @@ func (c *Client) detail(item listItem) Detail {
 	if hash == "" || hash == "null" {
 		hash = item.Hash
 	}
-	entry.Fingerprint = storage.FileFingerprint("openlist", hash, firstNonEmpty(item.Modified, item.UpdatedAt))
+	modified := firstNonEmpty(item.Modified, item.UpdatedAt)
+	entry.Fingerprint = storage.FileFingerprint("openlist", hash, modified)
+	if !entry.IsDir && entry.Fingerprint != "" {
+		// The namespace upgrade rewrote the stored prefix, but the digest still
+		// includes the original namespace. New snapshot writes use Fingerprint.
+		const oldNamespace = "alist"
+		old := storage.FileFingerprint(oldNamespace, hash, modified)
+		entry.MigratedFingerprint = "openlist:" + strings.TrimPrefix(old, oldNamespace+":")
+	}
 	return entry
 }
 

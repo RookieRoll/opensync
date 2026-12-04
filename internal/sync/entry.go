@@ -4,11 +4,12 @@ package sync
 // relative to the compared root without a leading slash; directories carry no
 // trailing slash, which is what the snapshot table stores.
 type Entry struct {
-	Path          string
-	IsDir         bool
-	Size          *int64
-	Fingerprint   string
-	ContentHashes map[string]string
+	Path                string
+	IsDir               bool
+	Size                *int64
+	Fingerprint         string
+	MigratedFingerprint string
+	ContentHashes       map[string]string
 }
 
 // Snapshot is the committed source view of a job: what the previous successful
@@ -54,10 +55,10 @@ func sourceEntryChanged(previous *Entry, current Entry) bool {
 	if previous == nil || previous.IsDir != current.IsDir || previous.SizeOrZero() != current.SizeOrZero() {
 		return true
 	}
-	if previous.Fingerprint != "" || current.Fingerprint != "" {
-		return previous.Fingerprint != current.Fingerprint
+	if previous.Fingerprint == current.Fingerprint {
+		return false
 	}
-	return false
+	return current.MigratedFingerprint == "" || previous.Fingerprint != current.MigratedFingerprint
 }
 
 // pathWithin reports whether path is prefix or sits below it.

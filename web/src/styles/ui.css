@@ -1311,9 +1311,6 @@ html:not(.dark) .ui-tag--success { color: #18a856; border-color: #9ad7ac; backgr
 .ui-table td { padding-block: 8px; }
 .jobs-workspace .ui-table__expanded > td { padding: 8px 4px 0; }
 
-.job-directory-value { overflow-wrap: anywhere; }
-.job-directory-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 0; }
-.job-directory-chip .job-path { font-size: 12px; padding: 2px 5px; }
 .input-with-unit { display: flex; }
 .input-with-unit .ui-input { border-radius: 4px 0 0 4px; }
 .input-with-unit > span { border: 1px solid var(--border-color); border-left: 0; border-radius: 0 4px 4px 0; padding: 0 12px; display: flex; align-items: center; color: var(--text-secondary); background: var(--tag-bg); }
@@ -1414,6 +1411,10 @@ html:not(.dark) .ui-tag--success { color: #18a856; border-color: #9ad7ac; backgr
 .input-with-action > .ui-input { flex: 1; min-width: 0; width: 100%; border-radius: 4px 0 0 4px; }
 .input-with-action > .ui-input:only-child { border-radius: 4px; }
 .input-with-action > .ui-button { flex: 0 0 46px; border-left: 0; border-radius: 0 4px 4px 0; background: var(--tag-bg); color: var(--text-muted); }
+:is(.input-with-action, .input-with-unit, .job-exclude-input) { border-radius: 4px; }
+:is(.input-with-action, .input-with-unit, .job-exclude-input):has(> .ui-input:focus-visible) { outline: 2px solid var(--active-color); outline-offset: 2px; }
+:is(.input-with-action, .input-with-unit, .job-exclude-input) > .ui-input:focus-visible { outline: none; }
+:is(.input-with-action, .job-exclude-input) > .ui-button:focus-visible { outline-offset: -3px; }
 .segmented-controls { display: flex; width: 100%; }
 .segmented-controls > .ui-button { flex: 1; border-radius: 0; }
 .segmented-controls > .ui-button:first-child { border-radius: 4px 0 0 4px; }

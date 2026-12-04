@@ -28,7 +28,7 @@ func LocalBrowse(path string) (map[string]any, error) {
 	}
 	entries, err := os.ReadDir(current)
 	if err != nil {
-		return nil, fail("local browse path is not accessible")
+		return nil, fail("local_browse_inaccessible")
 	}
 	directories := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
@@ -36,7 +36,7 @@ func LocalBrowse(path string) (map[string]any, error) {
 			continue
 		}
 		child := filepath.Join(current, entry.Name())
-		if err := boundary.Check(child, true); err != nil {
+		if err := boundary.Check(child, false); err != nil {
 			continue
 		}
 		directories = append(directories, map[string]any{"name": entry.Name(), "path": child})
@@ -50,6 +50,7 @@ func LocalBrowse(path string) (map[string]any, error) {
 		"parent":      parent,
 		"roots":       filesystemRoots(boundary),
 		"directories": directories,
+		"canSelect":   boundary.Check(current, true) == nil,
 	}, nil
 }
 
@@ -58,30 +59,30 @@ func browsePath(path string, boundary *storage.Boundary) (string, error) {
 	if path == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
-			return "", fail("local browse path is not accessible")
+			return "", fail("local_browse_inaccessible")
 		}
 		path = cwd
 		for {
-			if err := boundary.Check(storage.CanonicalPath(path), true); err == nil {
+			if err := boundary.Check(path, false); err == nil {
 				break
 			}
 			up := filepath.Dir(path)
 			if up == path {
-				return "", fail("local browse path is protected")
+				return "", fail("local_path_protected")
 			}
 			path = up
 		}
 	}
 	if strings.Contains(path, "\x00") || !filepath.IsAbs(path) {
-		return "", fail("local browse path must be absolute")
+		return "", fail("local_browse_absolute")
 	}
 	current := storage.CanonicalPath(path)
-	if err := boundary.Check(current, true); err != nil {
-		return "", fail("local browse path is protected")
+	if err := boundary.Check(current, false); err != nil {
+		return "", fail("local_path_protected")
 	}
 	info, err := os.Lstat(current)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return "", fail("local browse path must be an existing directory")
+		return "", fail("local_browse_directory")
 	}
 	return current, nil
 }
@@ -107,7 +108,7 @@ func filesystemRoots(boundary *storage.Boundary) []map[string]any {
 	roots := make([]map[string]any, 0, len(candidates))
 	for _, candidate := range candidates {
 		path := storage.CanonicalPath(candidate[1])
-		if err := boundary.Check(path, true); err != nil {
+		if err := boundary.Check(path, false); err != nil {
 			continue
 		}
 		info, err := os.Lstat(path)

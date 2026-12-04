@@ -51,7 +51,7 @@ export const storageGet = (engineId: number, signal?: AbortSignal) =>
   request(opt("/storage", "get", { params: { engineId }, signal }));
 
 export const storageLocalBrowse = (path?: string, signal?: AbortSignal) =>
-  request(opt("/storage", "get", { params: { action: "localBrowse", ...(path ? { path } : {}) }, signal }));
+  request(opt("/storage", "get", { params: { action: "localBrowse", ...(path ? { path } : {}) }, signal, reportBusinessError: false }));
 
 export const storageSmbDiscover = (signal?: AbortSignal) =>
   request(opt("/storage", "get", { params: { action: "smbDiscover" }, signal }));

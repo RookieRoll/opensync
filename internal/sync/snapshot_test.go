@@ -2,12 +2,83 @@ package sync
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"opensync/internal/engine"
+	"opensync/internal/storage"
 )
 
 func timeAt(seconds int64) time.Time { return time.Unix(seconds, 0) }
+
+func TestOpenListUpgradeKeepsUnchangedFilesOutOfTheCopyPlan(t *testing.T) {
+	const unchangedTime = "2026-01-03T10:00:00Z"
+	const updatedTime = "2026-01-10T10:00:00Z"
+	const unchanged = `{"name":"unchanged.mp3","size":123,"modified":"` + unchangedTime + `"}`
+	const updated = `{"name":"updated.mp3","size":123,"modified":"` + updatedTime + `"}`
+	const added = `{"name":"added.mp3","size":456}`
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/me", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"code":200,"data":{"username":"tester"}}`)
+	})
+	mux.HandleFunc("/api/fs/list", func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Path string }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		switch request.Path {
+		case "/src/":
+			_, _ = io.WriteString(w, `{"code":200,"data":{"total":3,"content":[`+unchanged+`,`+updated+`,`+added+`]}}`)
+		case "/dst/":
+			_, _ = io.WriteString(w, `{"code":200,"data":{"total":2,"content":[`+unchanged+`,`+updated+`]}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	client, err := engine.New(t.Context(), engine.Engine{ID: 2, URL: server.URL, Token: "test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The upgrade changed the prefix of the stored marker, leaving its digest intact.
+	migrated := "openlist:" + strings.TrimPrefix(storage.FileFingerprint("alist", "", unchangedTime), "alist:")
+	snapshot := Snapshot{Initialized: true, Entries: []Entry{
+		{Path: "unchanged.mp3", Size: number(123), Fingerprint: migrated},
+		{Path: "updated.mp3", Size: number(123), Fingerprint: migrated},
+	}}
+	for name, sourceMode := range map[string]int{"full": 0, "incremental": 1} {
+		t.Run(name, func(t *testing.T) {
+			runner, _ := testRunner(t, client, Job{
+				SrcPath: "/src", DstPaths: []string{"/dst"}, Method: MethodAddOnly,
+				SourceMode: sourceMode, UseCacheS: true, UseCacheT: true,
+			})
+			state := runner.newRun(Task{Snapshot: func() (Snapshot, error) { return snapshot, nil }})
+			if err := state.plan(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			var names []string
+			for _, item := range state.pending {
+				names = append(names, item.name)
+			}
+			slices.Sort(names)
+			if !slices.Equal(names, []string{"added.mp3", "updated.mp3"}) {
+				t.Fatalf("queued copies = %v, want only the added and changed files", names)
+			}
+			if got, want := state.sourceSnapshot["unchanged.mp3"].Fingerprint, storage.FileFingerprint("openlist", "", unchangedTime); got != want {
+				t.Fatalf("new source marker = %q, want %q", got, want)
+			}
+		})
+	}
+}
 
 // TestIncrementalRunDiffersAgainstSnapshot is the second-run path: the committed
 // source view drives the plan, so an unchanged file is not copied again, a new

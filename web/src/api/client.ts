@@ -12,6 +12,8 @@ export interface Envelope<T = any> {
 export interface RequestOptions extends AxiosRequestConfig {
   /** Skip the delayed global loading mask (the frozen app's "isMask: false"). */
   mask?: boolean;
+  /** Let a caller display business errors next to its controls. */
+  reportBusinessError?: boolean;
 }
 
 type Listener = (message: string) => void;
@@ -90,11 +92,9 @@ function isBusinessJson(contentType: string) {
       sessionExpiredListeners.forEach((listener) => listener(msg));
       throw new ApiError(msg, code);
     }
-    if (code === 500) {
+    if (config.reportBusinessError !== false) {
       requestErrorListeners.forEach((listener) => listener(msg));
-      throw new ApiError(msg, code);
     }
-    requestErrorListeners.forEach((listener) => listener(msg));
     throw new ApiError(msg, code);
   },
   (error) => {
