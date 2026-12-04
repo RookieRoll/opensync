@@ -1,10 +1,10 @@
 import { Icon as Iconify } from "@iconify/react";
 import monitor from "@iconify-icons/ep/data-analysis";
 import folder from "@iconify-icons/ep/folder-opened";
-import bell from "@iconify-icons/ep/bell-filled";
+import bell from "@iconify-icons/ep/bell";
 import setting from "@iconify-icons/ep/setting";
 import plus from "@iconify-icons/ep/plus";
-import play from "@iconify-icons/ep/caret-right";
+import play from "@iconify-icons/ep/video-play";
 import check from "@iconify-icons/ep/circle-check";
 import stop from "@iconify-icons/ep/circle-close";
 import link from "@iconify-icons/ep/link";
@@ -33,8 +33,9 @@ import aim from "@iconify-icons/ep/aim";
 import clock from "@iconify-icons/ep/clock";
 import key from "@iconify-icons/ep/key";
 import upload from "@iconify-icons/ep/upload-filled";
+import pointer from "@iconify-icons/ep/pointer";
 
-const icons = { monitor, folder, folderAdd, search, bell, setting, plus, play, check, stop, link, refresh, up, down, back, view, edit, remove, user, fold, expand, sunny, moon, close, lock, operation, expandRows, chevron, zoomIn, zoomOut, aim, clock, key, upload };
+const icons = { monitor, folder, folderAdd, search, bell, setting, plus, play, check, stop, link, refresh, up, down, back, view, edit, remove, user, fold, expand, sunny, moon, close, lock, operation, expandRows, chevron, zoomIn, zoomOut, aim, clock, key, upload, pointer };
 export type IconName = keyof typeof icons;
 
 // Bundle the original Element icon data so rendering never needs an icon API.

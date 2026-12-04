@@ -21,7 +21,7 @@ var ErrEmptyButUsed = errors.New("database has business data but no administrato
 var recoveryTables = []string{
 	"job_dispatch", "job_link_target", "job_link", "job_group", "job_source_snapshot",
 	"job_source_snapshot_meta", "storage_directory_cache", "storage_mount", "notify",
-	"job_task_item", "job_task", "job", "alist_list", "api_key", "execution_api_key", "user_list",
+	"job_task_item", "job_task", "job", "openlist_list", "api_key", "execution_api_key", "user_list",
 }
 
 // businessTables are checked before the recovery delete; any row blocks it.
@@ -50,7 +50,20 @@ func Migrate(db *sql.DB, configuredPassword, defaultPassword string, hashPasswor
 	if err != nil {
 		return "", err
 	}
+	var version int
 	if userTableExists {
+		version, err = readSQLVersion(tx)
+		if err != nil {
+			return "", err
+		}
+		if version > CurrentVersion {
+			return "", fmt.Errorf("%w (database sqlVersion=%d, build=%d)", ErrNewerSchema, version, CurrentVersion)
+		}
+		if version < 260719 {
+			if err = migrateOpenListNames(tx); err != nil {
+				return "", fmt.Errorf("migrate OpenList names: %w", err)
+			}
+		}
 		var userCount int
 		if err = tx.QueryRow("select count(*) from user_list").Scan(&userCount); err != nil {
 			return "", err
@@ -85,14 +98,6 @@ func Migrate(db *sql.DB, configuredPassword, defaultPassword string, hashPasswor
 		}
 		createdPassword = password
 	} else {
-		var version int
-		version, err = readSQLVersion(tx)
-		if err != nil {
-			return "", err
-		}
-		if version > CurrentVersion {
-			return "", fmt.Errorf("%w (database sqlVersion=%d, build=%d)", ErrNewerSchema, version, CurrentVersion)
-		}
 		if version < CurrentVersion {
 			if err = applySteps(tx, version, versionedUpgrades); err != nil {
 				return "", err
@@ -137,11 +142,11 @@ func recoverEmptyDatabase(tx *sql.Tx) error {
 			return ErrEmptyButUsed
 		}
 	}
-	if rows, err := tableRowCount(tx, "alist_list"); err != nil {
+	if rows, err := tableRowCount(tx, "openlist_list"); err != nil {
 		return err
 	} else if rows > 0 {
 		var external int
-		if err := tx.QueryRow("select count(*) from alist_list where url <> 'taosync://internal'").Scan(&external); err != nil {
+		if err := tx.QueryRow("select count(*) from openlist_list where url <> 'taosync://internal'").Scan(&external); err != nil {
 			return err
 		}
 		if external > 0 {
@@ -243,7 +248,7 @@ func runStep(tx *sql.Tx, item step) error {
 // implementation does after every migration.
 func ensureBuiltinEngine(tx *sql.Tx) error {
 	var id int64
-	err := tx.QueryRow("select id from alist_list where systemKey='taosync' limit 1").Scan(&id)
+	err := tx.QueryRow("select id from openlist_list where systemKey='taosync' limit 1").Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err = tx.Exec(builtinEngineInsert)
 		return err
@@ -251,7 +256,7 @@ func ensureBuiltinEngine(tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec("update alist_list set userName='opensync', url='taosync://internal', " +
+	_, err = tx.Exec("update openlist_list set userName='opensync', url='taosync://internal', " +
 		"engineType='taosync', protected=1 where systemKey='taosync'")
 	return err
 }

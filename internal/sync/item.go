@@ -28,19 +28,19 @@ const (
 
 // Item is one job_task_item row: one file, one directory or one deletion.
 type Item struct {
-	ID          int64
-	TaskID      int64
-	SrcPath     *string
-	DstPath     *string
-	IsPath      bool
-	FileName    *string
-	FileSize    *int64
-	Type        int
-	AlistTaskID *string
-	Status      int
-	Progress    float64
-	RapidUpload bool
-	ErrMsg      *string
+	ID             int64
+	TaskID         int64
+	SrcPath        *string
+	DstPath        *string
+	IsPath         bool
+	FileName       *string
+	FileSize       *int64
+	Type           int
+	OpenListTaskID *string
+	Status         int
+	Progress       float64
+	RapidUpload    bool
+	ErrMsg         *string
 	// Reason is the typed failure a reader translates; it is stored in the
 	// retryReason column as JSON so the message stays localizable.
 	Reason     *Error

@@ -79,7 +79,7 @@ func newFixture(t *testing.T, runner *fakeRunner) *fixture {
 func (f *fixture) seedJob(t *testing.T, mutate func(map[string]any)) repository.Job {
 	t.Helper()
 	values := map[string]any{
-		"enable": int64(1), "srcPath": "/src/", "dstPath": "/dst/", "alistId": int64(1),
+		"enable": int64(1), "srcPath": "/src/", "dstPath": "/dst/", "openlistId": int64(1),
 		"useCacheT": int64(0), "scanIntervalT": int64(0), "useCacheS": int64(0), "scanIntervalS": int64(0),
 		"method": int64(1), "sourceMode": int64(0), "interval": int64(60), "isCron": int64(0),
 		"remark": "job", "year": nil, "month": nil, "day": nil, "week": nil, "day_of_week": nil,
@@ -589,7 +589,7 @@ func TestCronJobLifecycleAndInvalidEdit(t *testing.T) {
 	f.clock.Set(at)
 	service := jobs.New(f.store, f.registry)
 	payload := map[string]any{
-		"srcPath": "/src/", "dstPath": "/dst/", "alistId": int64(1),
+		"srcPath": "/src/", "dstPath": "/dst/", "openlistId": int64(1),
 		"isCron": int64(1), "minute": "*/15", "day_of_week": "mon-fri",
 		"end_date": "2025-01-06T10:30:00Z",
 	}

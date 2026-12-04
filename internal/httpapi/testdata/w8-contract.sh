@@ -21,8 +21,8 @@ echo "## GET /svr/storage?engineId=1"
 $C "$B/svr/storage?engineId=1"; echo
 echo "## GET /svr/storage?types=1"
 $C "$B/svr/storage?types=1"; echo
-echo "## GET /svr/alist"
-$C "$B/svr/alist"; echo
+echo "## GET /svr/openlist"
+$C "$B/svr/openlist"; echo
 echo "## GET /svr/notify"
 $C "$B/svr/notify"; echo
 echo "## GET /svr/settings/update"

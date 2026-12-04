@@ -22,10 +22,10 @@ type HTTPSController interface {
 
 // TLS errors carry locale keys, never uploaded key material.
 var (
-	ErrHTTPSInvalidPair   = errors.New("https_invalid_pair")
-	ErrHTTPSInvalidPort   = errors.New("https_invalid_port")
-	ErrHTTPSPortBusy      = errors.New("https_port_unavailable")
-	ErrHTTPSStorage       = errors.New("https_storage_error")
+	ErrHTTPSInvalidPair = errors.New("https_invalid_pair")
+	ErrHTTPSInvalidPort = errors.New("https_invalid_port")
+	ErrHTTPSPortBusy    = errors.New("https_port_unavailable")
+	ErrHTTPSStorage     = errors.New("https_storage_error")
 )
 
 const (
@@ -36,9 +36,9 @@ const (
 
 // HTTPSListener is the concrete controller.
 type HTTPSListener struct {
-	mu        sync.Mutex
-	Path      string
-	HTTPPort  int
+	mu          sync.Mutex
+	Path        string
+	HTTPPort    int
 	DefaultPort int
 	// Listen starts a TLS server on port; supplied by the assembler so tests can
 	// substitute a fake.

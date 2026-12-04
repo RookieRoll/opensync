@@ -41,6 +41,7 @@ network:
   notFound: 访问资源不存在
   unknown: 系统未知错误，请反馈给管理员
 login:
+  subtitle: 登录 opensync，管理你的同步作业。
   title: 密码登录
   loginBtn: 登录
   userName: 请输入用户名
@@ -343,6 +344,22 @@ current:
   other: 其他
   abortConfirm: 中止任务不影响已完成的同步项，进行中或等待中的同步项将被取消，确定吗？
   abortSent: 中止指令已发送，请等待中止完成
+taskFiles:
+  loadFailed: 文件列表加载失败，请点击刷新重试
+  title: 本次任务文件
+  all: 全部
+  progress: 传输进度
+  paths: 源路径 / 目标路径
+  source: 源
+  target: 目标
+  search: 搜索文件名或路径
+  filter: 文件状态筛选
+  selectTask: 选择执行记录
+  live: 进行中的文件优先，状态自动更新
+  recorded: 已记录的文件与目录
+  refresh: 刷新文件列表
+  empty: 暂无符合条件的文件或目录
+  fullDetails: 完整明细与失败重试
 taskDetail:
   instantUpload: 秒传
   processedFiles: "成功处理 {count} 个文件"
@@ -383,12 +400,12 @@ engine:
   empty: 暂无引擎，请新增
   add: 新增
   edit: 编辑
-  alist: AList
+  openlist: OpenList
   internal: 内置引擎
   directoryCount: "{count} 个目录"
   directoryManagement: 目录管理
   directoryManagementTitle: "{name} 目录管理"
-  addAlist: 添加 AList 引擎
+  addOpenList: 添加 OpenList 引擎
   addDirectory: 添加目录
   editDirectory: 编辑目录
   directoryEmpty: 暂无目录，请添加第一个目录
@@ -486,10 +503,10 @@ engine:
   remark: 备注
   remarkPlaceholder: 备注方便你标识引擎，非必填
   token: 令牌
-  tokenPlaceholderAdd: 请输入令牌，请到 AList 管理 - 设置 - 其他中复制，保存后不要重置令牌
+  tokenPlaceholderAdd: 请输入令牌，请到 OpenList 管理 - 设置 - 其他中复制，保存后不要重置令牌
   tokenPlaceholderEdit: 请输入令牌，留空表示不修改
   addressRule: 请输入地址
-  tokenRule: 请输入令牌，请到 AList 管理 - 设置 - 其他中复制，保存后不要重置令牌否则令牌失效
+  tokenRule: 请输入令牌，请到 OpenList 管理 - 设置 - 其他中复制，保存后不要重置令牌否则令牌失效
   deleteConfirm: 操作不可逆，将永久删除该引擎，请确认没有作业使用该引擎，否则会导致错误，仍要删除吗？
 notify:
   onlyFailed: 仅失败通知
@@ -702,3 +719,43 @@ a11y:
   expandAside: 展开侧栏
   collapseAside: 收起侧栏
   notImplemented: 未实现，当前版本不可用
+design:
+  nameSchedule: 名称 / 调用方式
+  everyMinutes: 每 {count} 分钟
+  execute: 执行
+  jobStatusFilter: 作业状态筛选
+  allJobs: 全部作业
+  enabledJobs: 已启用
+  disabledJobs: 已禁用
+  searchJobs: 搜索作业名称
+  enginesTitle: 引擎管理
+  enginesHint: 管理文件访问引擎及挂载的目录
+  storageDrivers: 本地目录、SMB、FTP、SFTP 和加密目录
+  notificationsTitle: 通知配置
+  notificationsHint: 在同步完成或失败时接收通知
+  allResults: 同步完成或失败时通知
+  settingsHint: 管理同步任务的全局行为
+  runAgain: 再次执行
+  taskProgress: 任务进度
+  executionHistory: 执行记录
+  historyHint: 文件列表展示当前选中的任务
+  runtimeDetails: 更多运行信息
+  fileName: 文件名
+  fileSize: 大小
+  successFiles: 已成功
+  executionDuration: 执行耗时
+  stopped: 已中止
+  finished: 已结束
+  saveSettings: 保存配置
+  backJobs: 返回作业列表
+  addNotification: 新增通知
+  notificationsEmpty: 暂无通知，添加第一项配置
+  syncSchedule: 同步与调度
+  advancedSettings: 高级设置
+  saveJob: 保存作业
+  fileStatistics: 文件统计
+  fileRules: 文件大小过滤 / 排除规则
+  noRules: 无
+  scheduleActions: 调度操作
+  manualScheduleHint: 仅手动作业不参与定时调度
+  deleteJob: 删除作业

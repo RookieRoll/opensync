@@ -35,7 +35,7 @@ function pushToast(variant: ToastVariant, message: string, title?: string) {
 }
 
 export const message = {
-  success: (text: string) => pushToast("success", text),
+  success: (text?: string) => pushToast("success", text || t("common.success")),
   error: (text: string) => pushToast("error", text),
   warning: (text: string) => pushToast("warning", text),
   info: (text: string) => pushToast("info", text),

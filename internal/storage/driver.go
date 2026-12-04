@@ -84,7 +84,7 @@ func (e Entry) Copy() Entry {
 	return out
 }
 
-// SizeOrZero is the plain size used by AList-shaped responses.
+// SizeOrZero is the plain size used by OpenList-shaped responses.
 func (e Entry) SizeOrZero() int64 {
 	if e.Size == nil {
 		return 0

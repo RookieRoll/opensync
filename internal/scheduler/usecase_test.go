@@ -216,7 +216,7 @@ func TestJobLifecycle(t *testing.T) {
 	svc := jobs.New(store, registry)
 
 	created, err := svc.AddJob(map[string]any{
-		"srcPath": "/src/", "dstPath": "/dst/", "alistId": int64(1), "method": int64(1),
+		"srcPath": "/src/", "dstPath": "/dst/", "openlistId": int64(1), "method": int64(1),
 		"interval": int64(30), "isCron": int64(0), "enable": int64(1), "sourceMode": int64(0), "remark": "first",
 	})
 	if err != nil {
@@ -224,9 +224,9 @@ func TestJobLifecycle(t *testing.T) {
 	}
 	jobID := created["id"].(int64)
 
-	// A duplicate (srcPath,dstPath,alistId) is rejected with same_exists.
+	// A duplicate (srcPath,dstPath,openlistId) is rejected with same_exists.
 	if _, err := svc.AddJob(map[string]any{
-		"srcPath": "/src/", "dstPath": "/dst/", "alistId": int64(1), "method": int64(1),
+		"srcPath": "/src/", "dstPath": "/dst/", "openlistId": int64(1), "method": int64(1),
 		"interval": int64(30), "isCron": int64(0), "enable": int64(1), "sourceMode": int64(0),
 	}); err == nil {
 		t.Fatal("a duplicate job was accepted")
@@ -258,7 +258,7 @@ func TestJobLifecycle(t *testing.T) {
 
 	// Editing keeps the id and applies the new interval.
 	edited, err := svc.EditJob(map[string]any{
-		"id": jobID, "srcPath": "/src/", "dstPath": "/dst/", "alistId": int64(1),
+		"id": jobID, "srcPath": "/src/", "dstPath": "/dst/", "openlistId": int64(1),
 		"method": int64(1), "interval": int64(45), "isCron": int64(0), "enable": int64(1), "remark": "edited", "sourceMode": int64(0),
 	})
 	if err != nil {
@@ -298,7 +298,7 @@ func TestManualOnlyJobRefusesPause(t *testing.T) {
 	registry := newScheduler(t, store)
 	svc := jobs.New(store, registry)
 	created, err := svc.AddJob(map[string]any{
-		"srcPath": "/m/", "dstPath": "/n/", "alistId": int64(1), "method": int64(0),
+		"srcPath": "/m/", "dstPath": "/n/", "openlistId": int64(1), "method": int64(0),
 		"isCron": int64(2), "enable": int64(1), "sourceMode": int64(0),
 	})
 	if err != nil {
@@ -317,7 +317,7 @@ func TestGroupCrud(t *testing.T) {
 	groups := jobs.NewGroups(store, registry)
 
 	job, err := svc.AddJob(map[string]any{
-		"srcPath": "/g/", "dstPath": "/h/", "alistId": int64(1), "method": int64(1),
+		"srcPath": "/g/", "dstPath": "/h/", "openlistId": int64(1), "method": int64(1),
 		"interval": int64(30), "isCron": int64(0), "enable": int64(1), "sourceMode": int64(0),
 	})
 	if err != nil {
@@ -377,14 +377,14 @@ func TestLinkRules(t *testing.T) {
 	links := jobs.NewLinks(store)
 
 	first, err := svc.AddJob(map[string]any{
-		"srcPath": "/l1/", "dstPath": "/r1/", "alistId": int64(1), "method": int64(1),
+		"srcPath": "/l1/", "dstPath": "/r1/", "openlistId": int64(1), "method": int64(1),
 		"interval": int64(30), "isCron": int64(0), "enable": int64(1), "sourceMode": int64(0),
 	})
 	if err != nil {
 		t.Fatalf("add job: %v", err)
 	}
 	second, err := svc.AddJob(map[string]any{
-		"srcPath": "/l2/", "dstPath": "/r2/", "alistId": int64(1), "method": int64(1),
+		"srcPath": "/l2/", "dstPath": "/r2/", "openlistId": int64(1), "method": int64(1),
 		"interval": int64(30), "isCron": int64(0), "enable": int64(1), "sourceMode": int64(0),
 	})
 	if err != nil {
@@ -410,8 +410,7 @@ func TestLinkRules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create link: %v", err)
 	}
-	if _, err := links.Create(map[string]any{"source": b, "targets": []any{a}, "condition": "success", "minutes": 0});
-		!isKey(err, "link_cycle") {
+	if _, err := links.Create(map[string]any{"source": b, "targets": []any{a}, "condition": "success", "minutes": 0}); !isKey(err, "link_cycle") {
 		t.Fatalf("cycle = %v", err)
 	}
 

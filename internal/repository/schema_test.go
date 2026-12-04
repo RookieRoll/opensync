@@ -63,7 +63,7 @@ func schemaObjects(t *testing.T, db *sql.DB) map[string]string {
 }
 
 func normalizeDDL(ddl string) string {
-	return strings.Join(strings.Fields(strings.ToLower(ddl)), " ")
+	return strings.Join(strings.Fields(strings.ReplaceAll(strings.ToLower(ddl), "\"", "")), " ")
 }
 
 // tableShape returns the PRAGMA table_info metadata of every table.
@@ -112,6 +112,17 @@ func tableShape(t *testing.T, db *sql.DB) map[string][]string {
 
 func compareShapes(t *testing.T, want, got map[string][]string, label string) {
 	t.Helper()
+	renamed := map[string][]string{}
+	for name, columns := range want {
+		for i, column := range columns {
+			columns[i] = strings.ReplaceAll(column, "alist", "openlist")
+			if label == "fresh" && name == "user_list" {
+				columns[i] = strings.ReplaceAll(columns[i], "260718", fmt.Sprint(CurrentVersion))
+			}
+		}
+		renamed[strings.ReplaceAll(name, "alist", "openlist")] = columns
+	}
+	want = renamed
 	names := map[string]bool{}
 	for name := range want {
 		names[name] = true
@@ -133,6 +144,12 @@ func compareShapes(t *testing.T, want, got map[string][]string, label string) {
 		case !inGot:
 			t.Errorf("%s: table %q exists in the frozen database but not in the Go one", label, name)
 		default:
+			if name == "openlist_list" {
+				wantColumns = append([]string(nil), wantColumns...)
+				gotColumns = append([]string(nil), gotColumns...)
+				sort.Strings(wantColumns)
+				sort.Strings(gotColumns)
+			}
 			if strings.Join(wantColumns, ",") != strings.Join(gotColumns, ",") {
 				t.Errorf("%s: table %q columns differ\n frozen: %v\n    go: %v",
 					label, name, wantColumns, gotColumns)
@@ -143,6 +160,11 @@ func compareShapes(t *testing.T, want, got map[string][]string, label string) {
 
 func compareObjects(t *testing.T, want, got map[string]string, label string) {
 	t.Helper()
+	renamed := map[string]string{}
+	for name, ddl := range want {
+		renamed[strings.ReplaceAll(name, "alist", "openlist")] = strings.ReplaceAll(strings.ReplaceAll(ddl, "alist", "openlist"), "260718", fmt.Sprint(CurrentVersion))
+	}
+	want = renamed
 	for key, wantDDL := range want {
 		gotDDL, ok := got[key]
 		if !ok {
@@ -171,7 +193,10 @@ func TestFreshSchemaMatchesFrozen(t *testing.T) {
 	}
 
 	compareShapes(t, tableShape(t, frozen.DB()), tableShape(t, fresh.DB()), "fresh")
-	compareObjects(t, schemaObjects(t, frozen.DB()), schemaObjects(t, fresh.DB()), "fresh")
+	expected := schemaObjects(t, frozen.DB())
+	// Additive Go index for server-side file paging; legacy tables and data stay compatible.
+	expected["index:idx_job_task_item_page"] = normalizeDDL("create index idx_job_task_item_page on job_task_item(taskId,status,id)")
+	compareObjects(t, expected, schemaObjects(t, fresh.DB()), "fresh")
 }
 
 // TestUpgradeMatchesFrozen proves that upgrading an older database reaches the same

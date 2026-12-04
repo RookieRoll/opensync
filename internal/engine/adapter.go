@@ -21,7 +21,7 @@ func newOpenListAdapter(client *openlist.Client) Client {
 
 func (a *openlistAdapter) User() string { return a.client.User }
 
-func (a *openlistAdapter) AlistID() int64 { return a.client.AlistID }
+func (a *openlistAdapter) OpenListID() int64 { return a.client.OpenListID }
 
 func (a *openlistAdapter) FileListDetail(ctx context.Context, path string, useCache int, scanInterval time.Duration, spec openlist.Matcher, rootPath string) (map[string]openlist.Detail, error) {
 	return a.client.FileListDetail(ctx, path, useCache, scanInterval, spec, rootPath)

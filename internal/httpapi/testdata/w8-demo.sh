@@ -16,22 +16,22 @@ for i in $(seq 1 60); do curl -s -o /dev/null "$B/" && break; sleep 1; done
 C="curl -s -b $W/c -c $W/c"
 echo "### login"
 $C -X POST "$B/svr/noAuth/login" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"userName":"admin","passwd":"Test-Passw0rd"}'; echo
-echo "### alist list (built-in only)"
-$C "$B/svr/alist"; echo
-echo "### alist add (validates the token through the peer's /api/me)"
-$C -X POST "$B/svr/alist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d "{\"url\":\"$OPENLIST\",\"token\":\"t0ken\",\"remark\":\"peer\"}"; echo
-echo "### alist list again"
-$C "$B/svr/alist"; echo
-echo "### alist add against a dead address (failure path)"
-$C -X POST "$B/svr/alist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"url":"http://127.0.0.1:1","token":"x"}'; echo
-echo "### alist browse"
-$C "$B/svr/alist?alistId=2&path=/"; echo
-echo "### alist update (address change without token)"
-$C -X PUT "$B/svr/alist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"id":2,"url":"http://127.0.0.1:2","remark":"peer"}'; echo
-echo "### alist update (rename)"
-$C -X PUT "$B/svr/alist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d "{\"id\":2,\"url\":\"$OPENLIST\",\"remark\":\"peer-2\"}"; echo
-echo "### alist delete built-in (protected)"
-$C -X DELETE "$B/svr/alist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"id":1}'; echo
+echo "### openlist list (built-in only)"
+$C "$B/svr/openlist"; echo
+echo "### openlist add (validates the token through the peer's /api/me)"
+$C -X POST "$B/svr/openlist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d "{\"url\":\"$OPENLIST\",\"token\":\"t0ken\",\"remark\":\"peer\"}"; echo
+echo "### openlist list again"
+$C "$B/svr/openlist"; echo
+echo "### openlist add against a dead address (failure path)"
+$C -X POST "$B/svr/openlist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"url":"http://127.0.0.1:1","token":"x"}'; echo
+echo "### openlist browse"
+$C "$B/svr/openlist?openlistId=2&path=/"; echo
+echo "### openlist update (address change without token)"
+$C -X PUT "$B/svr/openlist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"id":2,"url":"http://127.0.0.1:2","remark":"peer"}'; echo
+echo "### openlist update (rename)"
+$C -X PUT "$B/svr/openlist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d "{\"id\":2,\"url\":\"$OPENLIST\",\"remark\":\"peer-2\"}"; echo
+echo "### openlist delete built-in (protected)"
+$C -X DELETE "$B/svr/openlist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"id":1}'; echo
 echo "### storage types"
 $C "$B/svr/storage?types=1"; echo
 echo "### storage unknown action"
@@ -63,8 +63,8 @@ echo "### update upload without the update headers"
 $C -X POST "$B/svr/settings/update/upload" -H 'Content-Type: application/json' -H 'X-TaoSync-Update: 1' -d '{}' -w ' HTTP=%{http_code}'; echo
 echo "### storage delete"
 $C -X DELETE "$B/svr/storage" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"id":1}'; echo
-echo "### alist delete peer"
-$C -X DELETE "$B/svr/alist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"id":2}'; echo
+echo "### openlist delete peer"
+$C -X DELETE "$B/svr/openlist" -H 'Content-Type: application/json' -H 'Accept-Language: en' -d '{"id":2}'; echo
 echo "### peer log"
 cat "$W/peers.txt"
 kill $SRV $PEER 2>/dev/null

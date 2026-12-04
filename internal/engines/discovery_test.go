@@ -20,13 +20,13 @@ type discoveryStore struct {
 }
 
 func (s *discoveryStore) QueryRows(query string, args ...any) ([]map[string]any, error) {
-	if strings.Contains(query, "from alist_list") {
+	if strings.Contains(query, "from openlist_list") {
 		return []map[string]any{s.row}, nil
 	}
 	return nil, nil
 }
 
-func (s *discoveryStore) Exec(string, ...any) (int64, error)  { return 1, nil }
+func (s *discoveryStore) Exec(string, ...any) (int64, error)   { return 1, nil }
 func (s *discoveryStore) Insert(string, ...any) (int64, error) { return 1, nil }
 
 // discoveryPeer serves one small tree: a directory in the root, a directory
@@ -85,7 +85,7 @@ func TestDirectoryDiscoveryWalksNestedDirectories(t *testing.T) {
 
 	store := &discoveryStore{row: map[string]any{
 		"id": int64(7), "remark": "peer", "url": server.URL, "userName": "tester",
-		"token": "t0ken", "engineType": "alist", "systemKey": nil, "protected": int64(0),
+		"token": "t0ken", "engineType": "openlist", "systemKey": nil, "protected": int64(0),
 		"createTime": int64(0), "copyConcurrency": int64(5),
 	}}
 	service := New(store, "app-secret")

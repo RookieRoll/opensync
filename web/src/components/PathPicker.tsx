@@ -5,9 +5,9 @@ import { t } from "@/i18n";
 
 interface Folder { label: string; path: string }
 
-export function PathPicker({ open, alistId, onClose, onSelect, physicalRoot = true, canCreate = true, listFolders, makeFolder, title }: {
+export function PathPicker({ open, openlistId, onClose, onSelect, physicalRoot = true, canCreate = true, listFolders, makeFolder, title }: {
   open: boolean;
-  alistId: number | null;
+  openlistId: number | null;
   onClose: () => void;
   onSelect: (path: string) => void;
   physicalRoot?: boolean;
@@ -32,8 +32,8 @@ export function PathPicker({ open, alistId, onClose, onSelect, physicalRoot = tr
     setLoading(current => new Set(current).add(path));
     setError("");
     try {
-      const folders = listFolders ? await listFolders(path) : alistId == null ? [] :
-        (await openListGetPath(alistId, path)).data.map((item: { path: string }) => ({ label: item.path, path: `${path}${item.path}/` }));
+      const folders = listFolders ? await listFolders(path) : openlistId == null ? [] :
+        (await openListGetPath(openlistId, path)).data.map((item: { path: string }) => ({ label: item.path, path: `${path}${item.path}/` }));
       if (ticket === generation.current) setChildren(current => ({ ...current, [path]: folders }));
     } catch (err) {
       if (ticket === generation.current) setError(String((err as Error).message));
@@ -52,7 +52,7 @@ export function PathPicker({ open, alistId, onClose, onSelect, physicalRoot = tr
     setCreateParent(null);
     void load("/");
     return () => { generation.current += 1; };
-  }, [open, alistId]);
+  }, [open, openlistId]);
 
   const toggle = (path: string) => {
     setExpanded(current => { const next = new Set(current); if (next.has(path)) next.delete(path); else next.add(path); return next; });
@@ -70,7 +70,7 @@ export function PathPicker({ open, alistId, onClose, onSelect, physicalRoot = tr
     try {
       const folder = makeFolder ? await makeFolder(createParent, name) : {
         label: name,
-        path: (await openListCreateDirectory(alistId!, createParent, name)).data,
+        path: (await openListCreateDirectory(openlistId!, createParent, name)).data,
       };
       await load(createParent);
       setExpanded(current => new Set(current).add(createParent));

@@ -134,4 +134,3 @@ func (w *recordingWriter) Write(data []byte) (int, error) {
 	w.body = append(w.body, data...)
 	return len(data), nil
 }
-

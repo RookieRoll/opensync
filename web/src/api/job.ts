@@ -29,21 +29,21 @@ export const updateJobLink = (data: Record<string, unknown>) => request(opt("/jo
 
 export const deleteJobLinkData = (data: Record<string, unknown>) => request(opt("/job/links", "delete", { data }));
 
-/* ---------- engines (wire name stays /alist + alistId) ---------- */
+/* ---------- OpenList engines ---------- */
 
-export const openListGet = (signal?: AbortSignal) => request(opt("/alist", "get", { signal }));
+export const openListGet = (signal?: AbortSignal) => request(opt("/openlist", "get", { signal }));
 
-export const openListGetPath = (alistId: number, path: string, signal?: AbortSignal) =>
-  request(opt("/alist", "get", { params: { alistId, path }, signal }));
+export const openListGetPath = (openlistId: number, path: string, signal?: AbortSignal) =>
+  request(opt("/openlist", "get", { params: { openlistId, path }, signal }));
 
-export const openListCreateDirectory = (alistId: number, parent: string, name: string) =>
-  request(opt("/alist", "post", { data: { action: "mkdir", alistId, parent, name } }));
+export const openListCreateDirectory = (openlistId: number, parent: string, name: string) =>
+  request(opt("/openlist", "post", { data: { action: "mkdir", openlistId, parent, name } }));
 
-export const openListPost = (data: Record<string, unknown>) => request(opt("/alist", "post", { data }));
+export const openListPost = (data: Record<string, unknown>) => request(opt("/openlist", "post", { data }));
 
-export const openListPut = (data: Record<string, unknown>) => request(opt("/alist", "put", { data }));
+export const openListPut = (data: Record<string, unknown>) => request(opt("/openlist", "put", { data }));
 
-export const openListDelete = (id: number) => request(opt("/alist", "delete", { data: { id } }));
+export const openListDelete = (id: number) => request(opt("/openlist", "delete", { data: { id } }));
 
 /* ---------- storage mounts ---------- */
 

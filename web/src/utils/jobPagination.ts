@@ -6,12 +6,12 @@ export const TASK_PAGE_SIZES = JOB_PAGE_SIZES;
 export const DEFAULT_TASK_PAGE_SIZE = DEFAULT_JOB_PAGE_SIZE;
 export const TASK_PAGE_SIZE_STORAGE_KEY = "taosync.task.pageSize";
 
-export const TASK_CURRENT_PAGE_SIZES = JOB_PAGE_SIZES;
-export const DEFAULT_TASK_CURRENT_PAGE_SIZE = DEFAULT_JOB_PAGE_SIZE;
+export const TASK_CURRENT_PAGE_SIZES = [50, 100];
+export const DEFAULT_TASK_CURRENT_PAGE_SIZE = 50;
 export const TASK_CURRENT_PAGE_SIZE_STORAGE_KEY = "taosync.taskCurrent.pageSize";
 
-export const TASK_DETAIL_PAGE_SIZES = JOB_PAGE_SIZES;
-export const DEFAULT_TASK_DETAIL_PAGE_SIZE = DEFAULT_JOB_PAGE_SIZE;
+export const TASK_DETAIL_PAGE_SIZES = [50, 100];
+export const DEFAULT_TASK_DETAIL_PAGE_SIZE = 50;
 export const TASK_DETAIL_PAGE_SIZE_STORAGE_KEY = "taosync.taskDetail.pageSize";
 
 function resolveStorage(storage = undefined) {

@@ -35,20 +35,20 @@ https_storage_error: 无法读写 HTTPS 配置，请检查数据目录权限。
 init_sql: 初始化数据库完成
 admin_password_generated: 已为 admin 生成随机密码：{}
 admin_password_configured: 已使用手动设定的密码。
-alist_not_found: 未找到 AList，可能已经被删除
+openlist_not_found: 未找到 OpenList，可能已经被删除
 del_job_course_error: 作业启动过程中报错，将自动删除作业，任务为 {}
 job_not_found: 未找到作业，可能已经被删除
 task_not_found: 未找到任务，可能已经被删除
 user_not_found: 用户不存在
-alist_connect_fail: AList 连接失败，请检查是否填写正确
-address_incorrect: AList 地址格式有误
+openlist_connect_fail: OpenList 连接失败，请检查是否填写正确
+address_incorrect: OpenList 地址格式有误
 code_not_200: 状态码非 200
-alist_un_auth: AList 鉴权失败，可能是令牌已失效
-alist_fail_code_reason: AList 返回 {} 错误，原因为：{}
+openlist_un_auth: OpenList 鉴权失败，可能是令牌已失效
+openlist_fail_code_reason: OpenList 返回 {} 错误，原因为：{}
 without_token: 地址改变时令牌必填
-add_alist_client_fail: 新增 AList 客户端时失败，原因为：{}
+add_openlist_client_fail: 新增 OpenList 客户端时失败，原因为：{}
 builtin_engine_protected: opensync 是内置引擎，不能编辑或删除
-task_may_delete: 任务未找到。可能是您手动到 AList 中删除了复制任务；或者 AList 因手动/异常崩溃被重启，导致任务记录丢失
+task_may_delete: 任务未找到。可能是您手动到 OpenList 中删除了复制任务；或者 OpenList 因手动/异常崩溃被重启，导致任务记录丢失
 task_info_retry: "查询复制任务状态失败（第 {}/{} 次），稍后重试：{}"
 task_timeout_abort: "任务 {} 执行超过 {} 小时，已按超时中止"
 copy_interrupted: 任务结束时该复制仍未确认完成，已停止跟踪，请在引擎中核对结果
@@ -144,7 +144,7 @@ local_path_protected: 此本地路径受保护，请选择程序目录以外的�
 update_wrong_arch: 架构错误，本系统架构为{system}，更新包架构为{package}，请上传正确架构的更新包
 update_already_running: 当前已在运行这个程序
 update_version_mismatch: 下载的文件与所选版本不一致，已中止更新
-alist_incomplete_directory_page: "目录分页结果不完整：{}（第 {} 页）"
+openlist_incomplete_directory_page: "目录分页结果不完整：{}（第 {} 页）"
 destination_paths_overlap: "同一作业中的目标目录不能互相包含。"
 move_target_hash_mismatch: "移动目标的已有内容哈希不匹配：{}。"
 local_scan_incomplete: "无法确认本地目录项：{}。"
@@ -152,7 +152,7 @@ crypt_name_too_long: "加密目录中的文件和文件夹名称最多支持 409
 crypt_name_record_invalid: "加密名称记录缺失、已损坏或与密钥不匹配。"
 crypt_path_busy: "该加密路径正在写入，请稍后重试。"
 crypt_name_conflict: "加密目录中已存在同名文件或文件夹。"
-alist_duplicate_directory_page: "目录分页结果重复：{}（第 {} 页）"
+openlist_duplicate_directory_page: "目录分页结果重复：{}（第 {} 页）"
 picker_mount_type_mismatch: "所选挂载与目录类型不符。"
 picker_invalid_parent: "请选择有效的父目录。"
 picker_smb_share_unavailable: "所选 SMB 共享不可用或无法访问。"

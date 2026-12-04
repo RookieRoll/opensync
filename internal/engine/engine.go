@@ -1,9 +1,4 @@
-// Package engine selects the remote client for one engine row.
-//
-// The persisted engine column keeps its historical spelling: engineType with
-// the default "alist" for an external OpenList instance, and "taosync" for the
-// built-in client that serves taosync://internal. The protected marker on the
-// built-in row is unchanged.
+// Package engine selects the OpenList or built-in client for an engine row.
 package engine
 
 import (
@@ -20,10 +15,10 @@ import (
 
 // Persisted engine types and the built-in URL.
 const (
-	EngineTypeAlist   = "alist"
-	EngineTypeTaosync = "taosync"
-	InternalURL       = "taosync://internal"
-	BuiltinUserName   = "opensync"
+	EngineTypeOpenList = "openlist"
+	EngineTypeTaosync  = "taosync"
+	InternalURL        = "taosync://internal"
+	BuiltinUserName    = "opensync"
 )
 
 // Copy concurrency bounds shared with the API layer.
@@ -52,7 +47,7 @@ type Engine struct {
 func (e Engine) Normalize() Engine {
 	out := e
 	if strings.TrimSpace(out.Type) == "" {
-		out.Type = EngineTypeAlist
+		out.Type = EngineTypeOpenList
 	}
 	if out.CopyConcurrency <= 0 {
 		out.CopyConcurrency = DefaultCopyConcurrency
@@ -89,10 +84,10 @@ type MountProvider interface {
 	Mounts(ctx context.Context, engineID int64) ([]Mount, error)
 }
 
-// Client is the AList-compatible surface both engines implement.
+// Client is the OpenList-compatible surface both engines implement.
 type Client interface {
 	User() string
-	AlistID() int64
+	OpenListID() int64
 	FileListDetail(ctx context.Context, path string, useCache int, scanInterval time.Duration, spec openlist.Matcher, rootPath string) (map[string]openlist.Detail, error)
 	FileList(ctx context.Context, path string, useCache int, scanInterval time.Duration, spec openlist.Matcher, rootPath string) (map[string]any, error)
 	FilePathList(ctx context.Context, path string) ([]openlist.PathRef, error)

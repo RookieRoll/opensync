@@ -194,10 +194,7 @@ body {
     color: #999;
 }
 
-@font-face {
-    font-family: "Digital Numbers";
-    src: url("../DigitalNumbers.ttf");
-}
+
 
 @media (max-width: 768px) {
     html,

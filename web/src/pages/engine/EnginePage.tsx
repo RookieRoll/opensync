@@ -319,9 +319,9 @@ export default function EnginePage() {
       {isTaoSync(engine) ? (
         <Button icon="folder" variant="primary" size="small" onClick={() => openMounts(engine)}>{t("engine.directoryManagement")}</Button>
       ) : <>
-        <Button icon="edit" variant="primary" size="small" onClick={() => setEngineForm({ id: engine.id, remark: engine.remark ?? "", url: engine.url ?? "", token: "" })}>{t("common.edit")}</Button>
+        <Button variant="text" size="small" onClick={() => setEngineForm({ id: engine.id, remark: engine.remark ?? "", url: engine.url ?? "", token: "" })}>{t("common.edit")}</Button>
         <Button icon="remove" variant="danger" size="small" onClick={() => removeEngine(engine)}>{t("common.delete")}</Button>
-        <Button icon="setting" size="small" aria-label={t("engine.copyConcurrency")} title={t("engine.copyConcurrency")} onClick={() => setConcurrency({ id: engine.id, value: engine.copyConcurrency ?? 5 })} />
+        <Button variant="text" size="small" onClick={() => setConcurrency({ id: engine.id, value: engine.copyConcurrency ?? 5 })}>{t("engine.copyConcurrency")}</Button>
       </>}
     </div>
   );
@@ -332,29 +332,31 @@ export default function EnginePage() {
   );
 
   return (
-    <div className="stack">
+    <div className="stack engines-workspace">
+      <div className="page-heading"><div><h1>{t("design.enginesTitle")}</h1><p>{t("design.enginesHint")}</p></div></div>
       <div className="engine-cards">
         {engines.map((engine) => (
           <article className={isTaoSync(engine) ? "engine-card engine-card--internal" : "engine-card"} key={engine.id}>
             <div className="engine-card__heading">
-              <img className="engine-logo" src={isTaoSync(engine) ? "/logo.png" : "/alist.svg"} width="60" height="60" alt="" />
+              {isTaoSync(engine) ? <img className="engine-logo" src="/logo.png" width="40" height="40" alt="" /> : <Icon name="link" />}
               <div className="engine-card__info">
-                <h2>{isTaoSync(engine) ? "opensync" : engine.userName || engine.remark || `#${engine.id}`}</h2>
-                {isTaoSync(engine) ? <div className="row engine-meta"><Tag variant="success">{t("engine.internal")}</Tag><span>{t("engine.directoryCount", { count: engine.directoryCount ?? 0 })}</span></div> : <div className="small muted">{engine.url}</div>}
+                <h2>{isTaoSync(engine) ? "opensync" : engine.remark || engine.userName || `#${engine.id}`}</h2>
+                {isTaoSync(engine) ? <Tag variant="success">{t("engine.internal")}</Tag> : <span className="small muted">{t("engine.openlist")}</span>}
               </div>
             </div>
-            {renderEngineActions(engine)}
+            <p className="engine-description">{isTaoSync(engine) ? t("design.storageDrivers") : engine.url}</p>
+            <div className="engine-card__footer">{isTaoSync(engine) ? <span className="small muted">{t("engine.directoryCount", { count: engine.directoryCount ?? 0 })}</span> : null}{renderEngineActions(engine)}</div>
           </article>
         ))}
         <button type="button" className="engine-card workspace-add-card" onClick={() => setEngineForm({ remark: "", url: "", token: "" })}>
-          <Icon name="plus" />{t("engine.addAlist")}
+          <Icon name="plus" />{t("engine.addOpenList")}
         </button>
       </div>
 
       <Dialog
         className="engine-editor-dialog"
         open={engineForm !== null}
-        title={engineForm?.id ? t("common.edit") : t("engine.addAlist")}
+        title={engineForm?.id ? t("common.edit") : t("engine.addOpenList")}
         onClose={() => setEngineForm(null)}
         size="md"
         footer={
@@ -368,12 +370,13 @@ export default function EnginePage() {
       >
         {engineForm ? (
           <Form>
-            <FormItem label={t("engine.address")} htmlFor="engine-url" required error={engineErrors.url}>
-              <Input id="engine-url" value={engineForm.url} placeholder={t("engine.addressPlaceholder")} invalid={Boolean(engineErrors.url)} onChange={(event) => setEngineForm({ ...engineForm, url: event.target.value })} />
-            </FormItem>
             <FormItem label={t("engine.remark")} htmlFor="engine-remark">
               <Input id="engine-remark" value={engineForm.remark} placeholder={t("engine.remarkPlaceholder")} onChange={(event) => setEngineForm({ ...engineForm, remark: event.target.value })} />
             </FormItem>
+            <FormItem label={t("engine.address")} htmlFor="engine-url" required error={engineErrors.url}>
+              <Input id="engine-url" value={engineForm.url} placeholder={t("engine.addressPlaceholder")} invalid={Boolean(engineErrors.url)} onChange={(event) => setEngineForm({ ...engineForm, url: event.target.value })} />
+            </FormItem>
+
             <FormItem
               label={t("engine.token")}
               htmlFor="engine-token"
@@ -554,10 +557,10 @@ export default function EnginePage() {
         ) : null}
       </Dialog>
 
-      <PathPicker open={cryptPickerOpen} alistId={currentEngine?.id ?? null} canCreate={!cryptTarget?.config?.read_only} onClose={() => setCryptPickerOpen(false)} onSelect={path => { setConfig({ target_path: path }); setCryptPickerOpen(false); }}
+      <PathPicker open={cryptPickerOpen} openlistId={currentEngine?.id ?? null} canCreate={!cryptTarget?.config?.read_only} onClose={() => setCryptPickerOpen(false)} onSelect={path => { setConfig({ target_path: path }); setCryptPickerOpen(false); }}
         listFolders={async path => { const prefix = `/${cryptTarget!.name}`; const res = await openListGetPath(currentEngine!.id, `${prefix}${path.endsWith("/") ? path : path + "/"}`); return (res.data ?? []).map((folder: { path: string }) => ({ label: folder.path, path: `${path.endsWith("/") ? path : path + "/"}${folder.path}/` })); }}
         makeFolder={async (path, name) => { const prefix = `/${cryptTarget!.name}`; const res = await openListCreateDirectory(currentEngine!.id, `${prefix}${path}`, name); return { label: name, path: String(res.data).slice(prefix.length) }; }} />
-      <PathPicker open={remoteBase !== null} alistId={null} canCreate={!config.read_only} onClose={() => setRemoteBase(null)} onSelect={path => { setConfig({ root_path: joinRemotePath(remoteBase || "/", path) }); setRemoteBase(null); }}
+      <PathPicker open={remoteBase !== null} openlistId={null} canCreate={!config.read_only} onClose={() => setRemoteBase(null)} onSelect={path => { setConfig({ root_path: joinRemotePath(remoteBase || "/", path) }); setRemoteBase(null); }}
         listFolders={async path => { const res = await storageFolder({ action: "remoteBrowse", engineId: mountForm!.engineId, mountId: mountForm!.id || undefined, driverType: mountForm!.driverType, config: { ...config, root_path: remoteBase }, path }); return (res.data?.directories ?? []).map((folder: LocalFolder) => ({ label: folder.name, path: folder.path })); }}
         makeFolder={async (path, name) => { const res = await storageFolder({ action: "remoteMkdir", engineId: mountForm!.engineId, mountId: mountForm!.id || undefined, driverType: mountForm!.driverType, config: { ...config, root_path: remoteBase }, path, name }); return { label: res.data.directory.name, path: res.data.directory.path }; }} />
       <Dialog open={smbDevicesOpen} title={t("engine.smbDiscoveryTitle")} onClose={() => setSmbDevicesOpen(false)} className="discovery-dialog" footer={<Button onClick={() => setSmbDevicesOpen(false)}>{t("common.close")}</Button>}>

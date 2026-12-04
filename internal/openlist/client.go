@@ -1,18 +1,4 @@
-// Package openlist is the Go peer of the frozen AList client.
-//
-// Naming boundary: every new internal identifier here uses OpenList, while the
-// wire protocol and persisted values keep their historical spelling so existing
-// databases, saved engines and remote instances continue to work unchanged:
-//
-//   - HTTP routes and JSON bodies are unchanged (/api/me, /api/fs/list,
-//     /api/fs/get, /api/fs/mkdir, /api/fs/remove, /api/fs/copy, /api/fs/move,
-//     /api/admin/task/copy/*, /api/admin/storage/list).
-//   - The persisted engine column stays engineType with the historical default
-//     "alist"; the built-in engine keeps engineType "taosync", the protected
-//     marker and the taosync://internal URL.
-//   - The saved primary key stays alistId, including on the new OpenListClient
-//     (AlistID field) and on the /svr/alist route handled by the API layer.
-//   - The token is sent unchanged in the Authorization header.
+// Package openlist implements the OpenList HTTP client.
 package openlist
 
 import (
@@ -47,10 +33,10 @@ var NoCacheDrivers = map[string]bool{"local": true}
 // Errors reported by this client. Callers branch with errors.Is.
 var (
 	ErrUnauthorized     = errors.New("openlist_un_auth")
-	ErrConnect          = errors.New("alist_connect_fail")
+	ErrConnect          = errors.New("openlist_connect_fail")
 	ErrAddressIncorrect = errors.New("address_incorrect")
-	ErrIncompletePage   = errors.New("alist_incomplete_directory_page")
-	ErrDuplicatePage    = errors.New("alist_duplicate_directory_page")
+	ErrIncompletePage   = errors.New("openlist_incomplete_directory_page")
+	ErrDuplicatePage    = errors.New("openlist_duplicate_directory_page")
 )
 
 // CodeError is a non-200 business code returned by the server.
@@ -134,10 +120,10 @@ func max(left, right time.Duration) time.Duration {
 
 // Client talks to one OpenList instance with a saved token.
 type Client struct {
-	URL     string
-	Token   string
-	AlistID int64
-	User    string
+	URL        string
+	Token      string
+	OpenListID int64
+	User       string
 
 	http     *http.Client
 	waitGate IntervalGate
@@ -161,12 +147,12 @@ type listItem struct {
 }
 
 // New validates the connection with /api/me, matching the frozen constructor.
-func New(ctx context.Context, baseURL, token string, alistID int64) (*Client, error) {
+func New(ctx context.Context, baseURL, token string, openlistID int64) (*Client, error) {
 	client := &Client{
-		URL:     strings.TrimRight(baseURL, "/"),
-		Token:   token,
-		AlistID: alistID,
-		http:    &http.Client{Timeout: DefaultRequestTimeout},
+		URL:        strings.TrimRight(baseURL, "/"),
+		Token:      token,
+		OpenListID: openlistID,
+		http:       &http.Client{Timeout: DefaultRequestTimeout},
 	}
 	if client.URL == "" {
 		return nil, ErrAddressIncorrect
@@ -409,7 +395,7 @@ func (c *Client) detail(item listItem) Detail {
 	if hash == "" || hash == "null" {
 		hash = item.Hash
 	}
-	entry.Fingerprint = storage.FileFingerprint("alist", hash, firstNonEmpty(item.Modified, item.UpdatedAt))
+	entry.Fingerprint = storage.FileFingerprint("openlist", hash, firstNonEmpty(item.Modified, item.UpdatedAt))
 	return entry
 }
 
@@ -621,8 +607,8 @@ func (c *Client) postWithParams(ctx context.Context, endpoint string, params url
 	return c.post(ctx, endpoint, nil, target)
 }
 
-// UpdateAlistID records a different persisted id after an engine row is saved.
-func (c *Client) UpdateAlistID(alistID int64) { c.AlistID = alistID }
+// UpdateOpenListID records a different persisted id after an engine row is saved.
+func (c *Client) UpdateOpenListID(openlistID int64) { c.OpenListID = openlistID }
 
 // CheckExample documents the frozen query parameter used by task operations.
 var _ = strconv.Itoa

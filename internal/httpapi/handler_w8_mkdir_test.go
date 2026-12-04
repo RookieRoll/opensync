@@ -6,34 +6,34 @@ import (
 	"testing"
 )
 
-// TestAlistMkdir covers controller/jobController.Alist POST action=mkdir:
+// TestOpenListMkdir covers controller/jobController.OpenList POST action=mkdir:
 //
 //	custom.createDirectory: an absolute parent, no creation at "/", a duplicate
 //	name is refused, and a new name comes back as "path + '/'" after the engine
 //	actually ran mkdir.
-func TestAlistMkdir(t *testing.T) {
+func TestOpenListMkdir(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.login(t)
 	headers := cookieHeader(cookie)
 	headers["Accept-Language"] = "en"
 	peer, mkdirBody := openListDoubleCalls(t)
 
-	_, envelope := f.call(t, http.MethodPost, "/svr/alist", map[string]any{
+	_, envelope := f.call(t, http.MethodPost, "/svr/openlist", map[string]any{
 		"url": peer.URL, "token": "t0ken", "remark": "peer",
 	}, headers)
 	if envelope["code"] != float64(200) {
 		t.Fatalf("seed engine: %v", envelope)
 	}
-	var alistID float64
-	rows, err := f.store.QueryRows("select id from alist_list where remark='peer'")
+	var openlistID float64
+	rows, err := f.store.QueryRows("select id from openlist_list where remark='peer'")
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("seeded engine: %v %v", rows, err)
 	}
-	alistID = float64(rows[0]["id"].(int64))
+	openlistID = float64(rows[0]["id"].(int64))
 
 	mkdir := func(parent, name any) map[string]any {
-		_, body := f.call(t, http.MethodPost, "/svr/alist", map[string]any{
-			"action": "mkdir", "alistId": alistID, "parent": parent, "name": name,
+		_, body := f.call(t, http.MethodPost, "/svr/openlist", map[string]any{
+			"action": "mkdir", "openlistId": openlistID, "parent": parent, "name": name,
 		}, headers)
 		return body
 	}

@@ -218,25 +218,24 @@ export default function NotifyPage() {
   );
 
   return (
-    <div className="stack">
+    <div className="stack notifications-workspace">
+      <div className="page-heading"><div><h1>{t("design.notificationsTitle")}</h1><p>{t("design.notificationsHint")}</p></div><Button icon="plus" variant="primary" onClick={() => openEditor()}>{t("design.addNotification")}</Button></div>
       <div className="notify-cards">
         {rows.map(row => (
           <article className="card notify-card" key={row.id}>
             <div className="notify-card__heading">
-              {row.method === 5 ? <Icon name="link" /> : <img src={`/notify/${row.method}.png`} alt="" width="60" height="60" />}
-              <div><h2>{row.remark || notifyMethod(row.method)}</h2>{row.remark ? <span className="muted small">{notifyMethod(row.method)}</span> : null}<div className={`notify-card__status ${row.enable ? "is-enabled" : "is-disabled"}`}>{t(row.enable ? "notify.enabled" : "notify.disabled")}</div></div>
+              <h2>{row.remark || notifyMethod(row.method)}</h2><Tag variant={row.enable ? "success" : "info"}>{t(row.enable ? "notify.enabled" : "notify.disabled")}</Tag>
             </div>
-            <div className="row row--end">
-              <Button variant="primary" size="small" onClick={() => openEditor(row)}>{t("common.edit")}</Button>
+            <p className="notify-description">{notifyMethod(row.method)}<br />{row.onlyFailed ? t("notify.onlyFailed") : t("design.allResults")}</p>
+            <div className="row notify-card__footer">
+              <Button variant="text" size="small" onClick={() => openEditor(row)}>{t("common.edit")}</Button>
               <Button variant={row.enable ? "warning" : "success"} size="small" onClick={() => toggle(row)}>{t(row.enable ? "common.disable" : "common.enable")}</Button>
-              <Button variant="primary" size="small" loading={testing} onClick={() => testNotification(row)}>{t("common.test")}</Button>
+              <Button size="small" loading={testing} onClick={() => testNotification(row)}>{t("common.test")}</Button>
               <Button variant="danger" size="small" onClick={() => remove(row)}>{t("common.delete")}</Button>
             </div>
           </article>
         ))}
-        <button type="button" className="workspace-add-card notify-empty-card" onClick={() => openEditor()}>
-          {rows.length === 0 ? t("notify.empty") : t("notify.add")}
-        </button>
+        {rows.length === 0 ? <button type="button" className="workspace-add-card notify-empty-card" onClick={() => openEditor()}><Icon name="bell" />{t("design.notificationsEmpty")}</button> : null}
       </div>
 
       <Dialog

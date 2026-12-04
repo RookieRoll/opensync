@@ -329,41 +329,41 @@ func (r *run) cancelled(job queued) {
 func (r *run) transfer(ctx context.Context, job queued) {
 	job.item.Status = StatusRunning
 	r.progress(*job.item)
-	alistID, err := r.runner.Client.CopyFile(ctx, job.src, job.dst, job.name)
+	openlistID, err := r.runner.Client.CopyFile(ctx, job.src, job.dst, job.name)
 	if err != nil {
 		r.fail(job.item, err)
 		return
 	}
-	if alistID != "" {
-		job.item.AlistTaskID = text(alistID)
+	if openlistID != "" {
+		job.item.OpenListTaskID = text(openlistID)
 	}
-	if alistID == "" {
+	if openlistID == "" {
 		// A backend that copies synchronously reports no task id.
 		job.item.Status = StatusSuccess
 		job.item.Progress = 100
 		r.afterCopy(ctx, job)
 		return
 	}
-	r.follow(ctx, job, alistID)
+	r.follow(ctx, job, openlistID)
 }
 
 // follow polls the engine task. Cancelling the run cancels the task and waits for
 // its terminal state, so no half-written destination is left behind.
-func (r *run) follow(ctx context.Context, job queued, alistID string) {
+func (r *run) follow(ctx context.Context, job queued, openlistID string) {
 	failures := 0
 	for {
 		if r.stopped() || ctx.Err() != nil || r.cancelledByContext(ctx) {
-			r.abandon(ctx, job, alistID)
+			r.abandon(ctx, job, openlistID)
 			return
 		}
-		info, err := r.runner.Client.TaskInfo(ctx, alistID)
+		info, err := r.runner.Client.TaskInfo(ctx, openlistID)
 		if err != nil {
 			failures++
 			if failures < 3 && ctx.Err() == nil {
 				r.sleep(ctx)
 				continue
 			}
-			_ = r.runner.Client.CopyTaskCancel(context.WithoutCancel(ctx), alistID)
+			_ = r.runner.Client.CopyTaskCancel(context.WithoutCancel(ctx), openlistID)
 			r.fail(job.item, err)
 			return
 		}
@@ -374,14 +374,14 @@ func (r *run) follow(ctx context.Context, job queued, alistID string) {
 			job.item.RapidUpload = info.RapidUpload
 			job.item.Status = StatusSuccess
 			job.item.Progress = 100
-			_ = r.runner.Client.CopyTaskDelete(context.WithoutCancel(ctx), alistID)
+			_ = r.runner.Client.CopyTaskDelete(context.WithoutCancel(ctx), openlistID)
 			r.afterCopy(ctx, job)
 			return
 		case engine.TaskCancelled:
 			r.cancelled(job)
 			return
 		case engine.TaskFailed:
-			_ = r.runner.Client.CopyTaskDelete(context.WithoutCancel(ctx), alistID)
+			_ = r.runner.Client.CopyTaskDelete(context.WithoutCancel(ctx), openlistID)
 			message := info.Error
 			if message == "" {
 				message = info.Status
@@ -407,18 +407,18 @@ func (r *run) follow(ctx context.Context, job queued, alistID string) {
 func (r *run) cancelledByContext(ctx context.Context) bool { return ctx.Err() != nil }
 
 // abandon stops an engine task and waits until it is no longer running.
-func (r *run) abandon(ctx context.Context, job queued, alistID string) {
+func (r *run) abandon(ctx context.Context, job queued, openlistID string) {
 	live := context.WithoutCancel(ctx)
-	_ = r.runner.Client.CopyTaskCancel(live, alistID)
+	_ = r.runner.Client.CopyTaskCancel(live, openlistID)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		info, err := r.runner.Client.TaskInfo(live, alistID)
+		info, err := r.runner.Client.TaskInfo(live, openlistID)
 		if err != nil || info.State == engine.TaskSucceeded || info.State == engine.TaskCancelled || info.State == engine.TaskFailed {
 			break
 		}
 		time.Sleep(r.task.PollInterval)
 	}
-	_ = r.runner.Client.CopyTaskDelete(live, alistID)
+	_ = r.runner.Client.CopyTaskDelete(live, openlistID)
 	r.cancelled(job)
 }
 

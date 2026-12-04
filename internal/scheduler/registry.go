@@ -23,6 +23,8 @@ const (
 	Busy
 	// Updating means a program update is in progress, so nothing may start.
 	Updating
+	// Queued reserves a manual run until a global run slot becomes available.
+	Queued
 )
 
 // Sentinel errors are owned by internal/jobs (the use-case layer) so both packages
@@ -70,18 +72,6 @@ func (s *JobStatus) RunningTaskID() (int64, bool) {
 		return 0, false
 	}
 	return s.taskID, true
-}
-
-func (s *JobStatus) ActiveItems(taskID int64) []jobs.Item {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var rows []jobs.Item
-	if s.taskID == taskID {
-		for _, item := range s.items {
-			rows = append(rows, item)
-		}
-	}
-	return rows
 }
 
 func (s *JobStatus) RunFlags(taskID int64) (bool, bool, int64) {
@@ -137,6 +127,7 @@ type Registry struct {
 	mu        sync.Mutex
 	entries   map[int64]*JobStatus
 	active    int
+	waiting   int
 	updating  bool
 	running   map[int64]*runHandle
 	// waiters receive a wake-up when a run slot frees, so a queued manual trigger
@@ -197,7 +188,7 @@ func New(opts Options) *Registry {
 		entries:   map[int64]*JobStatus{},
 		retries:   map[int64]*retryQueue{},
 		running:   map[int64]*runHandle{},
-		slots:     make(chan struct{}, 64),
+		slots:     make(chan struct{}),
 	}
 	if r.logger == nil {
 		r.logger = log.New(discard{}, "", 0)
@@ -213,6 +204,10 @@ func (discard) Write(p []byte) (int, error) { return len(p), nil }
 // an update in progress wins over a busy job, and the reservation is the only way
 // to start a run.
 func (r *Registry) Admit(jobID int64) (Admission, *JobStatus) {
+	return r.admit(jobID, false)
+}
+
+func (r *Registry) admit(jobID int64, queue bool) (Admission, *JobStatus) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.updating {
@@ -227,12 +222,17 @@ func (r *Registry) Admit(jobID int64) (Admission, *JobStatus) {
 	if status.running {
 		return Busy, nil
 	}
-	if r.active >= r.maxRuns {
-		return Busy, nil
+	admission := Admitted
+	if r.active-r.waiting >= r.maxRuns {
+		if !queue {
+			return Busy, nil
+		}
+		admission = Queued
+		r.waiting++
 	}
 	status.running = true
 	r.active++
-	return Admitted, status
+	return admission, status
 }
 
 // Release returns a run slot. It must be called exactly once per admitted run.
@@ -246,11 +246,9 @@ func (r *Registry) Release(jobID int64) {
 	if r.active > 0 {
 		r.active--
 	}
+	close(r.slots)
+	r.slots = make(chan struct{})
 	r.mu.Unlock()
-	select {
-	case r.slots <- struct{}{}:
-	default:
-	}
 }
 
 // ActiveRuns reports how many runs currently hold a slot.

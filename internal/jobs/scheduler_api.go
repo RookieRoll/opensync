@@ -11,10 +11,10 @@ import (
 // scheduler (internal/scheduler). The dependency points one way: the scheduler
 // imports the job types, and the use cases only see this interface.
 
-// Outcome is the terminal result of one run.
+// Outcome identifies a started task or describes the terminal result of a run.
 type Outcome struct {
 	TaskID int64
-	// Status is the terminal job_task status.
+	// Status is the current or terminal job_task status.
 	Status int64
 	// ErrMsg is the stored failure reason (nil on success).
 	ErrMsg *string
@@ -34,7 +34,6 @@ type Outcome struct {
 // in-memory schedule in sync with the stored jobs, and starting or cancelling runs.
 type Scheduler interface {
 	RetryFiles(jobID int64, req RetryRequest) (map[string]any, error)
-	QueuedRetries(jobID, taskID int64) []map[string]any
 	LiveRetry(retryID, itemID int64) (map[string]any, bool)
 	// Register adds a job to the schedule (it fails when its trigger cannot be
 	// built, e.g. a missing interval).
@@ -56,6 +55,10 @@ type Scheduler interface {
 	Abort(jobID int64) bool
 	// Trigger starts one run, holding the per-job quota for its duration.
 	Trigger(ctx context.Context, jobID int64) (Outcome, error)
+	// Start tracks a manual run, waiting for execution capacity in the background.
+	Start(ctx context.Context, jobID int64) (Outcome, error)
+	// ReadTaskItems reads the tracked run without copying its complete file list.
+	ReadTaskItems(jobID, taskID int64, read func(map[ItemKey]Item, []map[string]any, bool) error) error
 }
 
 // Scheduled is the read-only view of one scheduled job.
@@ -66,7 +69,6 @@ type Scheduled interface {
 	Running() bool
 	// RunningTaskID reports the task id of the run in progress.
 	RunningTaskID() (int64, bool)
-	ActiveItems(taskID int64) []Item
 	RunFlags(taskID int64) (scanFinished, fileRetry bool, firstSync int64)
 }
 

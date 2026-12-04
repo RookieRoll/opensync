@@ -149,7 +149,7 @@ pass "target mount created"
 
 step=5
 printf 'step 5  create the sync job\n'
-JOB_BODY='{"srcPath":"/src/","dstPath":"/dst/","alistId":1,"method":1,"interval":60,"isCron":0,"enable":1,"remark":"main flow","sourceMode":0}'
+JOB_BODY='{"srcPath":"/src/","dstPath":"/dst/","openlistId":1,"method":1,"interval":60,"isCron":0,"enable":1,"remark":"main flow","sourceMode":0}'
 JOB=$(curl -s -b "$COOKIE" -H 'Content-Type: application/json' -d "$JOB_BODY" "$BASE/svr/job")
 [ "$(printf '%s' "$JOB" | field 'v.code')" = "200" ] || fail "could not create the job" "$JOB"
 JOB_ID=$(printf '%s' "$JOB" | field 'v.data.id')

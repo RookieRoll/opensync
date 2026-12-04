@@ -91,7 +91,7 @@ func TestConnectValidatesToken(t *testing.T) {
 	}))
 	defer server.Close()
 	client, err := New(context.Background(), server.URL, "token-123", 3)
-	if err != nil || client.User != "tester" || client.AlistID != 3 {
+	if err != nil || client.User != "tester" || client.OpenListID != 3 {
 		t.Fatalf("connect = %+v, %v", client, err)
 	}
 	if _, err := New(context.Background(), server.URL, "wrong", 0); !errors.Is(err, ErrUnauthorized) {
@@ -129,7 +129,7 @@ func TestPagedListingRespectsTotalAndRefresh(t *testing.T) {
 	if len(details) != 3 || !details["sub/"].IsDir || *details["a.txt"].Size != 5 || *details["b.txt"].Size != 6 {
 		t.Fatalf("details = %+v", details)
 	}
-	if !strings.HasPrefix(details["a.txt"].Fingerprint, "alist:sha256:") {
+	if !strings.HasPrefix(details["a.txt"].Fingerprint, "openlist:sha256:") {
 		t.Fatalf("fingerprint = %q", details["a.txt"].Fingerprint)
 	}
 	lists := 0
@@ -222,7 +222,7 @@ func TestSpecFilteringAndFileDetail(t *testing.T) {
 		case "/api/admin/storage/list":
 			return ok(map[string]any{"content": []map[string]any{}})
 		case "/api/fs/list":
-			// A real AList reports a total; without one the client must keep
+			// A real OpenList reports a total; without one the client must keep
 			// paging until an empty page, so the double has to be honest.
 			return ok(map[string]any{"content": []map[string]any{
 				{"name": "a.txt", "is_dir": false, "size": 1},

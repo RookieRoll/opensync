@@ -1,11 +1,4 @@
-// Package engines is the Go peer of service/engine + service/alist +
-// service/storage: the engine (OpenList client) catalogue behind /svr/alist and
-// the storage directory catalogue behind /svr/storage.
-//
-// The persisted names are unchanged on purpose: the table is alist_list, the id
-// column is alistId at the API surface, engineType keeps the default 'alist',
-// and the built-in engine keeps taosync://internal with engineType='taosync'.
-// Only Go-internal names say OpenList.
+// Package engines manages OpenList clients and built-in storage engines.
 package engines
 
 import (
@@ -54,7 +47,7 @@ func New(store Store, secret string) *Service {
 // Close releases the engine registry's cached connections.
 func (s *Service) Close() error { return s.registry.Close() }
 
-// Row is one alist_list row.
+// Row is one openlist_list row.
 type Row struct {
 	ID              int64
 	Remark          any
@@ -81,10 +74,10 @@ func (r Row) Engine() engine.Engine {
 	}
 }
 
-// List is alistService.getClientList: every engine, secrets removed and the
+// List is openlistService.getClientList: every engine, secrets removed and the
 // built-in engine decorated with its directory count.
 func (s *Service) List(ctx context.Context) ([]map[string]any, error) {
-	rows, err := s.query("select * from alist_list order by protected desc, createTime asc, id asc")
+	rows, err := s.query("select * from openlist_list order by protected desc, createTime asc, id asc")
 	if err != nil {
 		return nil, err
 	}
@@ -111,14 +104,14 @@ func (s *Service) List(ctx context.Context) ([]map[string]any, error) {
 	return result, nil
 }
 
-// row loads one engine, raising the frozen alist_not_found message.
+// row loads one engine, raising the frozen openlist_not_found message.
 func (s *Service) row(id int64) (Row, error) {
-	rows, err := s.query("select * from alist_list where id=?", id)
+	rows, err := s.query("select * from openlist_list where id=?", id)
 	if err != nil {
 		return Row{}, err
 	}
 	if len(rows) == 0 {
-		return Row{}, fail("alist_not_found")
+		return Row{}, fail("openlist_not_found")
 	}
 	raw := rows[0]
 	copyConcurrency, _ := intValue(raw["copyConcurrency"])
@@ -138,7 +131,7 @@ func (s *Service) row(id int64) (Row, error) {
 	}, nil
 }
 
-// Add is alistService.addClient: the token is proven through /api/me before the
+// Add is openlistService.addClient: the token is proven through /api/me before the
 // row exists, so a dead address is never persisted.
 func (s *Service) Add(ctx context.Context, payload map[string]any) (int64, error) {
 	url := strings.TrimSuffix(textOf(payload["url"]), "/")
@@ -146,19 +139,19 @@ func (s *Service) Add(ctx context.Context, payload map[string]any) (int64, error
 	token := textOf(payload["token"])
 	client, err := openlist.New(ctx, url, token, 0)
 	if err != nil {
-		return 0, &Error{Key: "add_alist_client_fail"}
+		return 0, &Error{Key: "add_openlist_client_fail"}
 	}
-	id, err := s.store.Insert("insert into alist_list (remark, url, userName, token) values (?, ?, ?, ?)",
+	id, err := s.store.Insert("insert into openlist_list (remark, url, userName, token) values (?, ?, ?, ?)",
 		remark, url, client.User, token)
 	if err != nil {
 		return 0, err
 	}
-	client.UpdateAlistID(id)
+	client.UpdateOpenListID(id)
 	s.registry.Invalidate(id)
 	return id, nil
 }
 
-// Update is alistService.updateClient.
+// Update is openlistService.updateClient.
 func (s *Service) Update(ctx context.Context, payload map[string]any) error {
 	id, ok := intValue(payload["id"])
 	if !ok {
@@ -206,10 +199,10 @@ func (s *Service) Update(ctx context.Context, payload map[string]any) error {
 			return fail("without_token")
 		}
 		if _, err := openlist.New(ctx, url, token, id); err != nil {
-			return &Error{Key: "alist_connect_fail"}
+			return &Error{Key: "openlist_connect_fail"}
 		}
 	}
-	statement := "update alist_list set remark=?, url=?"
+	statement := "update openlist_list set remark=?, url=?"
 	args := []any{remark, url}
 	if tokenGiven {
 		statement += ", token=?"
@@ -246,11 +239,11 @@ func (s *Service) SetCopyConcurrency(id int64, value any) error {
 		return fail("configure copy concurrency for each storage directory")
 	}
 	concurrency, _ := intValue(value)
-	_, err = s.store.Exec("update alist_list set copyConcurrency=? where id=?", concurrency, id)
+	_, err = s.store.Exec("update openlist_list set copyConcurrency=? where id=?", concurrency, id)
 	return err
 }
 
-// Remove is alistService.removeClient. The built-in engine is a system object.
+// Remove is openlistService.removeClient. The built-in engine is a system object.
 func (s *Service) Remove(id int64) error {
 	row, err := s.row(id)
 	if err != nil {
@@ -260,7 +253,7 @@ func (s *Service) Remove(id int64) error {
 		return fail("builtin_engine_protected")
 	}
 	s.registry.Invalidate(id)
-	_, err = s.store.Exec("delete from alist_list where id=? and protected=0", id)
+	_, err = s.store.Exec("delete from openlist_list where id=? and protected=0", id)
 	return err
 }
 
@@ -276,7 +269,7 @@ func (s *Service) Client(ctx context.Context, id int64) (engine.Client, error) {
 // Invalidate drops the cached client for one engine.
 func (s *Service) Invalidate(id int64) { s.registry.Invalidate(id) }
 
-// ChildPath is alistService.getChildPath.
+// ChildPath is openlistService.getChildPath.
 func (s *Service) ChildPath(ctx context.Context, id int64, path string) ([]openlist.PathRef, error) {
 	client, err := s.Client(ctx, id)
 	if err != nil {
@@ -285,7 +278,7 @@ func (s *Service) ChildPath(ctx context.Context, id int64, path string) ([]openl
 	return client.FilePathList(ctx, path)
 }
 
-// CreateDirectory is alistService.createDirectory.
+// CreateDirectory is openlistService.createDirectory.
 func (s *Service) CreateDirectory(ctx context.Context, id int64, parent, name string) (string, error) {
 	if !strings.HasPrefix(parent, "/") {
 		return "", fail("an absolute parent path is required")

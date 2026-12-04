@@ -122,7 +122,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/svr/settings/update", s.handle(s.updateInfo, sessionRoute))
 	s.mux.HandleFunc("/svr/settings/update/upload", s.handle(s.programUpload, sessionRoute))
 	s.mux.HandleFunc("/svr/language", s.handle(s.language, sessionRoute))
-	s.mux.HandleFunc("/svr/alist", s.handle(s.engine, sessionRoute))
+	s.mux.HandleFunc("/svr/openlist", s.handle(s.engine, sessionRoute))
 	s.mux.HandleFunc("/svr/storage", s.handle(s.storageHandler, sessionRoute))
 	s.mux.HandleFunc("/svr/job", s.handle(s.job, jobRoute))
 	s.mux.HandleFunc("/svr/job/groups", s.handle(s.jobGroups, sessionRoute))

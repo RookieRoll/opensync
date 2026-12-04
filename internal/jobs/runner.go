@@ -58,7 +58,7 @@ type Ticket struct {
 // SnapshotIdentity is the subset of job columns whose change invalidates a scan
 // (jobMapper.SOURCE_SNAPSHOT_FIELDS).
 type SnapshotIdentity struct {
-	AlistID     *int64
+	OpenListID  *int64
 	SrcPath     string
 	DstPath     string
 	Method      int64
@@ -70,7 +70,7 @@ type SnapshotIdentity struct {
 // IdentityOf extracts the snapshot identity of a job.
 func IdentityOf(job repository.Job) SnapshotIdentity {
 	return SnapshotIdentity{
-		AlistID:     job.AlistID,
+		OpenListID:  job.OpenListID,
 		SrcPath:     job.SrcPath,
 		DstPath:     job.DstPath,
 		Method:      job.Method,
@@ -82,7 +82,7 @@ func IdentityOf(job repository.Job) SnapshotIdentity {
 
 // Equal compares two identities, treating nil and "unset" distinctly.
 func (s SnapshotIdentity) Equal(other SnapshotIdentity) bool {
-	return equalIntPtr(s.AlistID, other.AlistID) && s.SrcPath == other.SrcPath &&
+	return equalIntPtr(s.OpenListID, other.OpenListID) && s.SrcPath == other.SrcPath &&
 		s.DstPath == other.DstPath && s.Method == other.Method &&
 		equalStringPtr(s.Exclude, other.Exclude) &&
 		equalIntPtr(s.MinFileSize, other.MinFileSize) &&
@@ -106,18 +106,18 @@ func equalStringPtr(left, right *string) bool {
 // Item is one file operation the run performed or attempted. It maps onto a
 // job_task_item row.
 type Item struct {
-	RetryReason *string
-	SrcPath     string
-	DstPath     string
-	IsPath      bool
-	FileName    string
-	FileSize    *int64
-	Type        int64
-	AlistTaskID *string
-	Status      int64
-	Progress    *float64
-	ErrMsg      *string
-	RapidUpload bool
+	RetryReason    *string
+	SrcPath        string
+	DstPath        string
+	IsPath         bool
+	FileName       string
+	FileSize       *int64
+	Type           int64
+	OpenListTaskID *string
+	Status         int64
+	Progress       *float64
+	ErrMsg         *string
+	RapidUpload    bool
 }
 
 type ItemKey struct {

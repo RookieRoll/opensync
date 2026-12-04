@@ -3,11 +3,26 @@ package jobs
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"opensync/internal/repository"
 )
 
-func TestCurrentSummaryAndStatusTabs(t *testing.T) {
+func TestCurrentSummaryExcludesQueueTime(t *testing.T) {
+	now := time.Now().Unix()
+	started := now - 10
+	task := repository.TaskRow{CreateTime: now - 610, RunTime: &started, Status: repository.TaskStatusRunning}
+	summary := currentSummary(task, nil)
+	if duration := summary["duration"].(int64); duration < 10 || duration > 11 {
+		t.Fatalf("running duration includes queue time: %v", duration)
+	}
+	task.Status = repository.TaskStatusWaiting
+	if duration := currentSummary(task, nil)["duration"]; duration != int64(0) {
+		t.Fatalf("waiting task accumulated execution time: %v", duration)
+	}
+}
+
+func TestCurrentSummaryCounts(t *testing.T) {
 	items := []map[string]any{
 		{"status": 1, "fileSize": 17, "type": 0},
 		{"status": 2, "fileSize": 9, "type": 1},
@@ -23,10 +38,5 @@ func TestCurrentSummaryAndStatusTabs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(summary["doingTask"], items[:1]) {
 		t.Fatalf("running items = %v", summary["doingTask"])
-	}
-	for status, want := range map[int64][]map[string]any{2: items[1:2], 7: items[2:3], -1: items[3:], 0: {}} {
-		if got := currentStatusItems(items, status); !reflect.DeepEqual(got, want) {
-			t.Errorf("status %d: got %v, want %v", status, got, want)
-		}
 	}
 }

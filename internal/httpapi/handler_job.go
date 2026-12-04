@@ -84,6 +84,18 @@ func (s *Server) taskDetails(ctx *Context) (any, error) {
 		}
 		params[key] = value
 	}
+	if ctx.Request.Get("files").Bool() {
+		for _, key := range []string{"taskId", "pageNum", "pageSize", "status"} {
+			if ctx.Request.Has(key) {
+				value, err := ctx.Request.Get(key).Int()
+				if err != nil {
+					return nil, err
+				}
+				params[key] = value
+			}
+		}
+		return s.tasks.FilePage(params, ctx.Lang)
+	}
 	return s.tasks.Details(params, ctx.Lang)
 }
 
@@ -134,7 +146,7 @@ func (s *Server) jobPut(r *http.Request, ctx *Context) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		outcomes, err := s.jobs.RunAll(r.Context(), groupFilter)
+		outcomes, err := s.jobs.RunAll(context.WithoutCancel(r.Context()), groupFilter)
 		if err != nil {
 			return nil, err
 		}
@@ -177,8 +189,7 @@ func (s *Server) jobPut(r *http.Request, ctx *Context) (any, error) {
 	}
 }
 
-// manualRun starts one job; the run body is a later slice, so a run today ends in
-// the frozen "failed" state with an explicit reason.
+// manualRun returns once the job is tracked; transfers continue in the scheduler.
 func (s *Server) manualRun(r *http.Request, jobID int64) (any, error) {
 	// A run may outlive the HTTP request, but it must not be bound to it: the
 	// scheduler uses its own context, and the response only reports the start.

@@ -82,8 +82,8 @@ func TestRunCopiesFilesThroughTheAdapter(t *testing.T) {
 	store := openStore(t)
 	runner := NewRunner(Deps{Store: store, Engines: engines, Config: loadConfig(t)})
 
-	alistID := int64(1)
-	if _, err := store.Exec("insert into job(id,srcPath,dstPath,alistId,method,sourceMode) values(1,'/src','/dst',1,1,1)"); err != nil {
+	openlistID := int64(1)
+	if _, err := store.Exec("insert into job(id,srcPath,dstPath,openlistId,method,sourceMode) values(1,'/src','/dst',1,1,1)"); err != nil {
 		t.Fatal(err)
 	}
 	var reported []jobs.Item
@@ -92,7 +92,7 @@ func TestRunCopiesFilesThroughTheAdapter(t *testing.T) {
 			ID:         1,
 			SrcPath:    "/src",
 			DstPath:    "/dst",
-			AlistID:    &alistID,
+			OpenListID: &openlistID,
 			Method:     1,
 			SourceMode: 1,
 		},
@@ -154,7 +154,7 @@ func TestRetryTransfersOnlyClaimedFile(t *testing.T) {
 	var completed int64
 	var progress []int64
 	result, err := runner.Run(context.Background(), jobs.Ticket{
-		Job: repository.Job{ID: 1, AlistID: &engineID, SrcPath: "/src", DstPath: "/dst", Method: 1}, TaskID: 5,
+		Job: repository.Job{ID: 1, OpenListID: &engineID, SrcPath: "/src", DstPath: "/dst", Method: 1}, TaskID: 5,
 		Now: func() int64 { return 10 }, Report: func(jobs.Item) error { return nil },
 		Progress: func(item jobs.Item) { progress = append(progress, item.Status) },
 		NextRetry: func() map[string]any {

@@ -1,16 +1,8 @@
-// Package repository owns TaoSync's SQLite storage: the schema created by
-// common/sqlInit.py, its historical upgrade path, and the row accessors used by
-// internal/httpapi.
-//
-// The first version deliberately keeps the frozen table shape. It adds no
-// tables, columns or indexes of its own: every statement below exists because
-// the frozen Python implementation executes it on a fresh database, on an
-// upgrade from an older sqlVersion, or unconditionally on every start.
+// Package repository owns opensync SQLite storage and its schema upgrades.
 package repository
 
-// CurrentVersion is common/sqlInit.py's CU_VERSION. A database carrying a higher
-// sqlVersion was written by a newer release and is never modified by this build.
-const CurrentVersion = 260718
+// CurrentVersion is the database schema version. Newer schemas are never modified.
+const CurrentVersion = 260719
 
 // step is one schema action.
 //
@@ -34,8 +26,21 @@ func addColumn(table, column, sql string) step {
 func guarded(table, sql string) step { return step{sql: sql, table: table} }
 
 // builtinEngineInsert seeds the protected taosync://internal engine row.
-const builtinEngineInsert = "insert into alist_list (remark, url, userName, token, engineType, systemKey, protected) " +
+const builtinEngineInsert = "insert into openlist_list (remark, url, userName, token, engineType, systemKey, protected) " +
 	"values (NULL, 'taosync://internal', 'opensync', NULL, 'taosync', 'taosync', 1)"
+
+// openListTableSchema is used for fresh databases and the one-way namespace migration.
+const openListTableSchema = "create table openlist_list(" +
+	"id integer primary key autoincrement," +
+	"remark text," +
+	"url text," +
+	"userName text," +
+	"token text," +
+	"engineType text DEFAULT 'openlist'," +
+	"systemKey text DEFAULT NULL," +
+	"protected integer DEFAULT 0," +
+	"createTime integer DEFAULT (strftime('%s', 'now'))," +
+	" unique (url, userName))"
 
 // directoryCacheSchema is common/directoryCache.py SCHEMA.
 const directoryCacheSchema = "create table if not exists storage_directory_cache(" +
@@ -50,21 +55,11 @@ var freshSchema = []string{
 		"id integer primary key autoincrement," +
 		"userName text," +
 		"passwd text," +
-		"sqlVersion integer DEFAULT 260718," +
+		"sqlVersion integer DEFAULT 260719," +
 		"createTime integer DEFAULT (strftime('%s', 'now'))" +
 		")",
-	"create table alist_list(" +
-		"id integer primary key autoincrement," +
-		"remark text," +
-		"url text," +
-		"userName text," +
-		"token text," +
-		"engineType text DEFAULT 'alist'," +
-		"systemKey text DEFAULT NULL," +
-		"protected integer DEFAULT 0," +
-		"createTime integer DEFAULT (strftime('%s', 'now'))," +
-		" unique (url, userName))",
-	"create unique index idx_alist_system_key on alist_list(systemKey) where systemKey is not null",
+	openListTableSchema,
+	"create unique index idx_openlist_system_key on openlist_list(systemKey) where systemKey is not null",
 	builtinEngineInsert,
 	"create table storage_mount(" +
 		"id integer primary key autoincrement," +
@@ -83,7 +78,7 @@ var freshSchema = []string{
 		"remark text," +
 		"srcPath text," +
 		"dstPath text," +
-		"alistId integer," +
+		"openlistId integer," +
 		"useCacheT integer DEFAULT 0," +
 		"scanIntervalT integer DEFAULT 0," +
 		"useCacheS integer DEFAULT 0," +
@@ -107,7 +102,7 @@ var freshSchema = []string{
 		"maxFileSize integer DEFAULT NULL," +
 		"groupId integer DEFAULT NULL," +
 		"createTime integer DEFAULT (strftime('%s', 'now'))," +
-		" unique (srcPath, dstPath, alistId))",
+		" unique (srcPath, dstPath, openlistId))",
 	"create table job_source_snapshot_meta(" +
 		"jobId integer primary key," +
 		"initialized integer DEFAULT 0," +
@@ -140,7 +135,7 @@ var freshSchema = []string{
 		"fileName text," +
 		"fileSize integer," +
 		"type integer," +
-		"alistTaskId text," +
+		"openlistTaskId text," +
 		"status integer DEFAULT 0," +
 		"progress real," +
 		"rapidUpload integer not null default 0," +
@@ -218,17 +213,17 @@ var versionedUpgrades = []struct {
 		addColumn("job", "maxFileSize", "alter table job add column maxFileSize integer DEFAULT NULL"),
 	}},
 	{260716, []step{
-		always("create table if not exists alist_list(" +
+		always("create table if not exists openlist_list(" +
 			"id integer primary key autoincrement, remark text, url text," +
 			"userName text, token text," +
 			"createTime integer DEFAULT (strftime('%s', 'now'))," +
 			"unique (url, userName))"),
-		addColumn("alist_list", "engineType", "alter table alist_list add column engineType text DEFAULT 'alist'"),
-		addColumn("alist_list", "systemKey", "alter table alist_list add column systemKey text DEFAULT NULL"),
-		addColumn("alist_list", "protected", "alter table alist_list add column protected integer DEFAULT 0"),
-		always("update alist_list set engineType='alist' where engineType is null"),
-		always("create unique index if not exists idx_alist_system_key " +
-			"on alist_list(systemKey) where systemKey is not null"),
+		addColumn("openlist_list", "engineType", "alter table openlist_list add column engineType text DEFAULT 'openlist'"),
+		addColumn("openlist_list", "systemKey", "alter table openlist_list add column systemKey text DEFAULT NULL"),
+		addColumn("openlist_list", "protected", "alter table openlist_list add column protected integer DEFAULT 0"),
+		always("update openlist_list set engineType='openlist' where engineType is null"),
+		always("create unique index if not exists idx_openlist_system_key " +
+			"on openlist_list(systemKey) where systemKey is not null"),
 		always("create table if not exists storage_mount(" +
 			"id integer primary key autoincrement, engineId integer not null, name text not null," +
 			"driverType text not null, config text not null, enabled integer DEFAULT 1," +
@@ -263,15 +258,15 @@ var alwaysRun = []step{
 	addColumn("notify", "onlyFailed", "alter table notify add column onlyFailed integer not null default 0"),
 	addColumn("notify", "remark", "alter table notify add column remark text"),
 
-	always("create table if not exists alist_list(" +
+	always("create table if not exists openlist_list(" +
 		"id integer primary key autoincrement, remark text, url text," +
 		"userName text, token text," +
 		"createTime integer DEFAULT (strftime('%s', 'now'))," +
 		"unique (url, userName))"),
-	addColumn("alist_list", "engineType", "alter table alist_list add column engineType text DEFAULT 'alist'"),
-	addColumn("alist_list", "systemKey", "alter table alist_list add column systemKey text DEFAULT NULL"),
-	addColumn("alist_list", "protected", "alter table alist_list add column protected integer DEFAULT 0"),
-	addColumn("alist_list", "copyConcurrency", "alter table alist_list add column copyConcurrency integer NOT NULL DEFAULT 5"),
+	addColumn("openlist_list", "engineType", "alter table openlist_list add column engineType text DEFAULT 'openlist'"),
+	addColumn("openlist_list", "systemKey", "alter table openlist_list add column systemKey text DEFAULT NULL"),
+	addColumn("openlist_list", "protected", "alter table openlist_list add column protected integer DEFAULT 0"),
+	addColumn("openlist_list", "copyConcurrency", "alter table openlist_list add column copyConcurrency integer NOT NULL DEFAULT 5"),
 
 	always("create table if not exists storage_mount(" +
 		"id integer primary key autoincrement, engineId integer not null," +
@@ -315,10 +310,11 @@ var alwaysRun = []step{
 	addColumn("job_source_snapshot_meta", "fullScanTime",
 		"alter table job_source_snapshot_meta add column fullScanTime integer DEFAULT NULL"),
 
-	always("create unique index if not exists idx_alist_system_key on alist_list(systemKey) where systemKey is not null"),
+	always("create unique index if not exists idx_openlist_system_key on openlist_list(systemKey) where systemKey is not null"),
 	guarded("job_task_item", "create index if not exists idx_job_task_item_task on job_task_item(taskId)"),
+	guarded("job_task_item", "create index if not exists idx_job_task_item_page on job_task_item(taskId,status,id)"),
 	guarded("job_task", "create index if not exists idx_job_task_job on job_task(jobId, createTime)"),
-	always("update alist_list set engineType='alist' where engineType is null"),
+	always("update openlist_list set engineType='openlist' where engineType is null"),
 }
 
 // groupAndLinkSchema is mapper/jobGroupMapper.py initSchema followed by
@@ -332,7 +328,7 @@ var groupAndLinkSchema = []step{
 	guarded("job", "create index if not exists idx_job_group on job(groupId)"),
 	always("create trigger if not exists clean_job_group after delete on job_group begin " +
 		"update job set groupId=null where groupId=old.id; end"),
-	guarded("job", "update job set groupId=null where groupId is not null and " +
+	guarded("job", "update job set groupId=null where groupId is not null and "+
 		"not exists (select 1 from job_group where job_group.id=job.groupId)"),
 	always("create table if not exists job_link (id integer primary key autoincrement, " +
 		"source integer not null, condition text not null, minutes integer not null)"),
@@ -346,9 +342,9 @@ var groupAndLinkSchema = []step{
 	always("create index if not exists idx_dispatch_history on job_dispatch(linkId,runTime desc,id desc)"),
 	always("create trigger if not exists clean_job_link after delete on job_link begin " +
 		"delete from job_dispatch where linkId=old.id; delete from job_link_target where linkId=old.id; end"),
-	guarded("job", "create trigger if not exists clean_job_links after delete on job begin " +
-		"delete from job_dispatch where target=old.id and result is null; " +
-		"delete from job_link_target where target=old.id; " +
-		"delete from job_link where source=old.id or not exists " +
+	guarded("job", "create trigger if not exists clean_job_links after delete on job begin "+
+		"delete from job_dispatch where target=old.id and result is null; "+
+		"delete from job_link_target where target=old.id; "+
+		"delete from job_link where source=old.id or not exists "+
 		"(select 1 from job_link_target where linkId=job_link.id); end"),
 }

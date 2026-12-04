@@ -14,8 +14,7 @@ import (
 type RunOutcome = jobs.Outcome
 
 // Trigger admits one run of a job, executes it synchronously and releases the
-// slot. It is the only entry point that starts a run, so the per-job lock and the
-// global quota can never be bypassed.
+// slot. Manual starts share its per-job reservation and global execution limit.
 //
 // Transaction discipline (v0.2 requirement): the task row is created and the
 // terminal transition committed in two short transactions. No transaction is open
@@ -36,37 +35,108 @@ func (r *Registry) Trigger(ctx context.Context, jobID int64) (RunOutcome, error)
 	return r.StartRun(ctx, jobID, status.Snapshot())
 }
 
-// StartRun executes one run for an already admitted job.
-func (r *Registry) StartRun(ctx context.Context, jobID int64, job repository.Job) (RunOutcome, error) {
+// Start registers a manual run before returning, without waiting for transfers.
+func (r *Registry) Start(ctx context.Context, jobID int64) (RunOutcome, error) {
+	admission, status := r.admit(jobID, true)
+	switch admission {
+	case Busy:
+		return RunOutcome{}, ErrJobRunning
+	case Updating:
+		return RunOutcome{}, ErrUpdateBusy
+	}
+	if status == nil {
+		return RunOutcome{}, repository.ErrJobNotFound
+	}
+	job := status.Snapshot()
+	queued := admission == Queued
+	taskStatus := int64(repository.TaskStatusRunning)
+	if queued {
+		taskStatus = repository.TaskStatusWaiting
+	}
+	taskID, err := r.createTask(jobID, job, taskStatus)
+	if err != nil {
+		if queued {
+			r.mu.Lock()
+			r.waiting--
+			r.mu.Unlock()
+		}
+		r.Release(jobID)
+		return RunOutcome{}, err
+	}
+	ready := make(chan struct{})
+	go func() {
+		defer r.Release(jobID)
+		r.execute(ctx, job, taskID, nil, ready, queued)
+	}()
+	<-ready
+	return RunOutcome{TaskID: taskID, Status: taskStatus}, nil
+}
+
+func (r *Registry) createTask(jobID int64, job repository.Job, status int64) (int64, error) {
 	if job.Enable != 1 {
-		return RunOutcome{}, ErrDisabledJob
+		return 0, ErrDisabledJob
 	}
 	r.mu.Lock()
 	if _, exists := r.entries[jobID]; !exists {
 		r.mu.Unlock()
-		return RunOutcome{}, repository.ErrJobNotFound
+		return 0, repository.ErrJobNotFound
 	}
-	taskID, err := r.store.InsertTask(jobID, r.clock.Now().Unix(), repository.TaskStatusRunning, 0)
+	taskID, err := r.store.InsertTask(jobID, r.clock.Now().Unix(), status, 0)
 	r.mu.Unlock()
+	return taskID, err
+}
+
+// StartRun executes one run for an already admitted job.
+func (r *Registry) StartRun(ctx context.Context, jobID int64, job repository.Job) (RunOutcome, error) {
+	taskID, err := r.createTask(jobID, job, repository.TaskStatusRunning)
 	if err != nil {
 		return RunOutcome{}, err
 	}
-	return r.execute(ctx, job, taskID, nil), nil
+	return r.execute(ctx, job, taskID, nil, nil, false), nil
+}
+
+// waitForSlot retains the per-job reservation while waiting for global capacity.
+func (r *Registry) waitForSlot(ctx context.Context) error {
+	for {
+		r.mu.Lock()
+		err := ctx.Err()
+		if err != nil || r.active-r.waiting < r.maxRuns {
+			r.waiting--
+			r.mu.Unlock()
+			return err
+		}
+		slots := r.slots
+		r.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-slots:
+		}
+	}
 }
 
 // execute performs one run and commits its terminal transition.
-func (r *Registry) execute(parent context.Context, job repository.Job, taskID int64, retry *retryQueue) RunOutcome {
+func (r *Registry) execute(parent context.Context, job repository.Job, taskID int64, retry *retryQueue, ready chan<- struct{}, queued bool) RunOutcome {
 	// A cancel *cause* is kept so the terminal status can distinguish an operator
 	// abort (status 7) from a process shutdown (status 4).
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
+	r.TrackRun(job.ID, taskID, cancel)
+	defer r.FinishRun(job.ID)
+	if ready != nil {
+		close(ready)
+	}
+	var startErr error
+	if queued {
+		startErr = r.waitForSlot(ctx)
+		if startErr == nil {
+			startErr = r.store.StartWaitingTask(taskID, r.clock.Now().Unix())
+		}
+	}
 	if r.timeout > 0 {
 		var cancelTimeout context.CancelFunc
 		ctx, cancelTimeout = context.WithTimeoutCause(ctx, r.timeout, context.DeadlineExceeded)
 		defer cancelTimeout()
 	}
-	r.TrackRun(job.ID, taskID, cancel)
-	defer r.FinishRun(job.ID)
 
 	state, _ := r.Status(job.ID)
 	if state == nil {
@@ -118,7 +188,9 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 			err := r.store.UpsertTaskItems([]map[string]any{itemRow(item, taskID)})
 			if state != nil && err == nil {
 				state.mu.Lock()
-				delete(state.items, item.Key())
+				// Retain the run's known files until FinishRun. The paged live view
+				// can then read memory without reloading all completed rows from SQL.
+				state.items[item.Key()] = item
 				state.mu.Unlock()
 			}
 			return err
@@ -140,7 +212,10 @@ func (r *Registry) execute(parent context.Context, job repository.Job, taskID in
 		close(retry.ready)
 	}
 	var result jobs.Result
-	runErr := ctx.Err()
+	runErr := startErr
+	if runErr == nil {
+		runErr = ctx.Err()
+	}
 	if runErr == nil {
 		result, runErr = r.runner.Run(ctx, ticket)
 	}
@@ -245,6 +320,7 @@ func (r *Registry) commitOutcome(job repository.Job, taskID int64, result jobs.R
 		"otherNum":   counts["otherNum"],
 		"allNum":     counts["allNum"],
 		"endTime":    finished,
+		"duration":   int64(0),
 	}
 	if task, err := r.store.TaskByID(taskID); err == nil && task.RunTime != nil {
 		payload["duration"] = finished - *task.RunTime
@@ -266,18 +342,18 @@ func stringPtr(value string) *string { return &value }
 // itemRow converts one run item into a job_task_item insert payload.
 func itemRow(item jobs.Item, taskID int64) map[string]any {
 	return map[string]any{
-		"taskId":      taskID,
-		"srcPath":     item.SrcPath,
-		"dstPath":     item.DstPath,
-		"isPath":      item.IsPath,
-		"fileName":    item.FileName,
-		"fileSize":    item.FileSize,
-		"type":        item.Type,
-		"alistTaskId": item.AlistTaskID,
-		"status":      item.Status,
-		"errMsg":      item.ErrMsg,
-		"retryReason": item.RetryReason,
-		"rapidUpload": item.RapidUpload,
+		"taskId":         taskID,
+		"srcPath":        item.SrcPath,
+		"dstPath":        item.DstPath,
+		"isPath":         item.IsPath,
+		"fileName":       item.FileName,
+		"fileSize":       item.FileSize,
+		"type":           item.Type,
+		"openlistTaskId": item.OpenListTaskID,
+		"status":         item.Status,
+		"errMsg":         item.ErrMsg,
+		"retryReason":    item.RetryReason,
+		"rapidUpload":    item.RapidUpload,
 	}
 }
 

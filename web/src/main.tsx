@@ -4,6 +4,7 @@ import { HashRouter } from "react-router-dom";
 
 import "@/assets/style/css-vars.css";
 import "@/styles/ui.css";
+import "@/styles/desktop.css";
 import App from "@/App";
 import { initTheme } from "@/theme";
 import { t } from "@/i18n";

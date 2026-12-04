@@ -20,9 +20,9 @@ type pageRequest struct {
 
 // pagedPeer serves one directory of size entries, optionally reporting a total.
 type pagedPeer struct {
-	mutex    sync.Mutex
-	requests []pageRequest
-	names    []string
+	mutex     sync.Mutex
+	requests  []pageRequest
+	names     []string
 	withTotal bool
 }
 

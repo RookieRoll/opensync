@@ -42,16 +42,31 @@ func openListDoubleCalls(t *testing.T) (*httptest.Server, *string) {
 	return peer, &mkdirBody
 }
 
-// TestAlistCRUD covers /svr/alist: list, add (which proves the token through
+// TestOpenListCRUD covers /svr/openlist: list, add (which proves the token through
 // /api/me), update, browse and delete, plus the frozen guard rails.
-func TestAlistCRUD(t *testing.T) {
+func TestOpenListCRUD(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.login(t)
 	headers := cookieHeader(cookie)
 	headers["Accept-Language"] = "en"
 	peer := openListDouble(t)
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete} {
+		request, err := http.NewRequest(method, f.http.URL+"/svr/alist", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Cookie", headers["Cookie"])
+		response, err := f.http.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusNotFound {
+			t.Fatalf("removed route %s: status %d", method, response.StatusCode)
+		}
+	}
 
-	_, envelope := f.call(t, http.MethodGet, "/svr/alist", nil, headers)
+	_, envelope := f.call(t, http.MethodGet, "/svr/openlist", nil, headers)
 	list, _ := envelope["data"].([]any)
 	if len(list) != 1 {
 		t.Fatalf("initial engines = %v, want only the built-in engine", envelope["data"])
@@ -64,13 +79,13 @@ func TestAlistCRUD(t *testing.T) {
 		t.Fatal("the list must never carry a token")
 	}
 
-	created, envelope := f.call(t, http.MethodPost, "/svr/alist", map[string]any{
+	created, envelope := f.call(t, http.MethodPost, "/svr/openlist", map[string]any{
 		"url": peer.URL + "/", "token": "secret-token", "remark": "peer",
 	}, headers)
 	if created.StatusCode != http.StatusOK || envelope["code"] != float64(200) {
 		t.Fatalf("add engine: %v", envelope)
 	}
-	rows, err := f.store.QueryRows("select id, userName, url, engineType from alist_list where remark='peer'")
+	rows, err := f.store.QueryRows("select id, userName, url, engineType from openlist_list where remark='peer'")
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("persisted engine: %v %v", rows, err)
 	}
@@ -80,39 +95,39 @@ func TestAlistCRUD(t *testing.T) {
 	if !strings.HasSuffix(rows[0]["url"].(string), strconv.Itoa(peerPort(peer))) {
 		t.Fatalf("url = %v", rows[0]["url"])
 	}
-	if rows[0]["engineType"] != "alist" {
-		t.Fatalf("engineType = %v, want the persisted default 'alist'", rows[0]["engineType"])
+	if rows[0]["engineType"] != "openlist" {
+		t.Fatalf("engineType = %v, want the persisted default 'openlist'", rows[0]["engineType"])
 	}
-	alistID := rows[0]["id"].(int64)
+	openlistID := rows[0]["id"].(int64)
 
 	// Changing the address without a token is refused: the stored credential must
 	// never follow a rewritten URL.
-	_, envelope = f.call(t, http.MethodPut, "/svr/alist", map[string]any{
-		"id": alistID, "url": peer.URL + "/v2", "remark": "peer",
+	_, envelope = f.call(t, http.MethodPut, "/svr/openlist", map[string]any{
+		"id": openlistID, "url": peer.URL + "/v2", "remark": "peer",
 	}, headers)
 	if envelope["msg"] != "Token is required when address changes" {
 		t.Fatalf("address change without token: %v", envelope)
 	}
 
-	_, envelope = f.call(t, http.MethodPut, "/svr/alist", map[string]any{
-		"id": alistID, "url": peer.URL, "remark": "renamed",
+	_, envelope = f.call(t, http.MethodPut, "/svr/openlist", map[string]any{
+		"id": openlistID, "url": peer.URL, "remark": "renamed",
 	}, headers)
 	if envelope["code"] != float64(200) {
 		t.Fatalf("update engine: %v", envelope)
 	}
 
-	_, envelope = f.call(t, http.MethodGet, "/svr/alist?alistId="+strconv.FormatInt(alistID, 10)+"&path=/", nil, headers)
+	_, envelope = f.call(t, http.MethodGet, "/svr/openlist?openlistId="+strconv.FormatInt(openlistID, 10)+"&path=/", nil, headers)
 	entries, _ := envelope["data"].([]any)
 	if len(entries) != 1 {
 		t.Fatalf("directory listing = %v", envelope["data"])
 	}
 
 	builtinID := builtin["id"].(float64)
-	_, envelope = f.call(t, http.MethodDelete, "/svr/alist", map[string]any{"id": builtinID}, headers)
+	_, envelope = f.call(t, http.MethodDelete, "/svr/openlist", map[string]any{"id": builtinID}, headers)
 	if envelope["msg"] != "The built-in opensync engine cannot be edited or deleted" {
 		t.Fatalf("delete built-in: %v", envelope)
 	}
-	_, envelope = f.call(t, http.MethodDelete, "/svr/alist", map[string]any{"id": alistID}, headers)
+	_, envelope = f.call(t, http.MethodDelete, "/svr/openlist", map[string]any{"id": openlistID}, headers)
 	if envelope["code"] != float64(200) {
 		t.Fatalf("delete engine: %v", envelope)
 	}

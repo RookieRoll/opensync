@@ -28,7 +28,7 @@ try {
     };
     const archive = { id: 12, engineId: 1, name: 'Archive', driverType: 'local', copyConcurrency: 2, config: { root_path: 'D:\\Archive' } };
     let saved = null;
-    await context.route('**/svr/alist', async route => {
+    await context.route('**/svr/openlist', async route => {
       assert.equal(route.request().method(), 'GET');
       await route.fulfill({ json: { code: 200, data: [engine] } });
     });

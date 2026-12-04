@@ -47,10 +47,10 @@ func NewRunner(deps Deps) *Runner {
 // persisted only through ticket.Report, and the source snapshot is read through
 // the store.
 func (r *Runner) Run(ctx context.Context, ticket jobs.Ticket) (jobs.Result, error) {
-	if ticket.Job.AlistID == nil {
-		return jobs.Result{}, jobs.Error("alist_not_found")
+	if ticket.Job.OpenListID == nil {
+		return jobs.Result{}, jobs.Error("openlist_not_found")
 	}
-	client, err := r.deps.Engines.Client(ctx, *ticket.Job.AlistID)
+	client, err := r.deps.Engines.Client(ctx, *ticket.Job.OpenListID)
 	if err != nil {
 		return jobs.Result{}, err
 	}
@@ -78,7 +78,7 @@ func (r *Runner) Run(ctx context.Context, ticket jobs.Ticket) (jobs.Result, erro
 		Client: client,
 		Cache:  r.cache,
 	}
-	engineID := *ticket.Job.AlistID
+	engineID := *ticket.Job.OpenListID
 	limit := r.concurrency(engineID)
 	task := sync.Task{
 		ScanFinished: ticket.ScanFinished,
@@ -119,10 +119,10 @@ func (r *Runner) Run(ctx context.Context, ticket jobs.Ticket) (jobs.Result, erro
 }
 
 // concurrency reads the engine's configured transfer quota. The column lives on
-// the alist row, not on the client, and engine.Engine.Normalize applies the
+// the openlist row, not on the client, and engine.Engine.Normalize applies the
 // frozen default when it is unset.
 func (r *Runner) concurrency(engineID int64) int {
-	rows, err := r.deps.Store.QueryRows("select copyConcurrency from alist_list where id=?", engineID)
+	rows, err := r.deps.Store.QueryRows("select copyConcurrency from openlist_list where id=?", engineID)
 	if err != nil || len(rows) == 0 {
 		return engine.DefaultCopyConcurrency
 	}
@@ -170,16 +170,16 @@ func (r *Runner) loadSnapshot(jobID int64) (sync.Snapshot, error) {
 // toJobsItem maps one reported item onto the job layer record.
 func toJobsItem(item sync.Item) jobs.Item {
 	out := jobs.Item{
-		SrcPath:     toString(item.SrcPath),
-		DstPath:     toString(item.DstPath),
-		IsPath:      item.IsPath,
-		FileName:    toString(item.FileName),
-		FileSize:    item.FileSize,
-		Type:        int64(item.Type),
-		AlistTaskID: item.AlistTaskID,
-		Status:      int64(item.Status),
-		RapidUpload: item.RapidUpload,
-		ErrMsg:      item.ErrMsg,
+		SrcPath:        toString(item.SrcPath),
+		DstPath:        toString(item.DstPath),
+		IsPath:         item.IsPath,
+		FileName:       toString(item.FileName),
+		FileSize:       item.FileSize,
+		Type:           int64(item.Type),
+		OpenListTaskID: item.OpenListTaskID,
+		Status:         int64(item.Status),
+		RapidUpload:    item.RapidUpload,
+		ErrMsg:         item.ErrMsg,
 	}
 	if item.Reason != nil {
 		raw, _ := json.Marshal(append([]string{item.Reason.Code}, item.Reason.Params...))

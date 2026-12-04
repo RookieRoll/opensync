@@ -60,7 +60,7 @@ func (r *Registry) RetryFiles(jobID int64, req jobs.RetryRequest) (map[string]an
 	queue := &retryQueue{id: *id, items: rows, ready: make(chan struct{})}
 	r.retries[jobID] = queue
 	go func() {
-		r.execute(context.Background(), job, *id, queue)
+		r.execute(context.Background(), job, *id, queue, nil, false)
 		r.retryMu.Lock()
 		delete(r.retries, jobID)
 		r.Release(jobID)
@@ -83,24 +83,6 @@ func (r *Registry) nextRetry(ctx context.Context, q *retryQueue) map[string]any 
 	q.progress = 0
 	q.current, _ = row["id"].(int64)
 	return row
-}
-
-func (r *Registry) QueuedRetries(jobID, taskID int64) []map[string]any {
-	r.retryMu.Lock()
-	defer r.retryMu.Unlock()
-	q := r.retries[jobID]
-	if q == nil || q.id != taskID || q.closed {
-		return nil
-	}
-	rows := make([]map[string]any, 0, len(q.items))
-	for _, old := range q.items {
-		row := map[string]any{"taskId": taskID, "status": int64(0), "progress": 0}
-		for _, key := range []string{"id", "srcPath", "dstPath", "fileName", "fileSize", "type", "isPath", "createTime"} {
-			row[key] = old[key]
-		}
-		rows = append(rows, row)
-	}
-	return rows
 }
 
 func (r *Registry) LiveRetry(retryID, itemID int64) (map[string]any, bool) {

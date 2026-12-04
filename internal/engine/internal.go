@@ -19,7 +19,7 @@ import (
 	"opensync/internal/storage"
 )
 
-// Task states reported by both engines (the frozen AList numbering).
+// Task states reported by both engines (the frozen OpenList numbering).
 const (
 	TaskWaiting   = 0
 	TaskRunning   = 1
@@ -126,8 +126,8 @@ func (c *InternalClient) Close() error {
 // User reports the built-in engine's display name.
 func (c *InternalClient) User() string { return BuiltinUserName }
 
-// AlistID keeps the persisted engine id available under the historical name.
-func (c *InternalClient) AlistID() int64 { return c.engine.ID }
+// OpenListID returns the persisted engine id.
+func (c *InternalClient) OpenListID() int64 { return c.engine.ID }
 
 // CheckWait spaces requests that share one top-level directory.
 func (c *InternalClient) CheckWait(ctx context.Context, value string, scanInterval time.Duration) {

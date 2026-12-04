@@ -35,20 +35,20 @@ https_storage_error: Cannot read or save the HTTPS configuration. Check the data
 init_sql: Database initialization completed
 admin_password_generated: "Generated a random password for admin: {}"
 admin_password_configured: "The manually configured password is in use."
-alist_not_found: AList not found, may have been deleted
+openlist_not_found: OpenList not found, may have been deleted
 del_job_course_error: An error occurred during job startup and the job will be automatically deleted. The job is {}
 job_not_found: The job was not found and may have been deleted
 task_not_found: Task not found, may have been deleted
 user_not_found: User does not exist
-alist_connect_fail: AList connection failed, please check whether it is filled in correctly
-address_incorrect: The AList address format is incorrect
+openlist_connect_fail: OpenList connection failed, please check whether it is filled in correctly
+address_incorrect: The OpenList address format is incorrect
 code_not_200: Code not 200
-alist_un_auth: AList authentication failed, possibly because the token has expired
-alist_fail_code_reason: "AList returns {}, reason: {}"
+openlist_un_auth: OpenList authentication failed, possibly because the token has expired
+openlist_fail_code_reason: "OpenList returns {}, reason: {}"
 without_token: Token is required when address changes
-add_alist_client_fail: "Failed to add AList client, reason: {}"
+add_openlist_client_fail: "Failed to add OpenList client, reason: {}"
 builtin_engine_protected: The built-in opensync engine cannot be edited or deleted
-task_may_delete: Task not found. You may have manually deleted the copy task in AList, or AList was restarted manually or abnormally.
+task_may_delete: Task not found. You may have manually deleted the copy task in OpenList, or OpenList was restarted manually or abnormally.
 task_info_retry: "Failed to query copy task status (attempt {}/{}), will retry: {}"
 task_timeout_abort: "Task {} ran longer than {} hours and was stopped as timed out"
 copy_interrupted: The copy was still unconfirmed when the task ended and is no longer tracked; please verify the result in the engine
@@ -144,7 +144,7 @@ local_path_protected: This local path is protected. Select a regular file or dir
 update_wrong_arch: 'Architecture mismatch: this system is {system}, but the update package is {package}. Upload a package for the correct architecture.'
 update_already_running: This executable is already running
 update_version_mismatch: The downloaded file does not match the selected version. Update aborted.
-alist_incomplete_directory_page: "Incomplete directory listing for {} (page {})."
+openlist_incomplete_directory_page: "Incomplete directory listing for {} (page {})."
 destination_paths_overlap: "A sync destination contains another destination in this job."
 move_target_hash_mismatch: "The existing content hash changed at the move destination: {}."
 local_scan_incomplete: "Could not verify the local directory entry: {}."
@@ -152,7 +152,7 @@ crypt_name_too_long: "Encrypted file and folder names support up to 4096 UTF-8 b
 crypt_name_record_invalid: "The encrypted name record is missing, damaged, or does not match this key."
 crypt_path_busy: "This encrypted path is being written. Try again later."
 crypt_name_conflict: "An encrypted file or folder with the same name already exists."
-alist_duplicate_directory_page: "Duplicate directory entry in {} (page {})."
+openlist_duplicate_directory_page: "Duplicate directory entry in {} (page {})."
 picker_mount_type_mismatch: "The selected mount does not match this storage type."
 picker_invalid_parent: "Select a valid parent directory."
 picker_smb_share_unavailable: "The selected SMB share is unavailable or inaccessible."

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
 	"time"
 
 	"opensync/internal/cron"
@@ -145,7 +144,7 @@ func normaliseJob(input map[string]any) (map[string]any, error) {
 		return nil, err
 	}
 	// Columns without a value are stored as NULL rather than as Go zero values.
-	for _, key := range []string{"remark", "alistId", "interval", "year", "month", "day", "week",
+	for _, key := range []string{"remark", "openlistId", "interval", "year", "month", "day", "week",
 		"day_of_week", "hour", "minute", "second", "start_date", "end_date", "exclude",
 		"minFileSize", "maxFileSize", "groupId"} {
 		if _, ok := job[key]; !ok {
@@ -249,7 +248,7 @@ func (s *Service) RunJob(ctx context.Context, jobID int64) (Outcome, error) {
 	if status.Job().Enable != 1 {
 		return Outcome{}, ErrDisabledJob
 	}
-	return s.Registry.Trigger(ctx, jobID)
+	return s.Registry.Start(ctx, jobID)
 }
 
 // RunAll starts every enabled job of a group (jobService.doAllJobManual).
@@ -368,7 +367,15 @@ func (s *Service) List(params map[string]any) (any, error) {
 	}
 	if _, paged := query["pageSize"]; paged {
 		if _, alsoPaged := query["pageNum"]; alsoPaged {
-			return map[string]any{"dataList": rows, "count": count}, nil
+			page := map[string]any{"dataList": rows, "count": count}
+			if _, overview := query["overview"]; overview {
+				stats, err := s.Store.JobStatusCounts(query)
+				if err != nil {
+					return nil, err
+				}
+				page["stats"] = stats
+			}
+			return page, nil
 		}
 	}
 	return rows, nil
@@ -424,73 +431,31 @@ func (s *Service) Current(jobID int64, filter *int64, languages ...string) (any,
 	if !ok {
 		return nil, nil
 	}
-	queuedRetries := s.Registry.QueuedRetries(jobID, taskID)
-	active := status.ActiveItems(taskID)
-	items, _, err := s.Store.TaskItems(map[string]any{"taskId": taskID})
+	query := map[string]any{"taskId": taskID, "pageNum": int64(1), "pageSize": int64(50), "status": int64(1)}
+	if filter != nil {
+		query["status"] = *filter
+	} else {
+		query["summaryOnly"] = true
+	}
+	page, err := NewTasks(s.Store, s.Registry).FilePage(query, languages...)
 	if err != nil {
 		return nil, err
-	}
-	for _, item := range items {
-		RenderReason(item, languages...)
-	}
-	if len(active) > 0 || len(queuedRetries) > 0 {
-		seen := make(map[ItemKey]bool, len(items))
-		for _, row := range items {
-			src, _ := row["srcPath"].(string)
-			dst, _ := row["dstPath"].(string)
-			name, _ := row["fileName"].(string)
-			seen[ItemKey{src, dst, name, asInt64(row["type"])}] = true
-		}
-		sort.Slice(active, func(i, j int) bool {
-			a, b := active[i], active[j]
-			if a.SrcPath != b.SrcPath {
-				return a.SrcPath < b.SrcPath
-			}
-			if a.DstPath != b.DstPath {
-				return a.DstPath < b.DstPath
-			}
-			return a.FileName < b.FileName
-		})
-		for _, item := range active {
-			if seen[item.Key()] {
-				continue
-			}
-			row := map[string]any{"taskId": taskID, "srcPath": item.SrcPath, "dstPath": item.DstPath, "fileName": item.FileName, "type": item.Type, "status": item.Status, "isPath": item.IsPath, "alistTaskId": item.AlistTaskID, "progress": item.Progress}
-			if item.FileSize != nil {
-				row["fileSize"] = *item.FileSize
-			}
-			items = append(items, row)
-			seen[item.Key()] = true
-		}
-		for _, row := range queuedRetries {
-			src, _ := row["srcPath"].(string)
-			dst, _ := row["dstPath"].(string)
-			name, _ := row["fileName"].(string)
-			if !seen[ItemKey{src, dst, name, asInt64(row["type"])}] {
-				items = append(items, row)
-			}
-		}
 	}
 	if filter != nil {
-		return currentStatusItems(items, *filter), nil
+		return page["dataList"], nil
 	}
-	task, err := s.Store.TaskByID(taskID)
-	if err != nil {
-		return nil, err
-	}
-	summary := currentSummary(task, items)
-	scanFinished, fileRetry, firstSync := status.RunFlags(taskID)
-	summary["scanFinish"], summary["fileRetry"] = scanFinished, fileRetry
-	summary["firstSync"] = nil
-	summary["syncDuration"] = int64(0)
-	if firstSync != 0 {
-		summary["firstSync"] = firstSync
-		summary["syncDuration"] = max(int64(0), time.Now().Unix()-firstSync)
-	}
-	return summary, nil
+	return page["summary"], nil
 }
 
 func currentSummary(task repository.TaskRow, items []map[string]any) map[string]any {
+	started := task.CreateTime
+	if task.RunTime != nil {
+		started = *task.RunTime
+	}
+	duration := max(int64(0), time.Now().Unix()-started)
+	if task.Status == repository.TaskStatusWaiting {
+		duration = 0
+	}
 	byStatus := map[string][]map[string]any{
 		"wait":    []map[string]any{},
 		"running": []map[string]any{},
@@ -529,17 +494,7 @@ func currentSummary(task repository.TaskRow, items []map[string]any) map[string]
 		"doingTask":        byStatus["running"],
 		"rapidUploadBytes": rapidBytes,
 		"createTime":       task.CreateTime,
-		"duration":         max(int64(0), time.Now().Unix()-task.CreateTime),
+		"runTime":          started,
+		"duration":         duration,
 	}
-}
-
-func currentStatusItems(items []map[string]any, status int64) []map[string]any {
-	filtered := make([]map[string]any, 0)
-	for _, item := range items {
-		value := asInt64(item["status"])
-		if value == status || (status == -1 && value >= 3 && value <= 9 && value != repository.ItemStatusFailed) {
-			filtered = append(filtered, item)
-		}
-	}
-	return filtered
 }

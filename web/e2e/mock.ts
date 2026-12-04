@@ -6,7 +6,7 @@ export interface JobRow {
   remark: string;
   srcPath: string;
   dstPath: string;
-  alistId: number;
+  openlistId: number;
   useCacheT: number;
   scanIntervalT: number;
   useCacheS: number;
@@ -58,7 +58,7 @@ function makeJobs(count: number): JobRow[] {
       remark: `作业 ${id}`,
       srcPath: `/src/${id}`,
       dstPath: `/dst/${id}: /backup/${id}`,
-      alistId: 2,
+      openlistId: 2,
       useCacheT: 1,
       scanIntervalT: 1,
       useCacheS: 0,
@@ -131,7 +131,7 @@ export function createWorld(overrides: Partial<World> = {}): World {
     settingsSave: "ok",
     engines: [
       { id: 1, engineType: "taosync", displayName: "opensync", remark: "内置", copyConcurrency: 5 },
-      { id: 2, engineType: "alist", remark: "云端", url: "https://openlist.example", userName: "admin", copyConcurrency: 3 },
+      { id: 2, engineType: "openlist", remark: "云端", url: "https://openlist.example", userName: "admin", copyConcurrency: 3 },
     ],
     mounts: [
       { id: 22, engineId: 1, name: "本地", driverType: "local", config: { root_path: "/data" }, copyConcurrency: 5, cacheDays: 30 },
@@ -218,7 +218,16 @@ export async function installMocks(page: Page, world: World) {
         return answer(route, envelope(null, 401, "sign_in"), 401);
       }
       if (query.taskId) {
-        return answer(route, envelope({ dataList: world.taskItems, count: world.taskItems.length }));
+        let items = world.taskItems;
+        const num = { wait: 0, running: 0, success: 0, fail: 0, other: 0 };
+        for (const item of items) num[item.status === 0 ? "wait" : item.status === 1 ? "running" : item.status === 2 ? "success" : item.status === 7 ? "fail" : "other"]++;
+        if (query.files) {
+          if (query.status !== undefined) items = items.filter(item => query.status === "-1" ? ![0,1,2,7].includes(item.status) : item.status === Number(query.status));
+          if (query.search) items = items.filter(item => [item.fileName,item.srcPath,item.dstPath].some(value => String(value ?? "").toLowerCase().includes(query.search.toLowerCase())));
+        }
+        const count = items.length;
+        const offset = (Number(query.pageNum ?? 1)-1)*Number(query.pageSize ?? 50);
+        return answer(route, envelope({ dataList: items.slice(offset, offset+Number(query.pageSize ?? 50)), count, summary: { num }, status: world.tasks[0]?.status ?? 2, active: (world.tasks[0]?.status ?? 2) < 2 }));
       }
       if (query.id && query.current) {
         const doing = world.taskItems.filter((item) => item.progress < 100);
@@ -240,11 +249,14 @@ export async function installMocks(page: Page, world: World) {
       const pageSize = Number(query.pageSize ?? 10);
       const delay = world.pageDelay[pageNum];
       if (delay) await sleep(delay);
-      const filtered = query.groupId ? world.jobs.filter((job) => String(job.groupId) === String(query.groupId)) : world.jobs;
+      const grouped = query.groupId ? world.jobs.filter((job) => String(job.groupId) === String(query.groupId)) : world.jobs;
+      const searched = query.search ? grouped.filter(job => job.remark.toLowerCase().includes(query.search.toLowerCase())) : grouped;
+      const stats = {all: searched.length, enabled: searched.filter(job=>job.enable===1).length, disabled: searched.filter(job=>job.enable!==1).length};
+      const filtered = query.enable !== undefined ? searched.filter(job=>job.enable===Number(query.enable)) : searched;
       const start = (pageNum - 1) * pageSize;
       return answer(
         route,
-        envelope({ dataList: filtered.slice(start, start + pageSize), count: filtered.length })
+        envelope({ dataList: filtered.slice(start, start + pageSize), count: filtered.length, stats })
       );
     }
 
@@ -260,7 +272,7 @@ export async function installMocks(page: Page, world: World) {
       return answer(route, envelope(null, 200, "操作成功"));
     }
 
-    if (path === "/alist") {
+    if (path === "/openlist") {
       return answer(route, envelope(world.engines));
     }
 

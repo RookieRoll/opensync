@@ -92,7 +92,7 @@ func TestJobListAndPagination(t *testing.T) {
 
 	for i, name := range []string{"one", "two", "three"} {
 		body := map[string]any{
-			"srcPath": "/src" + name + "/", "dstPath": "/dst" + name + "/", "alistId": 1,
+			"srcPath": "/src" + name + "/", "dstPath": "/dst" + name + "/", "openlistId": 1,
 			"method": 1, "interval": 60, "isCron": 0, "enable": 1, "remark": name, "sourceMode": 0,
 		}
 		if i == 2 {
@@ -135,6 +135,20 @@ func TestJobListAndPagination(t *testing.T) {
 	if list, _ := paged["dataList"].([]any); len(list) != 1 {
 		t.Fatalf("page 2 size = %d, want 1", len(list))
 	}
+	_, envelope = f.call(t, http.MethodGet, "/svr/job?pageSize=1&pageNum=1&overview=1&search=tw&enable=1", nil, cookieHeader(cookie))
+	if envelope["code"] != float64(200) {
+		t.Fatalf("search = %v", envelope)
+	}
+	paged = envelope["data"].(map[string]any)
+	stats := paged["stats"].(map[string]any)
+	if paged["count"] != float64(1) || stats["all"] != float64(1) || stats["enabled"] != float64(1) {
+		t.Fatalf("search/status counts = %v", paged)
+	}
+	_, envelope = f.call(t, http.MethodGet, "/svr/job?pageSize=1&pageNum=1&overview=1&search=tw&enable=0", nil, cookieHeader(cookie))
+	paged = envelope["data"].(map[string]any)
+	if paged["count"] != float64(0) || paged["stats"].(map[string]any)["enabled"] != float64(1) {
+		t.Fatalf("status filter changed overview = %v", paged)
+	}
 }
 
 // TestJobEnablePauseContinue covers the PUT enable/disable branches.
@@ -142,7 +156,7 @@ func TestJobEnablePauseContinue(t *testing.T) {
 	f := newJobFixture(t)
 	cookie := f.login(t)
 	_, created := f.call(t, http.MethodPost, "/svr/job", map[string]any{
-		"srcPath": "/s/", "dstPath": "/d/", "alistId": 1, "method": 1,
+		"srcPath": "/s/", "dstPath": "/d/", "openlistId": 1, "method": 1,
 		"interval": 30, "isCron": 0, "enable": 1, "sourceMode": 0,
 	}, cookieHeader(cookie))
 	jobID := created["data"].(map[string]any)["id"].(float64)
@@ -180,14 +194,12 @@ func TestJobEnablePauseContinue(t *testing.T) {
 	}
 }
 
-// TestManualRunRecordsAFailedTask proves a manual run answers honestly: it starts a
-// task that ends failed because the sync body is not implemented, and the response
-// reports it instead of pretending success.
+// The start response is separate from the eventual transfer failure in history.
 func TestManualRunRecordsAFailedTask(t *testing.T) {
 	f := newJobFixture(t)
 	cookie := f.login(t)
 	_, created := f.call(t, http.MethodPost, "/svr/job", map[string]any{
-		"srcPath": "/m/", "dstPath": "/n/", "alistId": 1, "method": 1,
+		"srcPath": "/m/", "dstPath": "/n/", "openlistId": 1, "method": 1,
 		"interval": 30, "isCron": 0, "enable": 1, "sourceMode": 0,
 	}, cookieHeader(cookie))
 	jobID := created["data"].(map[string]any)["id"].(float64)
@@ -199,6 +211,13 @@ func TestManualRunRecordsAFailedTask(t *testing.T) {
 	summary, _ := envelope["data"].(map[string]any)
 	if summary["started"] != float64(1) {
 		t.Fatalf("run summary = %v", summary)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for f.registry.ActiveRuns() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("manual task did not finish")
+		}
+		time.Sleep(time.Millisecond)
 	}
 
 	// The task history shows one task, failed with the explicit reason.
@@ -221,7 +240,7 @@ func TestTaskHistoryAndDetails(t *testing.T) {
 	f := newJobFixture(t)
 	cookie := f.login(t)
 	_, created := f.call(t, http.MethodPost, "/svr/job", map[string]any{
-		"srcPath": "/th/", "dstPath": "/td/", "alistId": 1, "method": 1,
+		"srcPath": "/th/", "dstPath": "/td/", "openlistId": 1, "method": 1,
 		"interval": 30, "isCron": 0, "enable": 1, "sourceMode": 0,
 	}, cookieHeader(cookie))
 	jobID := int64(created["data"].(map[string]any)["id"].(float64))
@@ -259,6 +278,20 @@ func TestTaskHistoryAndDetails(t *testing.T) {
 	if rows, _ := envelope["data"].([]any); len(rows) != 0 {
 		t.Fatalf("failed-item filter returned %d rows", len(rows))
 	}
+	// GET query values arrive as strings, including the paging and filter fields.
+	_, envelope = f.call(t, http.MethodGet, "/svr/job?taskId="+itoaFast(float64(taskID))+"&files=true&pageNum=1&pageSize=100&status=2&search=a", nil, cookieHeader(cookie))
+	if envelope["code"] != float64(200) {
+		t.Fatalf("file page = %v", envelope)
+	}
+	page := envelope["data"].(map[string]any)
+	if page["count"] != float64(1) || len(page["dataList"].([]any)) != 1 || page["pageSize"] != float64(100) {
+		t.Fatalf("file page = %v", page)
+	}
+	_, envelope = f.call(t, http.MethodGet, "/svr/job?taskId="+itoaFast(float64(taskID))+"&files=true&pageNum=1&status=7", nil, cookieHeader(cookie))
+	page = envelope["data"].(map[string]any)
+	if page["count"] != float64(0) || page["summary"].(map[string]any)["num"].(map[string]any)["success"] != float64(1) {
+		t.Fatalf("filtered page lost global summary: %v", page)
+	}
 }
 
 // TestRetryActionsAreExplicit covers retryAll / retryFile.
@@ -266,7 +299,7 @@ func TestRetryActionsAreExplicit(t *testing.T) {
 	f := newJobFixture(t)
 	cookie := f.login(t)
 	_, created := f.call(t, http.MethodPost, "/svr/job", map[string]any{
-		"srcPath": "/r/", "dstPath": "/rr/", "alistId": 1, "method": 1,
+		"srcPath": "/r/", "dstPath": "/rr/", "openlistId": 1, "method": 1,
 		"interval": 30, "isCron": 0, "enable": 1, "sourceMode": 0,
 	}, cookieHeader(cookie))
 	jobID := int64(created["data"].(map[string]any)["id"].(float64))
@@ -345,7 +378,7 @@ func TestGroupAndLinkEndpoints(t *testing.T) {
 	ids := make([]float64, 0, 2)
 	for i, path := range []string{"/l1/", "/l2/"} {
 		_, created := f.call(t, http.MethodPost, "/svr/job", map[string]any{
-			"srcPath": path, "dstPath": "/linkdst" + itoaFast(float64(i)) + "/", "alistId": 1, "method": 1,
+			"srcPath": path, "dstPath": "/linkdst" + itoaFast(float64(i)) + "/", "openlistId": 1, "method": 1,
 			"interval": 30, "isCron": 0, "enable": 1, "sourceMode": 0,
 		}, cookieHeader(cookie))
 		if created["code"] != float64(200) {
@@ -389,7 +422,7 @@ func TestJobDeleteRemovesTasks(t *testing.T) {
 	f := newJobFixture(t)
 	cookie := f.login(t)
 	_, created := f.call(t, http.MethodPost, "/svr/job", map[string]any{
-		"srcPath": "/del/", "dstPath": "/del2/", "alistId": 1, "method": 1,
+		"srcPath": "/del/", "dstPath": "/del2/", "openlistId": 1, "method": 1,
 		"interval": 30, "isCron": 0, "enable": 1, "sourceMode": 0,
 	}, cookieHeader(cookie))
 	jobID := int64(created["data"].(map[string]any)["id"].(float64))
@@ -412,7 +445,7 @@ func TestJobDeleteRemovesTasks(t *testing.T) {
 	// A duplicate job is rejected with the frozen same_exists message.
 	for i := 0; i < 2; i++ {
 		_, envelope = f.call(t, http.MethodPost, "/svr/job", map[string]any{
-			"srcPath": "/dup/", "dstPath": "/dup2/", "alistId": 1, "method": 1,
+			"srcPath": "/dup/", "dstPath": "/dup2/", "openlistId": 1, "method": 1,
 			"interval": 30, "isCron": 0, "enable": 1, "sourceMode": 0,
 		}, cookieHeader(cookie))
 	}
@@ -427,12 +460,12 @@ func TestJobValidationErrors(t *testing.T) {
 	cookie := f.login(t)
 	cases := []map[string]any{
 		// Overlapping source and target.
-		{"srcPath": "/same/", "dstPath": "/same/", "alistId": 1, "method": 1, "interval": 30, "isCron": 0, "sourceMode": 0},
+		{"srcPath": "/same/", "dstPath": "/same/", "openlistId": 1, "method": 1, "interval": 30, "isCron": 0, "sourceMode": 0},
 		// Invalid file size range.
-		{"srcPath": "/a/", "dstPath": "/b/", "alistId": 1, "method": 1, "interval": 30, "isCron": 0,
+		{"srcPath": "/a/", "dstPath": "/b/", "openlistId": 1, "method": 1, "interval": 30, "isCron": 0,
 			"minFileSize": 10, "maxFileSize": 5, "sourceMode": 0},
 		// Invalid filter value.
-		{"srcPath": "/c/", "dstPath": "/d/", "alistId": 1, "method": 1, "interval": 30, "isCron": 0,
+		{"srcPath": "/c/", "dstPath": "/d/", "openlistId": 1, "method": 1, "interval": 30, "isCron": 0,
 			"minFileSize": -1, "sourceMode": 0},
 	}
 	for _, body := range cases {

@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { BrandIcon, LocaleSelect, ThemeToggle } from "@/components/BrandAndHeader";
+import { BrandIcon, GithubLink, LocaleSelect, ThemeToggle } from "@/components/BrandAndHeader";
 import { Button, Checkbox, Dialog, Form, FormItem, Icon, Input, focusFirstInvalid, message } from "@/ui";
 import { login, resetPwd } from "@/api/user";
 import { useSession } from "@/session";
 import { t } from "@/i18n";
 import { clearRememberedLogin, loadRememberedLogin, saveRememberedLogin } from "@/utils/loginRemember";
-import loginBackground from "@/assets/images/login-bg.jpg";
 
 const FIELD_IDS = {
   userName: "login-username",
@@ -95,18 +94,22 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="login-page" style={{ backgroundImage: `url(${loginBackground})` }}>
-      <div className="login-card">
-      <div className="login-topbar">
-        <LocaleSelect />
-        <ThemeToggle />
-      </div>
+    <div className="login-page">
+      <header className="login-topbar">
         <div className="logo-box">
           <BrandIcon />
           <span>{t("title")}</span>
         </div>
-        <h1 className="login-title">{t("login.title")}</h1>
-        <form method="post" onSubmit={submit} noValidate>
+        <div className="login-utilities"><GithubLink /><LocaleSelect /><ThemeToggle /></div>
+      </header>
+      <main className="login-main">
+      <section className="login-card" aria-labelledby="login-title">
+        <div className="login-heading">
+          <span className="login-symbol" aria-hidden="true"><Icon name="lock" /></span>
+          <h1 className="login-title" id="login-title">{t("login.title")}</h1>
+          <p id="login-description">{t("login.subtitle")}</p>
+        </div>
+        <form method="post" onSubmit={submit} noValidate aria-labelledby="login-title" aria-describedby="login-description">
           <Form>
             <FormItem label={t("login.userNameLabel")} htmlFor={FIELD_IDS.userName} error={errors.userName}>
               <div className="login-input"><Icon name="user" />
@@ -115,10 +118,13 @@ export default function LoginPage() {
                 name="username"
                 autoComplete="username"
                 autoCapitalize="none"
+                autoCorrect="off"
                 spellCheck={false}
+                required
                 placeholder={t("login.userName")}
                 value={userName}
                 invalid={Boolean(errors.userName)}
+                aria-describedby={errors.userName ? `${FIELD_IDS.userName}-error` : undefined}
                 onChange={(event) => setUserName(event.target.value)}
               />
               </div>
@@ -130,9 +136,11 @@ export default function LoginPage() {
                 type="password"
                 name="current-password"
                 autoComplete="current-password"
+                required
                 placeholder={t("login.passwd")}
                 value={passwd}
                 invalid={Boolean(errors.passwd)}
+                aria-describedby={errors.passwd ? `${FIELD_IDS.passwd}-error` : undefined}
                 onChange={(event) => setPasswd(event.target.value)}
               />
               </div>
@@ -156,7 +164,8 @@ export default function LoginPage() {
             {t("login.loginBtn")}
           </Button>
         </form>
-      </div>
+      </section>
+      </main>
 
       <Dialog
         className="reset-password-dialog"

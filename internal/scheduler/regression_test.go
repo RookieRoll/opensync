@@ -161,7 +161,7 @@ func TestSourceSnapshotInvalidatedOnPathChange(t *testing.T) {
 	svc := jobs.New(store, registry)
 
 	created, err := svc.AddJob(map[string]any{
-		"srcPath": "/a/", "dstPath": "/dst/", "alistId": int64(1), "method": int64(1),
+		"srcPath": "/a/", "dstPath": "/dst/", "openlistId": int64(1), "method": int64(1),
 		"interval": int64(30), "isCron": int64(0), "enable": int64(1), "sourceMode": int64(0),
 	})
 	if err != nil {
@@ -179,7 +179,7 @@ func TestSourceSnapshotInvalidatedOnPathChange(t *testing.T) {
 
 	// Editing the source path must clear it: /a/ and /b/ are different sources.
 	if _, err := svc.EditJob(map[string]any{
-		"id": jobID, "srcPath": "/b/", "dstPath": "/dst/", "alistId": int64(1),
+		"id": jobID, "srcPath": "/b/", "dstPath": "/dst/", "openlistId": int64(1),
 		"method": int64(1), "interval": int64(30), "isCron": int64(0), "enable": int64(1),
 		"sourceMode": int64(0),
 	}); err != nil {
@@ -194,7 +194,7 @@ func TestSourceSnapshotInvalidatedOnPathChange(t *testing.T) {
 		t.Fatalf("re-seed snapshot: %v", err)
 	}
 	if _, err := svc.EditJob(map[string]any{
-		"id": jobID, "srcPath": "/b/", "dstPath": "/dst/", "alistId": int64(1),
+		"id": jobID, "srcPath": "/b/", "dstPath": "/dst/", "openlistId": int64(1),
 		"method": int64(1), "interval": int64(45), "isCron": int64(0), "enable": int64(1),
 		"remark": "only the interval changed", "sourceMode": int64(0),
 	}); err != nil {

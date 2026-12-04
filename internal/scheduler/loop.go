@@ -223,13 +223,16 @@ func (r *Registry) CancelAllRuns(cause error) {
 // registry became idle.
 func (r *Registry) WaitIdle(ctx context.Context) bool {
 	for {
-		if r.ActiveRuns() == 0 {
+		r.mu.Lock()
+		idle, slots := r.active == 0, r.slots
+		r.mu.Unlock()
+		if idle {
 			return true
 		}
 		select {
 		case <-ctx.Done():
 			return false
-		case <-r.slots:
+		case <-slots:
 		}
 	}
 }

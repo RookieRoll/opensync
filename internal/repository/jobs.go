@@ -18,15 +18,15 @@ import (
 
 // Task statuses from mapper/jobMapper.py and common/locales.py task_status.
 const (
-	TaskStatusWaiting   = 0
-	TaskStatusRunning   = 1
-	TaskStatusSuccess   = 2
-	TaskStatusPartial   = 3
-	TaskStatusAborted   = 4 // aborted because the process restarted
-	TaskStatusTimeout   = 5
-	TaskStatusFailed    = 6
-	TaskStatusManual    = 7 // failed items / aborted by hand
-	TaskStatusNothing   = 8 // no files needed syncing
+	TaskStatusWaiting = 0
+	TaskStatusRunning = 1
+	TaskStatusSuccess = 2
+	TaskStatusPartial = 3
+	TaskStatusAborted = 4 // aborted because the process restarted
+	TaskStatusTimeout = 5
+	TaskStatusFailed  = 6
+	TaskStatusManual  = 7 // failed items / aborted by hand
+	TaskStatusNothing = 8 // no files needed syncing
 )
 
 // Item statuses for job_task_item. Only 0, 2 and 7 apply to deletion items.
@@ -52,22 +52,22 @@ const (
 
 // SourceSnapshotFields are the job columns whose change invalidates the recorded
 // source snapshot (jobMapper.SOURCE_SNAPSHOT_FIELDS).
-var SourceSnapshotFields = []string{"alistId", "srcPath", "dstPath", "method", "exclude", "minFileSize", "maxFileSize"}
+var SourceSnapshotFields = []string{"openlistId", "srcPath", "dstPath", "method", "exclude", "minFileSize", "maxFileSize"}
 
 // MaxSQLiteInteger bounds the file size filters, as jobService.normalizeFileSize does.
 const MaxSQLiteInteger = 9223372036854775807
 
 // Sentinel errors mirroring the frozen locale keys used across the job domain.
 var (
-	ErrJobNotFound        = errors.New("job_not_found")
-	ErrTaskNotFound       = errors.New("task_not_found")
-	ErrGroupNotFound      = errors.New("job_group_not_found")
-	ErrGroupNameExists    = errors.New("job_group_name_exists")
-	ErrGroupJobMissing    = errors.New("job_group_job_missing")
-	ErrSameExists         = errors.New("same_exists")
-	ErrLinkJobMissing     = errors.New("link_job_missing")
-	ErrLinkCycle          = errors.New("link_cycle")
-	ErrLinkNotFound       = errors.New("link_not_found")
+	ErrJobNotFound     = errors.New("job_not_found")
+	ErrTaskNotFound    = errors.New("task_not_found")
+	ErrGroupNotFound   = errors.New("job_group_not_found")
+	ErrGroupNameExists = errors.New("job_group_name_exists")
+	ErrGroupJobMissing = errors.New("job_group_job_missing")
+	ErrSameExists      = errors.New("same_exists")
+	ErrLinkJobMissing  = errors.New("link_job_missing")
+	ErrLinkCycle       = errors.New("link_cycle")
+	ErrLinkNotFound    = errors.New("link_not_found")
 	// ErrJobChangedDuringSync is raised when the source-relevant columns changed
 	// while a scan was running, so its result must not be committed.
 	ErrJobChangedDuringSync = errors.New("job_changed_during_sync")
@@ -81,7 +81,7 @@ type Job struct {
 	Remark        *string
 	SrcPath       string
 	DstPath       string
-	AlistID       *int64
+	OpenListID    *int64
 	UseCacheT     int64
 	ScanIntervalT int64
 	UseCacheS     int64
@@ -115,7 +115,7 @@ func (j Job) JobMap() map[string]any {
 		"remark":        nullable(j.Remark),
 		"srcPath":       j.SrcPath,
 		"dstPath":       j.DstPath,
-		"alistId":       nullableInt(j.AlistID),
+		"openlistId":    nullableInt(j.OpenListID),
 		"useCacheT":     j.UseCacheT,
 		"scanIntervalT": j.ScanIntervalT,
 		"useCacheS":     j.UseCacheS,
@@ -159,7 +159,7 @@ func nullableInt(value *int64) any {
 
 // jobColumns lists the columns in declaration order; every reader scans through it.
 var jobColumns = []string{
-	"id", "enable", "remark", "srcPath", "dstPath", "alistId", "useCacheT", "scanIntervalT",
+	"id", "enable", "remark", "srcPath", "dstPath", "openlistId", "useCacheT", "scanIntervalT",
 	"useCacheS", "scanIntervalS", "method", "sourceMode", "interval", "isCron", "year", "month",
 	"day", "week", "day_of_week", "hour", "minute", "second", "start_date", "end_date",
 	"exclude", "minFileSize", "maxFileSize", "groupId", "createTime",
@@ -172,7 +172,7 @@ func scanJob(scan rowScanner) (Job, error) {
 	var (
 		job        Job
 		remark     sql.NullString
-		alistID    sql.NullInt64
+		openlistID sql.NullInt64
 		useCacheT  sql.NullInt64
 		scanT      sql.NullInt64
 		useCacheS  sql.NullInt64
@@ -194,7 +194,7 @@ func scanJob(scan rowScanner) (Job, error) {
 		groupID    sql.NullInt64
 		createTime sql.NullInt64
 	)
-	if err := scan.Scan(&job.ID, &job.Enable, &remark, &job.SrcPath, &job.DstPath, &alistID,
+	if err := scan.Scan(&job.ID, &job.Enable, &remark, &job.SrcPath, &job.DstPath, &openlistID,
 		&useCacheT, &scanT, &useCacheS, &scanS, &job.Method,
 		&job.SourceMode, &interval, &job.IsCron, &year, &month, &day, &week, &dayOfWeek, &hour,
 		&minute, &second, &startDate, &endDate, &exclude, &minSize, &maxSize, &groupID, &createTime); err != nil {
@@ -215,7 +215,7 @@ func scanJob(scan rowScanner) (Job, error) {
 		job.ScanIntervalS = scanS.Int64
 	}
 	job.Remark = stringPtr(remark)
-	job.AlistID = intPtr(alistID)
+	job.OpenListID = intPtr(openlistID)
 	job.Interval = intPtr(interval)
 	job.Year = stringPtr(year)
 	job.Month = stringPtr(month)
@@ -255,22 +255,52 @@ func intPtr(value sql.NullInt64) *int64 {
 
 // Jobs lists jobs for the frozen getJobList query shapes.
 func (s *Store) Jobs(params map[string]any) ([]map[string]any, int64, error) {
-	query := "select * from job order by createTime desc "
-	where := ""
+	where, args := jobListWhere(params, true)
+	return s.pagedJobs("select * from job "+where+"order by createTime desc, id desc ", args, params)
+}
+
+func jobListWhere(params map[string]any, includeEnable bool) (string, []any) {
+	clauses := []string{}
 	args := []any{}
 	if groupFilter, ok := params["groupId"]; ok && groupFilter != nil {
 		switch value := groupFilter.(type) {
 		case string:
 			if value == "ungrouped" {
-				where = "where groupId is null "
+				clauses = append(clauses, "groupId is null")
 			}
 		default:
-			where = "where groupId = ? "
+			clauses = append(clauses, "groupId = ?")
 			args = append(args, groupFilter)
 		}
 	}
-	query = strings.Replace(query, "order by", where+"order by", 1)
-	return s.pagedJobs(query, args, params)
+	if search, ok := params["search"].(string); ok && strings.TrimSpace(search) != "" {
+		clauses = append(clauses, "instr(lower(coalesce(remark,'')),lower(?))>0")
+		args = append(args, strings.TrimSpace(search))
+	}
+	if enabled, ok := parseIntParam(params, "enable"); includeEnable && ok {
+		clauses = append(clauses, "enable=?")
+		args = append(args, enabled)
+	}
+	if len(clauses) == 0 {
+		return "", args
+	}
+	return "where " + strings.Join(clauses, " and ") + " ", args
+}
+
+func (s *Store) JobStatusCounts(params map[string]any) (map[string]int64, error) {
+	where, args := jobListWhere(params, false)
+	rows, err := s.QueryRows("select enable,count(*) as num from job "+where+"group by enable", args...)
+	counts := map[string]int64{"all": 0, "enabled": 0, "disabled": 0}
+	for _, row := range rows {
+		num := asInt64(row["num"])
+		counts["all"] += num
+		if asInt64(row["enable"]) == 1 {
+			counts["enabled"] += num
+		} else {
+			counts["disabled"] += num
+		}
+	}
+	return counts, err
 }
 
 // pagedJobs applies sqlBase.fetchall_to_page semantics: pageNum and pageSize
@@ -403,14 +433,14 @@ func (s *Store) scanJobs(query string, args ...any) ([]Job, error) {
 }
 
 // InsertJob inserts a job and returns its id, rejecting a duplicate
-// (srcPath,dstPath,alistId) the way the frozen unique constraint is surfaced.
+// (srcPath,dstPath,openlistId) the way the frozen unique constraint is surfaced.
 func (s *Store) InsertJob(values map[string]any) (int64, error) {
 	if groupID, ok := values["groupId"]; ok && groupID != nil {
 		if err := s.requireGroup(groupID); err != nil {
 			return 0, err
 		}
 	}
-	query := "insert into job (enable, remark, srcPath, dstPath, alistId, useCacheT, scanIntervalT, useCacheS, " +
+	query := "insert into job (enable, remark, srcPath, dstPath, openlistId, useCacheT, scanIntervalT, useCacheS, " +
 		"scanIntervalS, method, sourceMode, interval, isCron, year, month, day, week, day_of_week, hour, " +
 		"minute, second, start_date, end_date, exclude, minFileSize, maxFileSize, groupId) " +
 		"values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
@@ -439,7 +469,7 @@ func (s *Store) UpdateJob(jobID int64, values map[string]any, clearSnapshot bool
 			return ErrGroupNotFound
 		}
 	}
-	query := "update job set enable=?, remark=?, srcPath=?, dstPath=?, alistId=?, useCacheT=?, scanIntervalT=?, " +
+	query := "update job set enable=?, remark=?, srcPath=?, dstPath=?, openlistId=?, useCacheT=?, scanIntervalT=?, " +
 		"useCacheS=?, scanIntervalS=?, method=?, sourceMode=?, interval=?, isCron=?, year=?, month=?, day=?, " +
 		"week=?, day_of_week=?, hour=?, minute=?, second=?, start_date=?, end_date=?, exclude=?, " +
 		"minFileSize=?, maxFileSize=?, groupId=? where id=?"
@@ -463,7 +493,7 @@ func (s *Store) UpdateJob(jobID int64, values map[string]any, clearSnapshot bool
 }
 
 func jobArgs(values map[string]any) []any {
-	keys := []string{"enable", "remark", "srcPath", "dstPath", "alistId", "useCacheT", "scanIntervalT",
+	keys := []string{"enable", "remark", "srcPath", "dstPath", "openlistId", "useCacheT", "scanIntervalT",
 		"useCacheS", "scanIntervalS", "method", "sourceMode", "interval", "isCron", "year", "month", "day",
 		"week", "day_of_week", "hour", "minute", "second", "start_date", "end_date", "exclude",
 		"minFileSize", "maxFileSize", "groupId"}
@@ -528,14 +558,14 @@ func (s *Store) DeleteJob(jobID int64) error {
 
 // TaskRow is one job_task row.
 type TaskRow struct {
-	ID         int64
-	JobID      int64
-	Status     int64
-	ErrMsg     *string
+	ID          int64
+	JobID       int64
+	Status      int64
+	ErrMsg      *string
 	RetryReason *string
-	RunTime    *int64
-	TaskNum    *string
-	CreateTime int64
+	RunTime     *int64
+	TaskNum     *string
+	CreateTime  int64
 }
 
 var taskColumns = []string{"id", "jobId", "status", "errMsg", "retryReason", "runTime", "taskNum", "createTime"}
@@ -578,8 +608,18 @@ func (t TaskRow) TaskMap() map[string]any {
 
 // InsertTask creates a running task row and returns its id.
 func (s *Store) InsertTask(jobID, runTime, status, fileRetry int64) (int64, error) {
+	var started any = runTime
+	if status == TaskStatusWaiting {
+		started = nil
+	}
 	return s.Insert("insert into job_task (jobId, runTime, status, fileRetry) values (?, ?, ?, ?)",
-		jobID, runTime, status, fileRetry)
+		jobID, started, status, fileRetry)
+}
+
+// StartWaitingTask records when a queued task actually obtains execution capacity.
+func (s *Store) StartWaitingTask(taskID, runTime int64) error {
+	_, err := s.Exec("update job_task set status=1,runTime=? where id=? and status=0", runTime, taskID)
+	return err
 }
 
 // SetTaskStatus writes a terminal task transition (jobMapper.updateJobTaskStatus).
@@ -793,19 +833,29 @@ func (s *Store) TaskItems(params map[string]any) ([]map[string]any, int64, error
 	args := []any{taskID}
 	for _, filter := range []string{"status", "type", "rapidUpload"} {
 		if value, ok := params[filter]; ok && value != nil {
+			if status, ok := parseIntParam(params, "status"); filter == "status" && ok && status == -1 {
+				query += "and status not in (0,1,2,7) "
+				continue
+			}
 			query += "and " + filter + "=? "
 			args = append(args, value)
 		}
 	}
+	if search, ok := params["search"].(string); ok && search != "" {
+		query += "and (instr(lower(coalesce(fileName,'')),lower(?))>0 or instr(lower(coalesce(srcPath,'')),lower(?))>0 or instr(lower(coalesce(dstPath,'')),lower(?))>0) "
+		args = append(args, search, search, search)
+	}
 	query += "order by createTime desc, id desc "
+	if files, _ := params["files"].(bool); files {
+		query = query[:strings.Index(query, "order by")] + "order by case status when 1 then 0 when 0 then 1 when 7 then 2 when 2 then 3 else 4 end, coalesce(fileName,''), coalesce(srcPath,''), coalesce(dstPath,''), type, id "
+	}
 	pageSize, hasPageSize := parseIntParam(params, "pageSize")
 	pageNum, hasPageNum := parseIntParam(params, "pageNum")
 	if hasPageSize && hasPageNum {
 		countQuery := query[:strings.Index(query, "order by")]
 		count, err := s.Scalar("select count(*) from ("+countQuery+") ", args...)
 		if err != nil {
-			// The frozen helper rewrites "select *" with "count(id)"; keep that shape.
-			count = 0
+			return nil, 0, err
 		}
 		rows, err := s.QueryRows(query+"limit ? offset ?",
 			append(args, pageSize, (pageNum-1)*pageSize)...)
@@ -854,19 +904,19 @@ func (s *Store) UpsertTaskItems(items []map[string]any) error {
 	}
 	now := time.Now().Unix()
 	type itemRow struct {
-		taskID       any
-		srcPath      any
-		dstPath      any
-		isPath       int64
-		fileName     any
-		fileSize     any
-		opType       any
-		alistTaskID  any
-		status       any
-		errMsg       any
-		retryReason  any
-		rapidUpload  int64
-		createTime   any
+		taskID         any
+		srcPath        any
+		dstPath        any
+		isPath         int64
+		fileName       any
+		fileSize       any
+		opType         any
+		openlistTaskID any
+		status         any
+		errMsg         any
+		retryReason    any
+		rapidUpload    int64
+		createTime     any
 	}
 	rows := make([]itemRow, 0, len(items))
 	keys := make([][5]any, 0, len(items))
@@ -875,14 +925,14 @@ func (s *Store) UpsertTaskItems(items []map[string]any) error {
 		if !ok || createTime == nil {
 			createTime = now
 		}
-		alphaTask, hasAlistTask := item["alistTaskId"]
-		if !hasAlistTask {
+		alphaTask, hasOpenListTask := item["openlistTaskId"]
+		if !hasOpenListTask {
 			alphaTask = nil
 		}
 		rows = append(rows, itemRow{
 			taskID: item["taskId"], srcPath: item["srcPath"], dstPath: item["dstPath"],
 			isPath: boolToInt(item["isPath"]), fileName: item["fileName"], fileSize: item["fileSize"],
-			opType: item["type"], alistTaskID: alphaTask, status: item["status"], errMsg: item["errMsg"],
+			opType: item["type"], openlistTaskID: alphaTask, status: item["status"], errMsg: item["errMsg"],
 			retryReason: item["retryReason"], rapidUpload: boolToInt(item["rapidUpload"]),
 			createTime: createTime,
 		})
@@ -893,7 +943,7 @@ func (s *Store) UpsertTaskItems(items []map[string]any) error {
 		const deleteQuery = "delete from job_task_item where taskId=? and srcPath is ? and dstPath is ? " +
 			"and fileName is ? and type is ?"
 		const insertQuery = "insert into job_task_item (taskId, srcPath, dstPath, isPath, fileName, " +
-			"fileSize, type, alistTaskId, status, errMsg, retryReason, rapidUpload, createTime) " +
+			"fileSize, type, openlistTaskId, status, errMsg, retryReason, rapidUpload, createTime) " +
 			"values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 		for i, row := range rows {
 			key := keys[i]
@@ -901,7 +951,7 @@ func (s *Store) UpsertTaskItems(items []map[string]any) error {
 				return err
 			}
 			if _, err := tx.Exec(insertQuery, row.taskID, row.srcPath, row.dstPath, row.isPath,
-				row.fileName, row.fileSize, row.opType, row.alistTaskID, row.status, row.errMsg,
+				row.fileName, row.fileSize, row.opType, row.openlistTaskID, row.status, row.errMsg,
 				row.retryReason, row.rapidUpload, row.createTime); err != nil {
 				return err
 			}
@@ -932,11 +982,11 @@ func (s *Store) InsertTaskItems(items []map[string]any) error {
 	}
 	return s.withTx(func(tx *sql.Tx) error {
 		query := "insert into job_task_item (taskId, srcPath, dstPath, isPath, fileName, fileSize, type, " +
-			"alistTaskId, status, errMsg, retryReason, rapidUpload, createTime) " +
+			"openlistTaskId, status, errMsg, retryReason, rapidUpload, createTime) " +
 			"values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 		for _, row := range rows {
 			if _, err := tx.Exec(query, row["taskId"], row["srcPath"], row["dstPath"],
-				boolToInt(row["isPath"]), row["fileName"], row["fileSize"], row["type"], row["alistTaskId"],
+				boolToInt(row["isPath"]), row["fileName"], row["fileSize"], row["type"], row["openlistTaskId"],
 				row["status"], row["errMsg"], row["retryReason"], boolToInt(row["rapidUpload"]),
 				row["createTime"]); err != nil {
 				return err
@@ -1240,7 +1290,7 @@ func (s *Store) CreateGroup(name string) (map[string]any, error) {
 		return nil, err
 	}
 	var (
-		row       = map[string]any{"id": id, "name": name, "sortOrder": nextOrder, "jobCount": int64(0)}
+		row        = map[string]any{"id": id, "name": name, "sortOrder": nextOrder, "jobCount": int64(0)}
 		createTime sql.NullInt64
 	)
 	if err := tx.QueryRow("select createTime from job_group where id=?", id).Scan(&createTime); err == nil && createTime.Valid {
@@ -1699,7 +1749,7 @@ func (s *Store) SetDispatchResult(dispatchID int64, result string, detail *strin
 
 // RecoverInterruptedDispatches fails the deliveries a dead process left launching.
 func (s *Store) RecoverInterruptedDispatches() error {
-	_, err := s.Exec("update job_dispatch set result='failed',detail='link_interrupted' "+
+	_, err := s.Exec("update job_dispatch set result='failed',detail='link_interrupted' " +
 		"where result='launching'")
 	return err
 }

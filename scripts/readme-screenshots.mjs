@@ -17,9 +17,9 @@ const MiB = 1024 ** 2;
 const user = { id: 1, userName: '桃桃爸爸', createTime: time('2026-01-01T09:00:00') };
 const engines = [
   { id: 1, engineType: 'taosync', displayName: 'opensync', remark: '家庭数据中心', directoryCount: 4 },
-  { id: 2, engineType: 'alist', userName: '家庭云盘', url: 'http://192.168.1.20:5244', remark: '家庭照片与旅行影像' },
-  { id: 3, engineType: 'alist', userName: '工作资料库', url: 'http://192.168.1.30:5244', remark: '项目文档与设计素材' },
-  { id: 4, engineType: 'alist', userName: '异地备份', url: 'https://家庭备份.example.com', remark: '每晚定时归档' },
+  { id: 2, engineType: 'openlist', userName: '家庭云盘', url: 'http://192.168.1.20:5244', remark: '家庭照片与旅行影像' },
+  { id: 3, engineType: 'openlist', userName: '工作资料库', url: 'http://192.168.1.30:5244', remark: '项目文档与设计素材' },
+  { id: 4, engineType: 'openlist', userName: '异地备份', url: 'https://家庭备份.example.com', remark: '每晚定时归档' },
 ];
 const mounts = [
   { id: 11, name: '家庭相册', driverType: 'local', config: { root_path: 'D:\\家庭资料\\照片' } },
@@ -38,7 +38,7 @@ const jobSpecs = [
   ['学习资料同步', '/学习资料/阅读笔记', '/家庭备份/学习资料', 1, 1, 0],
 ];
 const jobs = jobSpecs.map(([remark, srcPath, dstPath, method, enable, isCron], i) => ({
-  id: i + 1, alistId: [2, 7].includes(i) ? 3 : i === 4 ? 4 : 1, remark, srcPath, dstPath, method, enable, isCron,
+  id: i + 1, openlistId: [2, 7].includes(i) ? 3 : i === 4 ? 4 : 1, remark, srcPath, dstPath, method, enable, isCron,
   sourceMode: 0, useCacheT: 1, scanIntervalT: 1, useCacheS: 0, scanIntervalS: 0,
   interval: i === 0 ? 60 : 1440, exclude: '临时文件/:*.缓存', minFileSize: 1024, maxFileSize: 8 * GiB,
   year: null, month: null, day: null, week: null, day_of_week: null, hour: '2', minute: '0', second: '0', start_date: null, end_date: null,
@@ -89,7 +89,7 @@ function mockData(url, body, tick) {
   if (url.pathname === '/svr/settings/update') return { supported: true, architecture: 'AMD64', target: 'windows-amd64', maxBytes: 256 * MiB, container: false, result: {} };
   if (url.pathname === '/svr/settings/api-key') return { enabled: false };
   if (url.pathname === '/svr/settings/https') return { enabled: false, configured: false, autoStart: false, port: 8025 };
-  if (url.pathname === '/svr/alist') {
+  if (url.pathname === '/svr/openlist') {
     if (params.has('path')) {
       const names = params.get('path') === '/' ? mounts.map(x => x.name) : ['桃桃成长', '家庭旅行', '周末时光', '精选照片', '成长记录'];
       return names.map(name => ({ path: name, leaf: params.get('path').split('/').filter(Boolean).length >= 2 }));

@@ -198,8 +198,8 @@ func TestSelectorPicksClientByEngineType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("external engine: %v", err)
 	}
-	if external.User() != "remote" || external.AlistID() != 4 {
-		t.Fatalf("external client = %s %d", external.User(), external.AlistID())
+	if external.User() != "remote" || external.OpenListID() != 4 {
+		t.Fatalf("external client = %s %d", external.User(), external.OpenListID())
 	}
 	if _, err := external.RenameFile(ctx, "/a/b", "c"); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("external rename error = %v", err)
@@ -209,14 +209,14 @@ func TestSelectorPicksClientByEngineType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("internal engine: %v", err)
 	}
-	if internal.User() != BuiltinUserName || internal.AlistID() != 5 {
-		t.Fatalf("internal client = %s %d", internal.User(), internal.AlistID())
+	if internal.User() != BuiltinUserName || internal.OpenListID() != 5 {
+		t.Fatalf("internal client = %s %d", internal.User(), internal.OpenListID())
 	}
 	if !(Engine{Type: EngineTypeTaosync}).IsInternal() {
 		t.Fatal("taosync engine must be internal")
 	}
-	if (Engine{}).Normalize().Type != EngineTypeAlist {
-		t.Fatal("default engine type must stay alist")
+	if (Engine{}).Normalize().Type != EngineTypeOpenList {
+		t.Fatal("default engine type must stay openlist")
 	}
 	if _, err := New(ctx, Engine{ID: 6, Type: "unknown"}, provider); err == nil {
 		t.Fatal("unknown type must fail")
@@ -469,7 +469,7 @@ func TestCopyConcurrencyValidation(t *testing.T) {
 	if err := limiter.SetLimit(0); err == nil {
 		t.Fatal("invalid limit must be rejected")
 	}
-	if strings.TrimSpace(Engine{}.Normalize().Type) != "alist" {
+	if strings.TrimSpace(Engine{}.Normalize().Type) != "openlist" {
 		t.Fatal("normalized type")
 	}
 }

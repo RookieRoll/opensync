@@ -454,11 +454,11 @@ func (s *Service) invalidateEngine(engineID int64) {
 
 func (s *Service) clearSnapshots(engineID int64) error {
 	if _, err := s.store.Exec("delete from job_source_snapshot where jobId in "+
-		"(select id from job where alistId=?)", engineID); err != nil {
+		"(select id from job where openlistId=?)", engineID); err != nil {
 		return err
 	}
 	_, err := s.store.Exec("delete from job_source_snapshot_meta where jobId in "+
-		"(select id from job where alistId=?)", engineID)
+		"(select id from job where openlistId=?)", engineID)
 	return err
 }
 

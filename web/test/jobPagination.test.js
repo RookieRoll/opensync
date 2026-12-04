@@ -107,12 +107,12 @@ test("persists and restores job detail, current task, and task detail page sizes
   assert.equal(saveJobPageSize(20, storage), true);
   assert.equal(saveTaskPageSize(50, storage), true);
   assert.equal(saveTaskCurrentPageSize(100, storage), true);
-  assert.equal(saveTaskDetailPageSize(10, storage), true);
+  assert.equal(saveTaskDetailPageSize(50, storage), true);
 
   assert.equal(loadJobPageSize(storage), 20);
   assert.equal(loadTaskPageSize(storage), 50);
   assert.equal(loadTaskCurrentPageSize(storage), 100);
-  assert.equal(loadTaskDetailPageSize(storage), 10);
+  assert.equal(loadTaskDetailPageSize(storage), 50);
 
   for (const size of TASK_PAGE_SIZES) {
     assert.equal(saveTaskPageSize(size, storage), true);

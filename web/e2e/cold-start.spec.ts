@@ -23,10 +23,10 @@ test("task page works with and without a jobId", async ({ page }) => {
   await installMocks(page, world);
 
   await page.goto("/#/home/task?jobId=5");
-  await expect(page.getByText("作业详情", { exact: true })).toBeVisible();
+  await expect(page.locator(".task-status-panel h1")).toHaveText("作业 5");
   await expect(page.getByText("暂无任务")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "详情", exact: true })).toBeVisible();
-  await expect(page.getByRole("img", { name: "总文件数" }).locator("canvas")).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator("#task-files").getByText("file-1.bin", { exact: true })).toBeVisible();
   expect(world.requests.some(entry => entry.path === "/job" && entry.query.id === "5" && entry.query.current === "1")).toBeTruthy();
 
   await page.goto("/#/home/task");

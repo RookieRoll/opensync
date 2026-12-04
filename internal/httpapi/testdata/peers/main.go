@@ -1,5 +1,5 @@
 // Command peers is a loopback peer for local HTTP smoke tests: the
-// /svr/alist connect test, POST action=mkdir, the folder picker and the notify
+// /svr/openlist connect test, POST action=mkdir, the folder picker and the notify
 // test send. It lives under testdata so the go tool never builds it with the
 // module. Its /api/fs/list honours the page/per_page contract so
 // a paginated listing can be exercised by hand too.
@@ -14,7 +14,7 @@ import (
 	"strconv"
 )
 
-// defaultPerPage is AList's per_page for a client that sends none.
+// defaultPerPage is OpenList's per_page for a client that sends none.
 const defaultPerPage = 200
 
 // tree is the synthetic filesystem: virtual directory -> ordered children.

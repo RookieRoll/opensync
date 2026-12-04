@@ -41,6 +41,7 @@ network:
   notFound: Resource not found
   unknown: Unknown system error
 login:
+  subtitle: Sign in to opensync to manage your sync jobs.
   title: Password Login
   loginBtn: Login
   userName: Please enter username
@@ -343,6 +344,22 @@ current:
   other: Other
   abortConfirm: Running or waiting items will be canceled. Completed items are not affected. Continue?
   abortSent: Abort command sent. Please wait.
+taskFiles:
+  loadFailed: Failed to load files. Refresh to retry.
+  title: Files in this task
+  all: All
+  progress: Transfer progress
+  paths: Source / destination path
+  source: Source
+  target: Destination
+  search: Search filename or path
+  filter: Filter file status
+  selectTask: Select execution record
+  live: Running files first; status updates automatically
+  recorded: Recorded files and folders
+  refresh: Refresh file list
+  empty: No matching files or folders
+  fullDetails: Full details and failed-file retries
 taskDetail:
   instantUpload: Instant upload
   processedFiles: "Processed {count} file | Processed {count} files"
@@ -383,12 +400,12 @@ engine:
   empty: No engines yet. Add one.
   add: Add
   edit: Edit
-  alist: AList
+  openlist: OpenList
   internal: Built-in engine
   directoryCount: "{count} directories"
   directoryManagement: Directory Management
   directoryManagementTitle: "{name} Directory Management"
-  addAlist: Add AList Engine
+  addOpenList: Add OpenList Engine
   addDirectory: Add Directory
   editDirectory: Edit Directory
   directoryEmpty: No directories yet. Add the first one.
@@ -486,10 +503,10 @@ engine:
   remark: Remark
   remarkPlaceholder: Optional remark for this engine
   token: Token
-  tokenPlaceholderAdd: Enter token copied from AList admin settings. Do not reset it after saving.
+  tokenPlaceholderAdd: Enter token copied from OpenList admin settings. Do not reset it after saving.
   tokenPlaceholderEdit: Enter token. Leave blank to keep unchanged.
   addressRule: Please enter URL
-  tokenRule: Please enter token copied from AList admin settings
+  tokenRule: Please enter token copied from OpenList admin settings
   deleteConfirm: This engine will be permanently deleted. Make sure no job is using it. Continue?
 notify:
   onlyFailed: Notify only on failure
@@ -702,3 +719,43 @@ a11y:
   expandAside: Expand sidebar
   collapseAside: Collapse sidebar
   notImplemented: Not implemented; unavailable in this version
+design:
+  nameSchedule: Name / Schedule
+  everyMinutes: Every {count} minutes
+  execute: Run
+  jobStatusFilter: Job status filter
+  allJobs: All jobs
+  enabledJobs: Enabled
+  disabledJobs: Disabled
+  searchJobs: Search job names
+  enginesTitle: Engine management
+  enginesHint: Manage file engines and mounted directories
+  storageDrivers: Local folders, SMB, FTP, SFTP and encrypted directories
+  notificationsTitle: Notifications
+  notificationsHint: Receive notifications when synchronization completes or fails
+  allResults: Notify on completion or failure
+  settingsHint: Manage global synchronization behavior
+  runAgain: Run again
+  taskProgress: Task progress
+  executionHistory: Execution history
+  historyHint: Files belong to the selected execution record
+  runtimeDetails: More runtime information
+  fileName: File name
+  fileSize: Size
+  successFiles: Successful
+  executionDuration: Execution time
+  stopped: Stopped
+  finished: Finished
+  saveSettings: Save settings
+  backJobs: Back to jobs
+  addNotification: Add notification
+  notificationsEmpty: No notifications. Add your first configuration.
+  syncSchedule: Synchronization and scheduling
+  advancedSettings: Advanced settings
+  saveJob: Save job
+  fileStatistics: File statistics
+  fileRules: File size filter / Exclusions
+  noRules: None
+  scheduleActions: Schedule actions
+  manualScheduleHint: Manual jobs do not run on a schedule
+  deleteJob: Delete job
