@@ -40,6 +40,10 @@ body, button, input, select, textarea { font-family: "Segoe UI", "Microsoft YaHe
 .dark .ui-button.ui-button--danger { color: #e9a0a0; background: #442d30; border-color: #71474c; }
 .dark .ui-button.ui-button--success { color: #88cb9c; background: #243c2d; border-color: #3a6145; }
 .dark .ui-button.ui-button--warning { color: #e4bc82; background: #413529; border-color: #725a3b; }
+.ui-button.ui-button--danger:hover:not(:disabled), .ui-button.ui-button--danger:focus-visible:not(:disabled) { color: #fff; background: #f56c6c; border-color: #f56c6c; filter: none; }
+.ui-button.ui-button--danger:active:not(:disabled) { background: #dd6161; border-color: #dd6161; }
+.dark .ui-button.ui-button--danger:hover:not(:disabled), .dark .ui-button.ui-button--danger:focus-visible:not(:disabled) { color: #fff; background: #ad4f58; border-color: #ca747c; }
+.dark .ui-button.ui-button--danger:active:not(:disabled) { background: #943f48; border-color: #ad4f58; }
 .ui-input { min-height: 34px; font: inherit; }
 .dark .ui-input { background: #20252d; color: var(--text-primary); border-color: var(--border-color); }
 .ui-tag { border-radius: 4px; font-size: 12px; line-height: 18px; padding: 3px 9px; min-width: 0; height: auto; }
@@ -165,6 +169,11 @@ body, button, input, select, textarea { font-family: "Segoe UI", "Microsoft YaHe
 .task-files-footer .ui-pagination { padding: 0; border: 0; }
 .task-detail-workspace > .history-panel { min-height: 0; background: var(--home-item-background-color); border: 1px solid var(--border-color); border-radius: 6px; padding: 0; flex: none; }
 .history-panel .ui-table td { height: 66px; }
+.history-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.history-count-item { display: inline-flex; gap: 6px; align-items: baseline; white-space: nowrap; color: var(--text-muted); font-size: 12px; }
+.history-count-item strong { color: var(--text-primary); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.history-count-item.is-success strong { color: var(--success-color); }
+.history-count-item.is-fail strong { color: var(--fail-color); }
 .history-footer { padding: 0; }
 .runtime-details { border: 1px solid var(--border-color); background: var(--home-item-background-color); border-radius: 6px; padding: 12px 18px; margin: 0; }
 .runtime-details > summary { cursor: pointer; color: var(--text-muted); font-size: 12px; }
@@ -220,9 +229,30 @@ body, button, input, select, textarea { font-family: "Segoe UI", "Microsoft YaHe
 .ui-modal .ui-form-control { max-width: none; }
 .ui-modal .ui-form-control > .ui-input { width: 100%; max-width: none; }
 .job-form-section { font-size: 12px; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 16px; margin-bottom: 16px; }
-.job-advanced { border-top: 1px solid var(--border-color); padding-top: 16px; }
-.job-advanced > summary { font-size: 13px; color: var(--text-muted); cursor: pointer; }
-.job-advanced-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 22px; padding-top: 18px; }
+.job-advanced { border: 1px solid var(--border-color); border-radius: 6px; }
+.job-advanced > summary { padding: 10px 14px; font-size: 13px; font-weight: 600; border-radius: 6px; cursor: pointer; }
+.job-advanced > summary:hover, .job-advanced[open] > summary { background: var(--table-hover-background); }
+.job-advanced > summary:focus-visible { outline: 2px solid var(--active-color); outline-offset: 2px; }
+.job-advanced-body { display: grid; gap: 14px; padding: 14px; }
+.job-advanced-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px 16px; }
+.job-advanced .ui-form-item { margin: 0; }
+.job-advanced-section { min-inline-size: 0; margin: 0; padding: 10px 12px 12px; border: 1px solid var(--border-color); border-radius: 5px; }
+.job-advanced-section legend { padding-inline: 5px; font-size: 13px; font-weight: 600; }
+.job-advanced-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; color: var(--text-secondary); font-size: 13px; }
+.job-advanced-section .job-advanced-toggle { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-color); }
+.job-advanced-section .ui-form-hint { margin: 6px 0 0; }
+.job-advanced .input-with-unit { border-radius: 4px; }
+.job-advanced .input-with-unit:has(input:focus-visible) { outline: 2px solid var(--active-color); outline-offset: 2px; }
+.job-advanced .input-with-unit input:focus-visible { outline: none; }
+.job-advanced .file-size-controls .ui-button { min-width: 32px; }
 .job-editor-dialog .job-form-tip { margin: 0 0 18px; font-size: 12px; line-height: 1.8; }
 .job-editor-dialog .job-exclude-help { order: 1; font-size: 12px; color: var(--text-muted); }
 .job-editor-dialog .job-exclude-help .ui-button { font-size: 12px; min-height: 20px; padding: 0 3px; }
+
+.active-task-overview > .row h2 { margin: 0; font-size: 15px; font-weight: 500; }
+.task-detail-workspace--execution > .task-files-panel { padding: 0; border-radius: 6px; }
+.task-file-filters { padding: 10px 18px; border-bottom: 1px solid var(--border-color); }
+.task-file-filters .ui-input { width: 160px; }
+.task-detail-workspace--execution .task-files-footer { justify-content: end; }
+.file-transfer-progress { min-width: 128px; }
+.file-transfer-progress > span { white-space: nowrap; flex: 0 0 auto; }

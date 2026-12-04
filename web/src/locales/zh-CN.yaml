@@ -234,7 +234,7 @@ home:
   moveModeTip: 同步完成后删除源目录所有文件
   moveWarning: 移动模式存在风险，可能导致文件丢失；请仅用于不重要或已有多重备份的文件。
   sourceMode: 源目录模式
-  sourceModeTip: 首次仍扫描目标；有成功快照后仅扫描源目录并与数据库对比，目标端独立变化不会被发现。
+  sourceModeTip: 建立快照后只比对源目录，目标端单独的改动不会被发现。
   targetScan: 目标目录扫描
   sourceScan: 源目录扫描
   noCache: 不用缓存
@@ -243,8 +243,10 @@ home:
   cacheEnabled: 使用
   targetCache: 目标目录扫描缓存
   sourceCache: 源目录扫描缓存
-  targetInterval: 目标目录操作间隔
-  sourceInterval: 源目录操作间隔
+  targetInterval: 目标目录间隔
+  directoryScan: 目录扫描
+  scanIntervalHint: 0 秒表示不限速
+  sourceInterval: 源目录间隔
   operateInterval: 操作间隔为 {seconds} 秒
   engine: 引擎
   noEngine: 暂无引擎，请前往引擎管理创建
@@ -304,14 +306,11 @@ task:
   records: 历史记录
   serial: 序号
   status: 状态
-  progress: 任务进度（意义见页面底部图例，单位个）
-  syncingProgress: 同步中的任务进度见上方
+  progress: 任务进度
+  syncingProgress: 进行中
   scanning: 扫描同步中
   noNeedSync: 无需同步
-  deleteUnavailable: 暂不能删除
   deleteConfirm: 操作不可逆，将永久删除该记录，确定吗？
-  legend: 进度图例
-  total: 需同步文件和目录总数
   success: 成功
   fail: 失败
   other: 其他
@@ -345,8 +344,15 @@ current:
   abortConfirm: 中止任务不影响已完成的同步项，进行中或等待中的同步项将被取消，确定吗？
   abortSent: 中止指令已发送，请等待中止完成
 taskFiles:
+  originalFailure: 原始失败原因
+  retryFailure: 重试失败原因
+  notFound: 任务不存在或已删除
+  transferredBytes: 已传输数据
+  remainingBytes: 剩余传输数据
+  activeExecution: 当前执行任务
+  backToJob: 返回作业详情
   loadFailed: 文件列表加载失败，请点击刷新重试
-  title: 本次任务文件
+  title: 任务文件
   all: 全部
   progress: 传输进度
   paths: 源路径 / 目标路径
@@ -355,8 +361,8 @@ taskFiles:
   search: 搜索文件名或路径
   filter: 文件状态筛选
   selectTask: 选择执行记录
-  live: 进行中的文件优先，状态自动更新
-  recorded: 已记录的文件与目录
+  live: 实时更新
+  recorded: 历史文件
   refresh: 刷新文件列表
   empty: 暂无符合条件的文件或目录
   fullDetails: 完整明细与失败重试
@@ -738,7 +744,6 @@ design:
   runAgain: 再次执行
   taskProgress: 任务进度
   executionHistory: 执行记录
-  historyHint: 文件列表展示当前选中的任务
   runtimeDetails: 更多运行信息
   fileName: 文件名
   fileSize: 大小

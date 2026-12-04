@@ -483,11 +483,19 @@ func (r *Registry) FinishRun(jobID int64) {
 // was cancelled.
 func (r *Registry) Abort(jobID int64) bool { return r.cancelRun(jobID) }
 
+func (r *Registry) AbortTask(jobID, taskID int64) bool {
+	return taskID > 0 && r.cancelRunByID(jobID, taskID)
+}
+
 func (r *Registry) cancelRun(jobID int64) bool {
+	return r.cancelRunByID(jobID, 0)
+}
+
+func (r *Registry) cancelRunByID(jobID, taskID int64) bool {
 	r.mu.Lock()
 	handle, ok := r.running[jobID]
 	r.mu.Unlock()
-	if !ok {
+	if !ok || (taskID != 0 && handle.taskID != taskID) {
 		return false
 	}
 	// An operator abort is the frozen "aborted by hand" case.

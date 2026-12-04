@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -291,6 +292,131 @@ func TestTaskHistoryAndDetails(t *testing.T) {
 	page = envelope["data"].(map[string]any)
 	if page["count"] != float64(0) || page["summary"].(map[string]any)["num"].(map[string]any)["success"] != float64(1) {
 		t.Fatalf("filtered page lost global summary: %v", page)
+	}
+}
+
+func TestTaskDeletionRemovesHistoryAndProtectsActiveTasks(t *testing.T) {
+	f := newJobFixture(t)
+	cookie := f.login(t)
+	for _, status := range []int64{repository.TaskStatusWaiting, repository.TaskStatusRunning, repository.TaskStatusSuccess} {
+		taskID, err := f.store.InsertTask(1, 1700000000, status, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.Exec("insert into job_task_item(taskId,fileName,status) values(?,'sample',2)", taskID); err != nil {
+			t.Fatal(err)
+		}
+		_, envelope := f.call(t, http.MethodDelete, "/svr/job", map[string]any{"taskId": taskID}, cookieHeader(cookie))
+		var tasks, items int
+		if err := f.store.DB().QueryRow("select count(*) from job_task where id=?", taskID).Scan(&tasks); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.DB().QueryRow("select count(*) from job_task_item where taskId=?", taskID).Scan(&items); err != nil {
+			t.Fatal(err)
+		}
+		if status < repository.TaskStatusSuccess {
+			if envelope["code"] != float64(500) || tasks != 1 || items != 1 {
+				t.Fatalf("active task deleted: %v tasks=%d files=%d", envelope, tasks, items)
+			}
+		} else if envelope["code"] != float64(200) || tasks != 0 || items != 0 {
+			t.Fatalf("completed task remains: %v tasks=%d files=%d", envelope, tasks, items)
+		} else {
+			_, missing := f.call(t, http.MethodGet, "/svr/job?files=true&taskId="+itoaFast(float64(taskID)), nil, cookieHeader(cookie))
+			if missing["code"] != float64(http.StatusNotFound) {
+				t.Fatalf("deleted task details = %v", missing)
+			}
+		}
+	}
+}
+
+func TestAbortRequiresMatchingExecutionWhenTaskIDProvided(t *testing.T) {
+	f := newJobFixture(t)
+	headers := cookieHeader(f.login(t))
+	_, created := f.call(t, http.MethodPost, "/svr/job", map[string]any{
+		"srcPath": "/source/", "dstPath": "/target/", "openlistId": 1, "isCron": 2, "enable": 1,
+	}, headers)
+	jobID := int64(created["data"].(map[string]any)["id"].(float64))
+	old, err := f.store.InsertTask(jobID, 100, repository.TaskStatusSuccess, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := f.store.InsertTask(jobID, 101, repository.TaskStatusRunning, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	f.registry.TrackRun(jobID, next, cancel)
+	defer f.registry.FinishRun(jobID)
+	abort := func(taskID int64) map[string]any {
+		_, reply := f.call(t, http.MethodPut, "/svr/job", map[string]any{"id": jobID, "taskId": taskID, "pause": true, "abort": true}, headers)
+		return reply
+	}
+	if reply := abort(old); reply["code"] != float64(500) || ctx.Err() != nil {
+		t.Fatalf("stale abort affected the next run: %v, %v", reply, ctx.Err())
+	}
+	if reply := abort(next); reply["code"] != float64(200) || context.Cause(ctx) != scheduler.ErrAbortedByOperator {
+		t.Fatalf("matching abort was ignored: %v, %v", reply, context.Cause(ctx))
+	}
+}
+
+func TestDeletingRetryHistoryPreservesOriginalFileOutcome(t *testing.T) {
+	f := newJobFixture(t)
+	headers := cookieHeader(f.login(t))
+	source, err := f.store.InsertTask(1, 100, repository.TaskStatusPartial, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := f.store.InsertTask(1, 101, repository.TaskStatusRunning, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemID, err := f.store.Insert("insert into job_task_item(taskId,fileName,status,retryTaskId,lastRetryStatus,isPath,type) values(?,'succeeded',7,?,2,0,0)", source, retry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Exec("insert into job_task_item(taskId,fileName,status,retryTaskId,isPath,type) values(?,'unfinished',7,?,0,0)", source, retry); err != nil {
+		t.Fatal(err)
+	}
+	assertCanDelete := func(want bool) {
+		t.Helper()
+		_, reply := f.call(t, http.MethodGet, "/svr/job?id=1&pageNum=1&pageSize=10", nil, headers)
+		for _, item := range reply["data"].(map[string]any)["dataList"].([]any) {
+			row := item.(map[string]any)
+			if row["id"] == float64(source) {
+				if row["canDelete"] != want {
+					t.Fatalf("source canDelete = %v, want %v", row["canDelete"], want)
+				}
+				return
+			}
+		}
+		t.Fatal("source task missing from history")
+	}
+	assertCanDelete(false)
+	_, blocked := f.call(t, http.MethodDelete, "/svr/job", map[string]any{"taskId": source}, headers)
+	if blocked["code"] != float64(500) {
+		t.Fatalf("source deletion should be blocked by the active retry: %v", blocked)
+	}
+	if err := f.store.SetTaskStatus(retry, repository.TaskStatusPartial, stringPtr("remote offline"), nil); err != nil {
+		t.Fatal(err)
+	}
+	assertCanDelete(true)
+	_, deleted := f.call(t, http.MethodDelete, "/svr/job", map[string]any{"taskId": retry}, headers)
+	if deleted["code"] != float64(200) {
+		t.Fatalf("delete retry history = %v", deleted)
+	}
+	_, reply := f.call(t, http.MethodGet, "/svr/job?files=true&taskId="+itoaFast(float64(source)), nil, headers)
+	rows := reply["data"].(map[string]any)["dataList"].([]any)
+	if len(rows) != 2 {
+		t.Fatalf("original files = %v", rows)
+	}
+	succeeded := rows[0].(map[string]any)["retry"].(map[string]any)
+	unfinished := rows[1].(map[string]any)["retry"].(map[string]any)
+	if succeeded["status"] != float64(2) || succeeded["id"] != nil || unfinished["status"] != float64(3) || unfinished["errMsg"] != "remote offline" {
+		t.Fatalf("retry outcomes after deletion = %v, %v", succeeded, unfinished)
+	}
+	if _, _, err := f.store.ClaimFileRetries(source, 1, &itemID, nil); err != repository.ErrFileRetryAlreadyRetried {
+		t.Fatalf("successful file became eligible for retry: %v", err)
 	}
 }
 

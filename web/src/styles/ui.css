@@ -1283,7 +1283,6 @@ html.dark .theme-toggle { justify-content: end; }
 .path-picker-dialog { width: min(520px,100%); }
 .ui-overlay:has(.job-links-dialog), .ui-overlay:has(.job-groups-dialog) { padding-top: 6dvh; }
 .ui-overlay:has(.path-picker-dialog) { padding-top: 8dvh; }
-.history-legend { justify-content: flex-end; margin-block: 10px; }
 @media(max-width:720px) { .ui-overlay:has(.job-links-dialog), .ui-overlay:has(.job-groups-dialog), .ui-overlay:has(.path-picker-dialog) { padding-top: 12px; } }
 
 @media(max-width:720px) {
@@ -1340,9 +1339,7 @@ html:not(.dark) .ui-tag--success { color: #18a856; border-color: #9ad7ac; backgr
 .history-panel .ui-table th:nth-last-child(2) { width: 170px; }
 .history-panel .ui-table th:last-child { width: 210px; }
 .history-status { display: flex; width: 116px; height: 28px; align-items: center; justify-content: center; font-weight: 600; }
-.history-counts { flex-wrap: nowrap; gap: 6px; }
-.history-counts .ui-tag { min-width: 56px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font-weight: 600; }
-.history-counts .ui-tag:first-child, .history-legend .ui-tag--info, .file-operation.ui-tag--info { color: #7746ff; border-color: #bca1ff; background: color-mix(in srgb, #7746ff 12%, var(--home-item-background-color)); }
+.file-operation.ui-tag--info { color: #7746ff; border-color: #bca1ff; background: color-mix(in srgb, #7746ff 12%, var(--home-item-background-color)); }
 .history-stats { font-size: 13px; font-variant-numeric: tabular-nums; }
 .history-stats summary { cursor: pointer; }
 .history-stats dl { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 12px; margin: 8px 0; }
@@ -1350,7 +1347,6 @@ html:not(.dark) .ui-tag--success { color: #18a856; border-color: #9ad7ac; backgr
 .history-stats dd { margin: 0; overflow-wrap: anywhere; }
 .history-stats-operation { display: contents; }
 .history-footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 24px; padding-top: 16px; }
-.history-footer .history-legend { justify-content: flex-start; margin: 0; }
 .history-footer .ui-pagination { margin: 0 0 0 auto; }
 .task-detail-workspace--files .ui-table { table-layout: auto; }
 .task-detail-workspace--files .ui-table th:nth-child(2) { width: auto; }

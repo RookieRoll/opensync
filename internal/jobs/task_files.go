@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"container/heap"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
@@ -98,6 +99,8 @@ func (t *Tasks) FilePage(params map[string]any, languages ...string) (map[string
 	}
 	offset := (page - 1) * size
 	filter, hasFilter := asNumeric(params["status"])
+	operation, hasOperation := asNumeric(params["type"])
+	rapid, hasRapid := asNumeric(params["rapidUpload"])
 	search, _ := params["search"].(string)
 	search = strings.TrimSpace(search)
 	summaryOnly, _ := params["summaryOnly"].(bool)
@@ -113,6 +116,12 @@ func (t *Tasks) FilePage(params map[string]any, languages ...string) (map[string
 			query := map[string]any{"taskId": taskID, "pageNum": page, "pageSize": size, "search": search, "files": true}
 			if hasFilter {
 				query["status"] = filter
+			}
+			if hasOperation {
+				query["type"] = operation
+			}
+			if hasRapid {
+				query["rapidUpload"] = rapid
 			}
 			var err error
 			if !summaryOnly {
@@ -149,6 +158,9 @@ func (t *Tasks) FilePage(params map[string]any, languages ...string) (map[string
 				}
 			}
 			if hasFilter && item.Status != filter && !(filter == -1 && bucket == "other") {
+				return
+			}
+			if hasOperation && item.Type != operation || hasRapid && item.RapidUpload != (rapid != 0) {
 				return
 			}
 			if summaryOnly {
@@ -192,8 +204,8 @@ func (t *Tasks) FilePage(params map[string]any, languages ...string) (map[string
 	if rows == nil {
 		rows = []map[string]any{}
 	}
-	for _, row := range rows {
-		RenderReason(row, languages...)
+	if err := t.renderTaskItems(rows, languages...); err != nil {
+		return nil, err
 	}
 	summary := currentSummary(task, rows)
 	summary["num"], summary["size"] = counts, sizes
@@ -201,6 +213,19 @@ func (t *Tasks) FilePage(params map[string]any, languages ...string) (map[string
 	summary["status"] = task.Status
 	summary["scanFinish"], summary["fileRetry"], summary["firstSync"] = !live, false, nil
 	summary["syncDuration"] = int64(0)
+	metadata := task.TaskMap()
+	if task.RetryReason != nil {
+		metadata["retryReason"] = *task.RetryReason
+	}
+	RenderReason(metadata, languages...)
+	if !live {
+		var stored map[string]any
+		if task.TaskNum != nil {
+			_ = json.Unmarshal([]byte(*task.TaskNum), &stored)
+		}
+		summary["duration"] = asInt64(stored["duration"])
+		metadata["endTime"] = stored["endTime"]
+	}
 	if status, ok := t.Registry.Lookup(task.JobID); ok && live {
 		scan, retry, first := status.RunFlags(taskID)
 		summary["scanFinish"], summary["fileRetry"] = scan, retry
@@ -209,7 +234,7 @@ func (t *Tasks) FilePage(params map[string]any, languages ...string) (map[string
 			summary["syncDuration"] = max(int64(0), time.Now().Unix()-first)
 		}
 	}
-	return map[string]any{"dataList": rows, "count": count, "pageNum": page, "pageSize": size, "summary": summary, "active": live, "status": task.Status}, nil
+	return map[string]any{"dataList": rows, "count": count, "pageNum": page, "pageSize": size, "summary": summary, "active": live, "status": task.Status, "task": metadata}, nil
 }
 
 func numberFloat(value any) float64 {

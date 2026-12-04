@@ -22,7 +22,7 @@ func TestTaskFilePagesLiveAndRecorded(t *testing.T) {
 	records := make([]map[string]any, 0, 10002)
 	state.mu.Lock()
 	for i := 0; i < 10000; i++ {
-		item := jobs.Item{FileName: fmt.Sprintf("file-%05d", i), SrcPath: "/source", DstPath: "/target", FileSize: &size, Status: 2}
+		item := jobs.Item{FileName: fmt.Sprintf("file-%05d", i), SrcPath: "/source", DstPath: "/target", FileSize: &size, Status: 2, RapidUpload: i == 0}
 		state.items[item.Key()] = item
 		records = append(records, itemRow(item, taskID))
 	}
@@ -51,6 +51,23 @@ func TestTaskFilePagesLiveAndRecorded(t *testing.T) {
 		sizes := summary["size"].(map[string]int64)
 		if counts["success"] != 10000 || counts["running"] != 1 || counts["fail"] != 1 || sizes["fail"] != 0 {
 			t.Fatalf("wrong global aggregates: %v %v", counts, sizes)
+		}
+		metadata := result["task"].(map[string]any)
+		if metadata["id"] != taskID || metadata["jobId"] != job.ID {
+			t.Fatalf("wrong task context: %v", metadata)
+		}
+		for _, filter := range []map[string]any{{"type": 1}, {"rapidUpload": 1}} {
+			filter["taskId"] = taskID
+			filtered, err := service.FilePage(filter)
+			if err != nil || filtered["count"] != int64(1) {
+				t.Fatalf("operation/rapid filter: %v %v", filtered, err)
+			}
+			if filtered["summary"].(map[string]any)["num"].(map[string]int64)["success"] != 10000 {
+				t.Fatal("operation/rapid filter changed global counters")
+			}
+		}
+		if !live && summary["duration"] != int64(12) {
+			t.Fatalf("historical duration must stay frozen: %v", summary["duration"])
 		}
 		filtered, err := service.FilePage(map[string]any{"taskId": taskID, "status": 2, "search": "file-0999", "pageSize": 50})
 		if err != nil {
@@ -86,6 +103,23 @@ func TestTaskFilePagesLiveAndRecorded(t *testing.T) {
 	if err = f.store.SetTaskStatus(taskID, repository.TaskStatusManual, nil, nil); err != nil {
 		t.Fatal(err)
 	}
+	if err = f.store.SetTaskNum(taskID, `{"duration":12,"endTime":1700000012}`); err != nil {
+		t.Fatal(err)
+	}
 	check(false)
-
+	retryID, err := f.store.InsertTask(job.ID, 1700000020, repository.TaskStatusWaiting, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.store.Exec("update job_task_item set retryTaskId=? where taskId=? and fileName='z-delete'", retryID, taskID); err != nil {
+		t.Fatal(err)
+	}
+	page, err := service.FilePage(map[string]any{"taskId": taskID, "status": 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := page["dataList"].([]map[string]any)
+	if len(rows) != 1 || rows[0]["retry"].(map[string]any)["status"] != int64(repository.TaskStatusWaiting) {
+		t.Fatalf("retry state missing from file page: %v", rows)
+	}
 }

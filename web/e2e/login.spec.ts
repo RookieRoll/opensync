@@ -91,5 +91,5 @@ test("an unauthenticated deep link returns to the requested page after login", a
   await page.locator('input[name="current-password"]').press("Enter");
 
   await expect(page).toHaveURL(/\/home\/task\/detail\?taskId=123/);
-  await expect(page.getByText("file-1.bin")).toBeVisible();
+  await expect(page.getByText("file-1.bin", { exact: true })).toBeVisible();
 });

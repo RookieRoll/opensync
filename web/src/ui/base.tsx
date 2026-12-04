@@ -282,10 +282,10 @@ export function Alert({ children, variant = "info", title }: { children?: ReactN
   );
 }
 
-export function Progress({ percent, label }: { percent: number; label?: ReactNode }) {
+export function Progress({ percent, label, ariaLabel }: { percent: number; label?: ReactNode; ariaLabel?: string }) {
   const safe = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
   return (
-    <div className="ui-progress" role="progressbar" aria-valuenow={Math.round(safe)} aria-valuemin={0} aria-valuemax={100}>
+    <div className="ui-progress" role="progressbar" aria-label={ariaLabel} aria-valuenow={Math.round(safe)} aria-valuemin={0} aria-valuemax={100}>
       <div className="ui-progress__bar" style={{ width: `${safe}%` } as CSSProperties} />
       {label ? <span className="ui-progress__label" style={{ width: `${safe}%` }}>{label}</span> : null}
     </div>

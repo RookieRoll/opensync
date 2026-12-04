@@ -20,7 +20,7 @@ test("login, list, detail and settings render at this viewport", async ({ page }
   await page.screenshot({ path: `${SHOT_DIR}/${project}-jobs.png`, fullPage: true });
 
   await page.goto("/#/home/task/detail?taskId=123");
-  await expect(page.getByText("file-1.bin")).toBeVisible();
+  await expect(page.getByText("file-1.bin", { exact: true })).toBeVisible();
   await page.screenshot({ path: `${SHOT_DIR}/${project}-task-detail.png`, fullPage: true });
 
   await page.goto("/#/setting");

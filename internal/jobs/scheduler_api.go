@@ -53,6 +53,8 @@ type Scheduler interface {
 	Resume(jobID int64) error
 	// Abort cancels the run in progress, if any.
 	Abort(jobID int64) bool
+	// AbortTask cancels only the named execution of the job.
+	AbortTask(jobID, taskID int64) bool
 	// Trigger starts one run, holding the per-job quota for its duration.
 	Trigger(ctx context.Context, jobID int64) (Outcome, error)
 	// Start tracks a manual run, waiting for execution capacity in the background.

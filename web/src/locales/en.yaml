@@ -234,7 +234,7 @@ home:
   moveModeTip: Delete source files after syncing
   moveWarning: Move mode may cause file loss. Use it only for unimportant or well-backed-up files.
   sourceMode: Source Directory Mode
-  sourceModeTip: The first run still scans targets. After a successful snapshot, only the source is scanned; independent target changes are not detected.
+  sourceModeTip: After a snapshot is saved, comparison uses the source only. Independent target changes go undetected.
   targetScan: Target Scan
   sourceScan: Source Scan
   noCache: No cache
@@ -243,8 +243,10 @@ home:
   cacheEnabled: Enabled
   targetCache: Target Scan Cache
   sourceCache: Source Scan Cache
-  targetInterval: Target Operation Interval
-  sourceInterval: Source Operation Interval
+  targetInterval: Target interval
+  directoryScan: Directory scanning
+  scanIntervalHint: 0 seconds disables rate limiting.
+  sourceInterval: Source interval
   operateInterval: Operation interval {seconds}s
   engine: Engine
   noEngine: No engine yet. Create one in Engine Management.
@@ -304,14 +306,11 @@ task:
   records: History
   serial: No.
   status: Status
-  progress: Task progress (see legend below, count)
-  syncingProgress: Current task progress is shown above
+  progress: Task progress
+  syncingProgress: In progress
   scanning: Scanning and syncing
   noNeedSync: No sync needed
-  deleteUnavailable: Cannot delete
   deleteConfirm: This record will be permanently deleted. Continue?
-  legend: Legend
-  total: Total files and folders
   success: Success
   fail: Failed
   other: Other
@@ -345,8 +344,15 @@ current:
   abortConfirm: Running or waiting items will be canceled. Completed items are not affected. Continue?
   abortSent: Abort command sent. Please wait.
 taskFiles:
+  originalFailure: Original failure
+  retryFailure: Retry failure
+  notFound: Task not found
+  transferredBytes: Transferred data
+  remainingBytes: Remaining transfer data
+  activeExecution: Current execution
+  backToJob: Back to job details
   loadFailed: Failed to load files. Refresh to retry.
-  title: Files in this task
+  title: Task files
   all: All
   progress: Transfer progress
   paths: Source / destination path
@@ -355,8 +361,8 @@ taskFiles:
   search: Search filename or path
   filter: Filter file status
   selectTask: Select execution record
-  live: Running files first; status updates automatically
-  recorded: Recorded files and folders
+  live: Live updates
+  recorded: Recorded files
   refresh: Refresh file list
   empty: No matching files or folders
   fullDetails: Full details and failed-file retries
@@ -738,7 +744,6 @@ design:
   runAgain: Run again
   taskProgress: Task progress
   executionHistory: Execution history
-  historyHint: Files belong to the selected execution record
   runtimeDetails: More runtime information
   fileName: File name
   fileSize: Size

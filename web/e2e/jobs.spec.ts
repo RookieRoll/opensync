@@ -23,6 +23,7 @@ test("the job editor identifies external engines by name", async ({ page }) => {
 
 test("aborting shows one nonempty acknowledgement", async ({ page }) => {
   const world = createWorld();
+  world.tasks[0].status = 1;
   await installMocks(page, world);
   await page.route("**/svr/job", route => route.request().method() === "PUT"
     ? route.fulfill({ json: { code: 200, msg: "", data: null } })
@@ -61,7 +62,7 @@ for (const result of [{ status: 7, label: "人为中止" }, { status: 2, label: 
     world.tasks[0].status = result.status;
     finished = true;
     await expect(page.getByRole("button", { name: "中止任务", exact: true })).toHaveCount(0);
-    await expect(history.getByText(result.label, { exact: true }).first()).toBeVisible();
+    await expect(history.locator(".history-status").filter({ hasText: result.label }).first()).toBeVisible();
     await expect(history.getByText("同步中", { exact: true })).toHaveCount(0);
   });
 }
@@ -82,7 +83,7 @@ for (const result of [{ status: 7, label: "人为中止" }, { status: 2, label: 
     const history = page.locator(".history-panel tbody");
     await expect(history.getByText("同步中", { exact: true })).toBeVisible();
     world.tasks[0].status = result.status;
-    await expect(history.getByText(result.label, { exact: true })).toBeVisible();
+    await expect(history.locator(".history-status").filter({ hasText: result.label })).toBeVisible();
     await expect(history.getByText("同步中", { exact: true })).toHaveCount(0);
   });
 }
@@ -106,7 +107,7 @@ test("history refresh retries after a failed completion request", async ({ page 
   const history = page.locator(".history-panel tbody");
   await expect(history.getByText("等待中", { exact: true })).toBeVisible();
   world.tasks[0].status = 2;
-  await expect(history.getByText("成功", { exact: true })).toBeVisible();
+  await expect(history.locator(".history-status").filter({ hasText: /^成功$/ })).toBeVisible();
   expect(historyReads).toBeGreaterThanOrEqual(3);
 });
 

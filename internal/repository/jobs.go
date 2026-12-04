@@ -61,6 +61,7 @@ const MaxSQLiteInteger = 9223372036854775807
 var (
 	ErrJobNotFound     = errors.New("job_not_found")
 	ErrTaskNotFound    = errors.New("task_not_found")
+	ErrTaskRunning     = errors.New("task_running_cannot_delete")
 	ErrGroupNotFound   = errors.New("job_group_not_found")
 	ErrGroupNameExists = errors.New("job_group_name_exists")
 	ErrGroupJobMissing = errors.New("job_group_job_missing")
@@ -688,6 +689,7 @@ func (s *Store) TaskByID(taskID int64) (TaskRow, error) {
 // Tasks lists the history of one job with the frozen pagination semantics.
 func (s *Store) Tasks(jobID int64, params map[string]any) ([]map[string]any, int64, error) {
 	query := "select " + strings.Join(taskColumns, ", ") +
+		", (" + taskCanDelete + ") as canDelete" +
 		" from job_task where jobId=? order by createTime desc "
 	pageSize, hasPageSize := parseIntParam(params, "pageSize")
 	pageNum, hasPageNum := parseIntParam(params, "pageNum")
@@ -1151,6 +1153,12 @@ func (s *Store) SaveFileRetryResult(retryID, itemID, status int64, errMsg, retry
 
 // FileRetryResults reads the run rows referenced by retried items.
 func (s *Store) FileRetryResults(taskIDs []int64) ([]map[string]any, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return fileRetryResults(s.db, taskIDs)
+}
+
+func fileRetryResults(q queryer, taskIDs []int64) ([]map[string]any, error) {
 	if len(taskIDs) == 0 {
 		return nil, nil
 	}
@@ -1164,7 +1172,7 @@ func (s *Store) FileRetryResults(taskIDs []int64) ([]map[string]any, error) {
 	for i, id := range taskIDs {
 		args[i] = id
 	}
-	return s.QueryRows(query, args...)
+	return queryRows(q, query, args...)
 }
 
 // SetItemStatusMany updates item statuses in one transaction.

@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"opensync/internal/jobs"
+	"opensync/internal/repository"
 )
 
 // job dispatches job and task operations for the /svr/job endpoint.
@@ -19,7 +21,12 @@ import (
 func (s *Server) job(w http.ResponseWriter, r *http.Request, ctx *Context) (any, error) {
 	switch r.Method {
 	case http.MethodGet:
-		return s.jobGet(r, ctx)
+		data, err := s.jobGet(ctx)
+		if errors.Is(err, repository.ErrTaskNotFound) && ctx.Request.Get("files").Bool() {
+			WriteBusinessStatus(w, http.StatusNotFound, ctx.Text("task_not_found"))
+			return nil, handled
+		}
+		return data, err
 	case http.MethodPost:
 		return s.jobPost(ctx)
 	case http.MethodPut:
@@ -30,7 +37,7 @@ func (s *Server) job(w http.ResponseWriter, r *http.Request, ctx *Context) (any,
 	return nil, NotImplemented(ctx, r.Method+" /svr/job")
 }
 
-func (s *Server) jobGet(r *http.Request, ctx *Context) (any, error) {
+func (s *Server) jobGet(ctx *Context) (any, error) {
 	if ctx.Request.Has("id") {
 		jobID, err := ctx.Request.Get("id").Int()
 		if err != nil {
@@ -85,7 +92,7 @@ func (s *Server) taskDetails(ctx *Context) (any, error) {
 		params[key] = value
 	}
 	if ctx.Request.Get("files").Bool() {
-		for _, key := range []string{"taskId", "pageNum", "pageSize", "status"} {
+		for _, key := range []string{"taskId", "pageNum", "pageSize", "status", "type", "rapidUpload"} {
 			if ctx.Request.Has(key) {
 				value, err := ctx.Request.Get(key).Int()
 				if err != nil {
@@ -157,6 +164,13 @@ func (s *Server) jobPut(r *http.Request, ctx *Context) (any, error) {
 			jobID, err := ctx.Request.Get("id").Int()
 			if err != nil {
 				return nil, err
+			}
+			if ctx.Request.Has("taskId") {
+				taskID, err := ctx.Request.Get("taskId").Int()
+				if err != nil {
+					return nil, err
+				}
+				return nil, s.jobs.AbortTask(jobID, taskID)
 			}
 			return nil, s.jobs.AbortJob(jobID)
 		}

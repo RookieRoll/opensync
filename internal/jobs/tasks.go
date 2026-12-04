@@ -93,6 +93,7 @@ func (t *Tasks) List(params map[string]any, languages ...string) (any, error) {
 		for key, value := range taskNum {
 			row[key] = value
 		}
+		row["canDelete"] = asInt64(row["canDelete"]) != 0
 		if stats, ok := fileStats[taskID]; ok {
 			row["fileStats"] = stats
 			start := row["runTime"]
@@ -145,53 +146,8 @@ func (t *Tasks) Details(params map[string]any, languages ...string) (any, error)
 	if result == nil {
 		result = []map[string]any{}
 	}
-	for _, row := range result {
-		RenderReason(row, languages...)
-	}
-	retryIDs := make([]int64, 0, len(result))
-	for _, row := range result {
-		if id, ok := row["retryTaskId"].(int64); ok && id != 0 {
-			retryIDs = append(retryIDs, id)
-		}
-	}
-	if len(retryIDs) > 0 {
-		runs, err := t.Store.FileRetryResults(retryIDs)
-		if err != nil {
-			return nil, err
-		}
-		byID := map[int64]map[string]any{}
-		for _, run := range runs {
-			byID[asInt64(run["id"])] = run
-		}
-		for _, row := range result {
-			retryID, ok := row["retryTaskId"].(int64)
-			if !ok {
-				continue
-			}
-			run, ok := byID[retryID]
-			if !ok {
-				continue
-			}
-			retry := map[string]any{}
-			for key, value := range run {
-				retry[key] = value
-			}
-			if row["lastRetryStatus"] != nil {
-				retry["status"] = row["lastRetryStatus"]
-				retry["errMsg"] = row["lastRetryError"]
-				retry["retryReason"] = row["lastRetryReason"]
-			} else if asInt64(run["status"]) < repository.TaskStatusSuccess {
-				// A retry that is still running reports its live queue state below.
-				if live, ok := t.Registry.LiveRetry(retryID, asInt64(row["id"])); ok {
-					for key, value := range live {
-						retry[key] = value
-					}
-					retry["errMsg"] = nil
-					retry["retryReason"] = nil
-				}
-			}
-			row["retry"] = RenderReason(retry, languages...)
-		}
+	if err := t.renderTaskItems(result, languages...); err != nil {
+		return nil, err
 	}
 	if _, paged := query["pageSize"]; paged {
 		if _, alsoPaged := query["pageNum"]; alsoPaged {
@@ -201,12 +157,66 @@ func (t *Tasks) Details(params map[string]any, languages ...string) (any, error)
 	return result, nil
 }
 
-// Remove deletes the items of a finished task (taskService.removeTask).
-func (t *Tasks) Remove(taskID int64) error {
-	if _, err := t.Store.TaskByID(taskID); err != nil {
+// renderTaskItems runs after live-page locks have been released because retry
+// decoration may query the registry again.
+func (t *Tasks) renderTaskItems(result []map[string]any, languages ...string) error {
+	for _, row := range result {
+		RenderReason(row, languages...)
+	}
+	retryIDs := make([]int64, 0, len(result))
+	for _, row := range result {
+		if id, ok := row["retryTaskId"].(int64); ok && id != 0 {
+			retryIDs = append(retryIDs, id)
+		}
+	}
+	runs, err := t.Store.FileRetryResults(retryIDs)
+	if err != nil {
 		return err
 	}
-	return t.Store.DeleteTaskItemsOfTask(taskID)
+	byID := make(map[int64]map[string]any, len(runs))
+	for _, run := range runs {
+		byID[asInt64(run["id"])] = run
+	}
+	for _, row := range result {
+		retryID, _ := row["retryTaskId"].(int64)
+		run := byID[retryID]
+		if run == nil && row["lastRetryStatus"] == nil {
+			continue
+		}
+		retry := make(map[string]any, len(run))
+		for key, value := range run {
+			retry[key] = value
+		}
+		if row["lastRetryStatus"] != nil {
+			retry["status"] = row["lastRetryStatus"]
+			retry["errMsg"] = row["lastRetryError"]
+			retry["retryReason"] = row["lastRetryReason"]
+		} else if asInt64(run["status"]) < repository.TaskStatusSuccess {
+			if live, ok := t.Registry.LiveRetry(retryID, asInt64(row["id"])); ok {
+				for key, value := range live {
+					retry[key] = value
+				}
+				retry["errMsg"] = nil
+				retry["retryReason"] = nil
+			}
+		}
+		row["retry"] = RenderReason(retry, languages...)
+	}
+	return nil
+}
+
+// Remove deletes the items of a finished task (taskService.removeTask).
+func (t *Tasks) Remove(taskID int64) error {
+	task, err := t.Store.TaskByID(taskID)
+	if err != nil {
+		return err
+	}
+	return t.Registry.ReadTaskItems(task.JobID, taskID, func(_ map[ItemKey]Item, _ []map[string]any, live bool) error {
+		if live {
+			return repository.ErrTaskRunning
+		}
+		return t.Store.DeleteTaskRecord(taskID)
+	})
 }
 
 // Counters returns the frozen counter set for one task.

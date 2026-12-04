@@ -156,3 +156,6 @@ openlist_duplicate_directory_page: "目录分页结果重复：{}（第 {} 页�
 picker_mount_type_mismatch: "所选挂载与目录类型不符。"
 picker_invalid_parent: "请选择有效的父目录。"
 picker_smb_share_unavailable: "所选 SMB 共享不可用或无法访问。"
+
+task_running_cannot_delete: 任务进行中，无法删除
+task_no_longer_running: 此任务已结束

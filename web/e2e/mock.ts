@@ -223,17 +223,23 @@ export async function installMocks(page: Page, world: World) {
         for (const item of items) num[item.status === 0 ? "wait" : item.status === 1 ? "running" : item.status === 2 ? "success" : item.status === 7 ? "fail" : "other"]++;
         if (query.files) {
           if (query.status !== undefined) items = items.filter(item => query.status === "-1" ? ![0,1,2,7].includes(item.status) : item.status === Number(query.status));
+          if (query.type !== undefined) items = items.filter(item => item.type === Number(query.type));
+          if (query.rapidUpload === "1") items = items.filter(item => Boolean(item.rapidUpload));
           if (query.search) items = items.filter(item => [item.fileName,item.srcPath,item.dstPath].some(value => String(value ?? "").toLowerCase().includes(query.search.toLowerCase())));
         }
         const count = items.length;
         const offset = (Number(query.pageNum ?? 1)-1)*Number(query.pageSize ?? 50);
-        return answer(route, envelope({ dataList: items.slice(offset, offset+Number(query.pageSize ?? 50)), count, summary: { num }, status: world.tasks[0]?.status ?? 2, active: (world.tasks[0]?.status ?? 2) < 2 }));
+        return answer(route, envelope({ dataList: items.slice(offset, offset+Number(query.pageSize ?? 50)), count, summary: { num, duration: (world.tasks.find(task => task.id === Number(query.taskId)) ?? world.tasks[0])?.duration ?? 12 }, task: { ...(world.tasks.find(task => task.id === Number(query.taskId)) ?? world.tasks[0]), id: Number(query.taskId), jobId: (world.tasks.find(task => task.id === Number(query.taskId)) ?? world.tasks[0])?.jobId ?? 1 }, status: (world.tasks.find(task => task.id === Number(query.taskId)) ?? world.tasks[0])?.status ?? 2, active: ((world.tasks.find(task => task.id === Number(query.taskId)) ?? world.tasks[0])?.status ?? 2) < 2 }));
       }
       if (query.id && query.current) {
+        const running = world.tasks.find(task => task.status < 2);
+        if (!running) return answer(route, envelope(null));
         const doing = world.taskItems.filter((item) => item.progress < 100);
         return answer(
           route,
           envelope({
+            taskId: running.id,
+            status: running.status,
             duration: 12,
             speed: 1024,
             num: { wait: 1, running: doing.length, success: 10, fail: 0, other: 0 },
@@ -269,6 +275,7 @@ export async function installMocks(page: Page, world: World) {
     }
 
     if (path === "/job" && method === "DELETE") {
+      if (body?.taskId != null) world.tasks = world.tasks.filter(task => task.id !== Number(body.taskId));
       return answer(route, envelope(null, 200, "操作成功"));
     }
 

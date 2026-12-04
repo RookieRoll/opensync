@@ -719,50 +719,62 @@ export default function JobListPage() {
                 </div>
               </div>
             </FormItem>
-            <details className="job-advanced form-span-2" ref={advancedFields}><summary>{t("design.advancedSettings")}</summary><div className="job-advanced-grid">
-
-
-
-
-
-
-
-            <FormItem label={t("home.jobGroup")} htmlFor="job-group">
-              <Select
-                id="job-group"
-                value={editor.groupId ?? ""}
-                placeholder={t("jobGroups.ungrouped")}
-                onChange={(event) => setEditor({ ...editor, groupId: event.target.value === "" ? null : Number(event.target.value) })}
-                options={groups.map((group) => ({ label: group.name, value: group.id }))}
-              />
-            </FormItem>
-
-            <FormItem label={t("home.sourceMode")} hint={t("home.sourceModeTip")}>
-              <Switch label={t("home.sourceMode")} checked={Boolean(editor.sourceMode)} onChange={checked => setEditor({ ...editor, sourceMode: checked ? 1 : 0 })} />
-            </FormItem>
-
-            <FormItem label={t("home.targetInterval")} htmlFor={FIELD_IDS.scanIntervalT} error={errors.scanIntervalT}>
-              <div className="input-with-unit"><Input id={FIELD_IDS.scanIntervalT} type="number" min={0} value={editor.scanIntervalT} onChange={event => setEditor({ ...editor, scanIntervalT: Number(event.target.value) })} /><span>{t("home.second")}</span></div>
-            </FormItem>
-
-            <FormItem label={t("home.sourceInterval")} htmlFor={FIELD_IDS.scanIntervalS} error={errors.scanIntervalS}>
-              <div className="input-with-unit"><Input id={FIELD_IDS.scanIntervalS} type="number" min={0} value={editor.scanIntervalS} onChange={event => setEditor({ ...editor, scanIntervalS: Number(event.target.value) })} /><span>{t("home.second")}</span></div>
-            </FormItem>
-            <FormItem label={t("common.enabled")}>
-              {editor.isCron === 2 ? t("common.enabled") : <Switch label={t("common.enabled")} checked={Boolean(editor.enable)} onChange={checked => setEditor({ ...editor, enable: checked ? 1 : 0 })} />}
-            </FormItem>
-
-            <FormItem className="form-span-2" label={t("home.fileSizeFilter")} error={errors.fileSize}>
-              <FileSizeRange
-                idPrefix="job-size"
-                min={editor.minFileSize}
-                max={editor.maxFileSize}
-                onChange={({ min, max }) => setEditor({ ...editor, minFileSize: min, maxFileSize: max })}
-              />
-            </FormItem>
-
-
-            </div></details>
+            <details className="job-advanced form-span-2" ref={advancedFields}>
+              <summary>{t("design.advancedSettings")}</summary>
+              <div className="job-advanced-body">
+                <div className="job-advanced-grid">
+                  <FormItem label={t("home.jobGroup")} htmlFor="job-group">
+                    <Select
+                      id="job-group"
+                      value={editor.groupId ?? ""}
+                      placeholder={t("jobGroups.ungrouped")}
+                      onChange={event => setEditor({ ...editor, groupId: event.target.value === "" ? null : Number(event.target.value) })}
+                      options={groups.map(group => ({ label: group.name, value: group.id }))}
+                    />
+                  </FormItem>
+                  {editor.isCron !== 2 ? (
+                    <div className="job-advanced-toggle">
+                      <span>{t("common.enabled")}</span>
+                      <Switch label={t("common.enabled")} checked={Boolean(editor.enable)} onChange={checked => setEditor({ ...editor, enable: checked ? 1 : 0 })} />
+                    </div>
+                  ) : null}
+                </div>
+                <fieldset className="job-advanced-section">
+                  <legend>{t("home.directoryScan")}</legend>
+                  <div className="job-advanced-grid">
+                    <FormItem label={t("home.sourceInterval")} htmlFor={FIELD_IDS.scanIntervalS} error={errors.scanIntervalS}>
+                      <div className="input-with-unit">
+                        <Input id={FIELD_IDS.scanIntervalS} type="number" min={0} value={editor.scanIntervalS} onChange={event => setEditor({ ...editor, scanIntervalS: Number(event.target.value) })} />
+                        <span>{t("home.second")}</span>
+                      </div>
+                    </FormItem>
+                    <FormItem label={t("home.targetInterval")} htmlFor={FIELD_IDS.scanIntervalT} error={errors.scanIntervalT}>
+                      <div className="input-with-unit">
+                        <Input id={FIELD_IDS.scanIntervalT} type="number" min={0} value={editor.scanIntervalT} onChange={event => setEditor({ ...editor, scanIntervalT: Number(event.target.value) })} />
+                        <span>{t("home.second")}</span>
+                      </div>
+                    </FormItem>
+                  </div>
+                  <p className="ui-form-hint">{t("home.scanIntervalHint")}</p>
+                  <div className="job-advanced-toggle">
+                    <span>{t("home.sourceMode")}</span>
+                    <Switch label={t("home.sourceMode")} checked={Boolean(editor.sourceMode)} onChange={checked => setEditor({ ...editor, sourceMode: checked ? 1 : 0 })} />
+                  </div>
+                  {Boolean(editor.sourceMode) && <p className="ui-form-hint">{t("home.sourceModeTip")}</p>}
+                </fieldset>
+                <fieldset className="job-advanced-section">
+                  <legend>{t("home.fileSizeFilter")}</legend>
+                  <FormItem htmlFor="job-size-min" error={errors.fileSize}>
+                    <FileSizeRange
+                      idPrefix="job-size"
+                      min={editor.minFileSize}
+                      max={editor.maxFileSize}
+                      onChange={({ min, max }) => setEditor({ ...editor, minFileSize: min, maxFileSize: max })}
+                    />
+                  </FormItem>
+                </fieldset>
+              </div>
+            </details>
           </Form>
         ) : null}
       </Dialog>

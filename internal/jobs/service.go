@@ -239,6 +239,13 @@ func (s *Service) AbortJob(jobID int64) error {
 	return nil
 }
 
+func (s *Service) AbortTask(jobID, taskID int64) error {
+	if taskID <= 0 || !s.Registry.AbortTask(jobID, taskID) {
+		return Error("task_no_longer_running")
+	}
+	return nil
+}
+
 // RunJob starts one job manually (jobService.doJobManual).
 func (s *Service) RunJob(ctx context.Context, jobID int64) (Outcome, error) {
 	status, ok := s.Registry.Lookup(jobID)
